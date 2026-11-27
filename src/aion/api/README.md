@@ -202,7 +202,9 @@ not need an independent `principal` argument. File replacement still requires
 its normal update permission and revision fence. Artifact uploads may omit
 `organization_id`: Aion derives it from verified callback attribution or the
 deployment's current payer. An explicit organization must match that payer.
-Neither distribution recipients nor reported callers select the File owner.
+With an agent identity client, omit both `organization_id` and
+`agent_identity_id` to upload under that identity in its owning workspace.
+Explicit values must match the credential. The usual File permissions apply.
 
 The Aion storage backend obtains an exact-version grant after upload and emits
 that URL for recipient delivery. Grant retries do not repeat a confirmed upload.

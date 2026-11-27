@@ -94,10 +94,12 @@ class AionFileClient:
 
         Args:
             content: Complete byte content to upload.
-            organization_id: Optional payer organization. Aion derives it from
-                verified callback attribution when omitted.
-            agent_identity_id: Optional owner selected by an authorized user.
-                Agent callbacks must retain their verified receiving identity.
+            organization_id: Optional payer organization. A direct identity
+                client defaults to its owning workspace. A callback uses its
+                verified payer.
+            agent_identity_id: Optional artifact owner. A direct identity
+                client owns its uploads. A callback uses its verified receiving
+                identity. An authorized user may select an owner.
             description: Optional descriptive text; None clears it.
             tags: Optional tags; None clears them. The server normalizes tags.
             file_name: Safe leaf name presented with the uploaded content.
