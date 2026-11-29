@@ -64733,6 +64733,13 @@ var digest = (bytes) => createHash2("sha256").update(bytes).digest("hex");
 function validName(name) {
   return typeof name === "string" && name.length <= 64 && canonical.test(name);
 }
+var CatalogRequestError = class extends Error {
+  constructor(status) {
+    super(`Skill catalog request failed (HTTP ${status}).`);
+    this.status = status;
+  }
+  status;
+};
 var SkillCatalog = class {
   constructor(origin, workspace, reporter, token) {
     this.origin = origin;
@@ -64751,7 +64758,7 @@ var SkillCatalog = class {
       signal: AbortSignal.timeout(6e4),
       headers: { ...init.headers, Authorization: `Bearer ${this.token}` }
     });
-    if (!res.ok) throw new Error(`Skill catalog request failed (HTTP ${res.status}).`);
+    if (!res.ok) throw new CatalogRequestError(res.status);
     return res;
   }
   async find(selector) {
@@ -64958,8 +64965,9 @@ var Installations = class {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
         });
-      } catch {
+      } catch (error) {
         console.warn("Installation report pending. A later skills command in this workspace will retry.");
+        if (error instanceof CatalogRequestError && [400, 403, 404, 409, 410].includes(error.status)) continue;
         break;
       }
       const next = { ...registry, pending: registry.pending.filter((r) => r.operationId !== item.operationId) };

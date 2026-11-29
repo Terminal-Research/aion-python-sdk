@@ -3,7 +3,7 @@ import { promises as fs, realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import lockfile from "proper-lockfile";
-import { type ArchiveMember, type CatalogSkill, type SkillCatalog, uuid, validName } from "./catalog.js";
+import { CatalogRequestError, type ArchiveMember, type CatalogSkill, type SkillCatalog, uuid, validName } from "./catalog.js";
 
 export const hosts = ["codex", "claude-code", "deepagents"] as const;
 export type Host = typeof hosts[number];
@@ -108,8 +108,10 @@ export class Installations {
 					method: "POST", headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
 				});
-			} catch {
+			} catch (error) {
 				console.warn("Installation report pending. A later skills command in this workspace will retry.");
+				// A withdrawal or a skill-specific denial affects only this release.
+				if (error instanceof CatalogRequestError && [400, 403, 404, 409, 410].includes(error.status)) continue;
 				break;
 			}
 			const next = { ...registry, pending: registry.pending!.filter(r => r.operationId !== item.operationId) };

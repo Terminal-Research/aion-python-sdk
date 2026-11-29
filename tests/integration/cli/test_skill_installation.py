@@ -30,6 +30,7 @@ class Catalog:
         self.skills, self.releases, self.requests = {}, {}, []
         self.corrupt = False
         self.reports, self.fail_report = [], False
+        self.denied_reports = set()
         self.release = self.publish("first")
         owner = self
 
@@ -63,7 +64,7 @@ class Catalog:
                     return self.send_error(404)
                 event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 owner.reports.append((parts[1], parts[2], parts[4], event))
-                self.send_response(503 if owner.fail_report else 202)
+                self.send_response(404 if parts[4] in owner.denied_reports else 503 if owner.fail_report else 202)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -266,3 +267,17 @@ def test_reports_follow_committed_installs_and_replay_across_clients(catalog, fi
     c.publish("failed")
     c.skills_command(other, "update", "--force", ok=False)
     assert len(c.reports) == 3 and c.data["pending"] == []
+
+def test_one_withdrawn_release_does_not_block_other_reports(catalog):
+    c = catalog
+    c.denied_reports.add(c.release)
+    c.skills_command("aio", "install", c.skill, "-a", "codex")
+    r2 = c.publish("second")
+    c.skills_command("aion", "update")
+    assert [r["releaseId"] for r in c.data["pending"]] == [c.release]
+    accepted = [row for row in c.reports if row[2] == r2]
+    assert len(accepted) == 1
+    c.skills_command("aio", "install", c.skill, "-a", "codex", "-g",
+                     env={"AION_CODEX_SKILLS_DIR": str(c.cwd / "separate-global")})
+    accepted = [row for row in c.reports if row[2] == r2]
+    assert len({row[3]["operationId"] for row in accepted}) == 2

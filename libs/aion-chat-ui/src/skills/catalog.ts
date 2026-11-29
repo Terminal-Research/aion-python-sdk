@@ -26,6 +26,10 @@ export function validName(name: string): boolean {
 	return typeof name === "string" && name.length <= 64 && canonical.test(name);
 }
 
+export class CatalogRequestError extends Error {
+	constructor(readonly status: number) { super(`Skill catalog request failed (HTTP ${status}).`); }
+}
+
 /** Bind all reads and archive verification to the authenticated control plane. */
 export class SkillCatalog {
 	constructor(readonly origin: string, readonly workspace: string, readonly reporter: string, private readonly token: string) {}
@@ -35,7 +39,7 @@ export class SkillCatalog {
 			...init, redirect: "error", signal: AbortSignal.timeout(60_000),
 			headers: { ...init.headers, Authorization: `Bearer ${this.token}` }
 		});
-		if (!res.ok) throw new Error(`Skill catalog request failed (HTTP ${res.status}).`);
+		if (!res.ok) throw new CatalogRequestError(res.status);
 		return res;
 	}
 	async find(selector: string): Promise<CatalogSkill[]> {
