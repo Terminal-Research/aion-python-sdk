@@ -4,6 +4,8 @@
 
 ### Features
 
+* **skills:** install, pin and update workspace skills with Python `aion` or standalone `aio`. Both clients share local installation records.
+
 * **chat:** open the standalone terminal client with `aio chat`.
 
 ## 0.2.0 (2026-11-20)

@@ -1,0 +1,214 @@
+"""Run both public CLI entry points against one authenticated catalog fixture."""
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+AIO = ROOT / "libs/aion-chat-ui/bin/aio"
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Catalog:
+    def __init__(self, directory):
+        self.cwd = directory
+        self.workspace, self.skill = str(uuid4()), str(uuid4())
+        self.skills, self.releases, self.requests = {}, {}, []
+        self.corrupt = False
+        self.release = self.publish("first")
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                parts = urlsplit(self.path).path.strip("/").split("/")
+                owner.requests.append(tuple(parts))
+                if self.headers.get("Authorization") != "Bearer local-fixture":
+                    return self.send_error(401)
+                if parts[:1] != ["skills"]:
+                    return self.send_error(404)
+                if parts[2] == "search":
+                    return self.reply({"items": list(owner.skills.values()), "hasMore": False})
+                item = owner.skills.get(parts[2])
+                if not item:
+                    return self.send_error(404)
+                if len(parts) == 3:
+                    return self.reply(item)
+                release = owner.releases.get(parts[4])
+                if not release or release[0]["skillId"] != item["id"]:
+                    return self.send_error(404)
+                if len(parts) == 5:
+                    return self.reply(release[0])
+                return self.reply(b"corrupt" if owner.corrupt else release[1])
+
+            def reply(self, value):
+                data = value if isinstance(value, bytes) else json.dumps(value).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Type", "application/octet-stream" if isinstance(value, bytes) else "application/json")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, *_):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        self.env = {**os.environ, "AION_USER_API_KEY": "local-fixture",
+                    "XDG_CONFIG_HOME": str(directory / "config"),
+                    "XDG_STATE_HOME": str(directory / "state")}
+        for name in ("AION_CODEX_SKILLS_DIR", "AION_CLAUDE_CODE_SKILLS_DIR", "AION_DEEPAGENTS_SKILLS_DIR"):
+            self.env.pop(name, None)
+        self.run("aio", "env", "development", self.origin)
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def publish(self, body, skill=None):
+        skill = skill or self.skill
+        release = str(uuid4())
+        root = f"---\nname: example\ndescription: Example skill\n---\n{body}\n".encode()
+        files = {"SKILL.md": root, "scripts/example.sh": b"#!/bin/sh\nexit 0\n"}
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for key, value in files.items():
+                archive.writestr(key, value)
+        raw = out.getvalue()
+        manifest = {"id": release, "skillId": skill, "name": "example",
+                    "archive": {"sha256": sha(raw), "byteSize": len(raw)},
+                    "members": {p: {"sha256": sha(v), "byteSize": len(v),
+                                    "executable": p.startswith("scripts/")} for p, v in files.items()}}
+        self.releases[release] = (manifest, raw)
+        self.skills[skill] = {"id": skill, "releaseId": release, "canonicalName": "example",
+                              "displayName": "Example", "organizationId": self.workspace, "organizationName": "Fixture"}
+        return release
+
+    def run(self, client, *args, ok=True, env=None):
+        command = ["node", str(AIO)] if client == "aio" else [sys.executable, "-m", "aion.cli.cli"]
+        result = subprocess.run([*command, *args], env={**self.env, **(env or {})},
+                                cwd=self.cwd, capture_output=True, text=True, timeout=45)
+        assert (result.returncode == 0) == ok, result.stdout + result.stderr
+        return result.stdout + result.stderr
+
+    def skills_command(self, client, *args, **kwargs):
+        return self.run(client, "skills", *args, "--workspace", self.workspace, **kwargs)
+
+    @property
+    def data(self):
+        return json.loads((self.cwd / ".aion/skills/installations.json").read_text())
+
+
+@pytest.fixture
+def catalog(tmp_path):
+    fixture = Catalog(tmp_path)
+    try:
+        yield fixture
+    finally:
+        fixture.close()
+
+
+@pytest.mark.parametrize(("first", "other"), [("aion", "aio"), ("aio", "aion")])
+def test_pin_update_across_clients(catalog, first, other):
+    c = catalog
+    for client in (first, other):
+        for command in ("install", "update"):
+            help_text = c.run(client, "skills", command, "--help")
+            assert "pin" in help_text and "--force" in help_text and "--release" in help_text
+    c.skills_command(first, "install", "example", "-a", "codex", "-a", "deepagents", "-a", "claude-code", "-y")
+    records = c.data["locations"]
+    assert {r["archiveSha256"] for r in records} == {c.releases[c.release][0]["archive"]["sha256"]}
+    assert len(records) == 3 and len({r["directory"] for r in records}) == 2
+    roots = [c.cwd / p / "skills/example" for p in (".agents", ".claude")]
+    assert roots[0].resolve() == roots[1].resolve()
+    assert os.stat(roots[1] / "scripts/example.sh").st_mode & 0o111
+    c.skills_command(other, "install", c.skill, "-a", "*", "--release", c.release)
+    assert {r["pin"] for r in c.data["locations"]} == {c.release}
+    old = (roots[0] / "SKILL.md").read_bytes()
+    newer = c.publish("second")
+    c.workspace = str(uuid4())
+    assert "Skipped" in c.skills_command(other, "update")
+    assert (roots[0] / "SKILL.md").read_bytes() == old
+    c.corrupt = True
+    assert "integrity" in c.skills_command(other, "update", "--force", ok=False)
+    assert (roots[0] / "SKILL.md").read_bytes() == old
+    assert {r["pin"] for r in c.data["locations"]} == {c.release}
+    c.corrupt = False
+    (roots[1] / "SKILL.md").write_text("local edit")
+    c.skills_command(other, "update", "--force")
+    assert all("second" in (r / "SKILL.md").read_text() for r in roots)
+    assert {r["pin"] for r in c.data["locations"]} == {newer}
+    before = sum(p[-1] == "archive" for p in c.requests)
+    c.skills_command(first, "update", c.skill)
+    assert sum(p[-1] == "archive" for p in c.requests) == before
+
+
+def test_unmanaged_and_different_skills_require_force(catalog):
+    c = catalog
+    unmanaged = c.cwd / ".claude/skills/example"
+    unmanaged.mkdir(parents=True)
+    (unmanaged / "keep").write_text("custom")
+    assert "--force" in c.skills_command("aio", "install", c.skill, "-a", "claude-code", "-y", ok=False)
+    assert (unmanaged / "keep").read_text() == "custom"
+    c.skills_command("aion", "install", c.skill, "-a", "claude-code", "-a", "codex", "--copy", "--force")
+    assert not unmanaged.is_symlink()
+    (unmanaged / "SKILL.md").write_text("different")
+    assert "first" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
+    other_id = str(uuid4())
+    c.publish("other", other_id)
+    error = c.skills_command("aion", "install", "example", "-a", "codex", "-y", ok=False)
+    assert c.skill in error and other_id in error
+    assert "--force" in c.skills_command("aio", "install", other_id, "-a", "codex", "-y", ok=False)
+    c.skills_command("aio", "install", other_id, "-a", "codex", "--force")
+    assert "other" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
+    assert (unmanaged / "SKILL.md").read_text() == "different"
+
+
+def test_global_scope_and_member_verification(catalog):
+    c = catalog
+    env = {"AION_CODEX_SKILLS_DIR": str(c.cwd / "user-host")}
+    c.skills_command("aio", "install", c.skill, "-g", "-a", "codex", env=env)
+    assert (c.cwd / "user-host/example/SKILL.md").exists()
+    assert (c.cwd / "state/aion/skills/installations.json").exists()
+    assert not (c.cwd / ".aion").exists()
+    c.releases[c.release][0]["members"]["SKILL.md"]["sha256"] = "0" * 64
+    assert "integrity" in c.skills_command("aion", "install", c.skill, "-a", "codex", ok=False)
+    assert not (c.cwd / ".agents/skills/example").exists()
+
+
+def test_interrupted_filesystem_swap_recovers_the_previous_release(catalog):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "-a", "*", "--release", c.release)
+    c.publish("new")
+    hook = c.cwd / "interrupt.cjs"
+    hook.write_text("""
+const fs = require('node:fs').promises;
+const rename = fs.rename.bind(fs);
+let swaps = 0;
+fs.rename = async (from, to) => {
+ if (String(from).endsWith('.new') && ++swaps === 2) process.exit(97);
+ return rename(from,to);
+};
+""")
+    c.skills_command("aio", "update", "--force", env={"NODE_OPTIONS": "--require=" + str(hook)}, ok=False)
+    assert (c.cwd / ".aion/skills/transaction.json").exists()
+    c.skills_command("aion", "update")
+    assert not (c.cwd / ".aion/skills/transaction.json").exists()
+    assert all("first" in (c.cwd / k / "skills/example/SKILL.md").read_text() for k in (".agents", ".claude"))
+    assert {r["pin"] for r in c.data["locations"]} == {c.release}

@@ -28,6 +28,8 @@ import { runHeadless } from "./lib/headlessRun.js";
 import { loginWithWorkOS } from "./lib/workosAuth.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "./lib/environment.js";
 
+import { runSkills } from "./skills/commands.js";
+
 async function runLoginCommand(): Promise<void> {
 	const { settings } = loadChatSettings();
 	const environmentId = settings.selectedEnvironment;
@@ -143,6 +145,10 @@ async function main(): Promise<void> {
 	try {
 		const command = parseCliArgs(process.argv.slice(2));
 		parsedCommand = command;
+		if (command.kind === "skills") {
+			await runSkills(command.args);
+			return;
+		}
 		if (command.kind === "help") {
 			printHelp();
 			return;

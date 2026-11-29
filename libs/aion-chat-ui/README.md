@@ -14,6 +14,29 @@ aio chat
 
 ## Commands
 
+### Catalog skills
+
+Sign in with `aio login`. Install a workspace skill by ID or exact catalog name.
+Use `--workspace` to select a workspace by name or ID. For unattended use,
+set `AION_USER_API_KEY` to a user API key and supply the workspace ID.
+
+`aio skills install <skill> -a codex -a claude-code` installs the current
+release in the project. Deep Agents and Codex can share `.agents/skills`.
+Use `-g` for user scope or `--copy` for independent host directories.
+Set `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, or
+`AION_DEEPAGENTS_SKILLS_DIR` for a host with a custom skills directory.
+
+The ZIP contains a root `SKILL.md` and the package's relative paths. The CLI
+checks the archive and each member against the release manifest before it
+replaces any destination. Project records live in `.aion/skills`. User
+records live in the `aion/skills` directory under `XDG_STATE_HOME` or
+`~/.local/state`. Both clients read the same records.
+
+Use `skills update` to replace managed copies, including local edits. An
+occupied path for a different or unknown skill requires `--force`. Install
+with `--release <id>` to pin the release. An ordinary update skips the pin.
+A successful `skills update --force` advances the pin to the latest release.
+
 ### Chat
 
 ```bash

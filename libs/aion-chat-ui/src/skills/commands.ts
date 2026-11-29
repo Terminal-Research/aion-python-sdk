@@ -1,0 +1,109 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { createInterface } from "node:readline/promises";
+import { connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
+import { hosts, type Host, Installations } from "./installations.js";
+
+const help = `skills install <catalog-id-or-name> [options]
+skills update [installed-id-or-name] [options]
+
+  -a, --agent HOST    Repeat for codex, claude-code, deepagents, or select '*' for all.
+  -g, --global        Install to user directories. The default is the current project.
+  -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
+      --copy          Make independent copies in distinct directories.
+      --workspace ID  Select the Aion workspace by name or ID.
+      --release ID    Install and pin this exact release. Ordinary updates skip it.
+      --force         Replace occupied destinations. On update, advance a pin to the
+                      latest release and save that pin only after a successful update.
+`;
+
+async function ask(question: string): Promise<string> {
+	const io = createInterface({ input: process.stdin, output: process.stdout });
+	try { return (await io.question(question)).trim(); } finally { io.close(); }
+}
+async function selectSkill(found: CatalogSkill[], yes: boolean): Promise<CatalogSkill> {
+	if (found.length === 1) return found[0];
+	if (!found.length) throw new Error("No matching skill is available in this workspace.");
+	const choices = found.map((s, i) =>
+		`${i + 1}. ${s.displayName} · ${s.publisher?.handle || s.publisher?.name || s.organizationName || s.organizationId}${s.sourcePath ? " · " + s.sourcePath : ""} · ${s.id}`).join("\n");
+	if (yes || !process.stdin.isTTY) throw new Error(`Multiple skills match. Choose a catalog ID:\n${choices}`);
+	console.log(choices);
+	const choice = Number(await ask("Choose a skill number: "));
+	if (!Number.isInteger(choice) || !found[choice - 1]) throw new Error("No skill selected.");
+	return found[choice - 1];
+}
+
+function parseHosts(raw: string[]): Host[] {
+	const selected = new Set<Host>();
+	for (const value of raw) {
+		if (value === "*") hosts.forEach(h => selected.add(h));
+		else if (hosts.includes(value as Host)) selected.add(value as Host);
+		else throw new Error(`Unknown host '${value}'. Choose ${hosts.join(", ")}.`);
+	}
+	return [...selected];
+}
+async function chooseHosts(local: Installations, yes: boolean): Promise<Host[]> {
+	const detected = hosts.filter(h => {
+		const marker = { codex: ".codex", "claude-code": ".claude", deepagents: ".deepagents" }[h];
+		return [local.dirs[h], path.join(process.cwd(), marker), path.join(os.homedir(), marker)].some(p => existsSync(p));
+	});
+	if (yes || !process.stdin.isTTY) {
+		if (!detected.length) throw new Error("No host detected. Select one with --agent.");
+		return detected;
+	}
+	for (const h of hosts) console.log(`${h} → ${local.dirs[h]}${detected.includes(h) ? " (detected)" : ""}`);
+	const selected = await ask(`Select hosts separated by commas [${detected.join(",")}]: `);
+	const result = selected ? parseHosts(selected.split(",").map(s => s.trim())) : detected;
+	if (!result.length) throw new Error("Select at least one host.");
+	return result;
+}
+
+export async function runSkills(argv: string[]): Promise<void> {
+	const [action, ...rest] = argv;
+	if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+		console.log(help); return;
+	}
+	if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+		agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
+		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
+		release: { type: "string" }, workspace: { type: "string" }
+	} });
+	const [selector] = positionals;
+	if (positionals.length > 1 || (action === "install" && !selector)) throw new Error(help);
+	if (values.release !== undefined && (action !== "install" || !uuid.test(values.release))) throw new Error("--release requires install and a release UUID.");
+	const local = new Installations(!!values.global);
+	const requested = parseHosts(values.agent || []);
+	const yes = !!values.yes;
+	const catalog = await connectCatalog(values.workspace);
+	await local.run(async registry => {
+		if (action === "install") {
+			const skill = await selectSkill(await catalog.find(selector), yes);
+			const chosen = requested.length ? requested : await chooseHosts(local, yes);
+			await local.install(catalog, skill, values.release || skill.releaseId, chosen, registry,
+				{ force: !!values.force, copy: !!values.copy, pin: values.release });
+			return;
+		}
+		const matches = registry.locations.filter(row => row.origin === catalog.origin &&
+			(!selector || row.skillId === selector || row.name === selector) &&
+			(!requested.length || requested.includes(row.host)));
+		const ids = [...new Set(matches.map(r => r.skillId))];
+		if (selector && !ids.length) throw new Error("No matching installation in this scope.");
+		if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
+		if (!ids.length) console.log("No skills installed in this scope.");
+		for (const id of ids) {
+			const rows = matches.filter(r => r.skillId === id);
+			const active = rows.filter(row => {
+				if (row.pin && !values.force) { console.log(`Skipped ${row.name} (${row.host}), pinned to ${row.pin}.`); return false; }
+				if (local.dirs[row.host] !== row.directory) throw new Error(`Restore the configured host directory ${row.directory} before update.`);
+				return true;
+			});
+			if (!active.length) continue;
+			const skill = await selectSkill(await catalog.find(id), true);
+			await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
+				{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
+		}
+	});
+}

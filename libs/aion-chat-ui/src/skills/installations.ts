@@ -1,0 +1,195 @@
+import { randomUUID } from "node:crypto";
+import { promises as fs, realpathSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import lockfile from "proper-lockfile";
+import { type ArchiveMember, type CatalogSkill, type SkillCatalog, uuid, validName } from "./catalog.js";
+
+export const hosts = ["codex", "claude-code", "deepagents"] as const;
+export type Host = typeof hosts[number];
+export interface Location {
+	host: Host; origin: string; skillId: string; name: string;
+	releaseId: string; archiveSha256: string; pin?: string; copy: boolean; directory: string;
+}
+export interface Registry { version: 1; transaction?: string; locations: Location[] }
+interface Swap { host: Host; name: string; existed: boolean; directory: string }
+interface Journal { id: string; swaps: Swap[] }
+export interface InstallOptions { force: boolean; copy: boolean; pin?: string; advancePin?: boolean }
+
+function missing(error: unknown): boolean {
+	return (error as NodeJS.ErrnoException).code === "ENOENT";
+}
+async function stat(file: string) {
+	try { return await fs.lstat(file); } catch (error) { if (!missing(error)) throw error; }
+}
+async function json<T>(file: string, fallback: T): Promise<T> {
+	try { return JSON.parse(await fs.readFile(file, "utf8")) as T; }
+	catch (error) { if (missing(error)) return fallback; throw error; }
+}
+async function save(file: string, data: unknown) {
+	const temp = file + "." + randomUUID();
+	try {
+		await fs.writeFile(temp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+		await fs.rename(temp, file);
+	} finally { await fs.rm(temp, { force: true }); }
+}
+async function materialize(directory: string, members: ArchiveMember[]) {
+	await fs.mkdir(directory);
+	for (const member of members) {
+		const file = path.join(directory, member.path);
+		await fs.mkdir(path.dirname(file), { recursive: true });
+		await fs.writeFile(file, member.bytes, { mode: member.executable ? 0o755 : 0o644, flag: "wx" });
+	}
+}
+
+export function destinations(global: boolean): Record<Host, string> {
+	const base = global ? os.homedir() : process.cwd();
+	const shared = path.join(base, ".agents", "skills");
+	const configured = (value: string | undefined, fallback: string) => {
+		const directory = path.resolve(value || fallback);
+		try { return realpathSync(directory); }
+		catch (error) { if (!missing(error)) throw error; return directory; }
+	};
+	return {
+		codex: configured(process.env.AION_CODEX_SKILLS_DIR,
+			global && process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, "skills") : shared),
+		"claude-code": configured(process.env.AION_CLAUDE_CODE_SKILLS_DIR,
+			global && process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, "skills") :
+				path.join(base, ".claude", "skills")),
+		deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared)
+	};
+}
+
+/** Files under the scope's state directory are common to Python and npm. */
+export class Installations {
+	readonly stateDir: string;
+	readonly dirs: Record<Host, string>;
+	constructor(global: boolean) {
+		this.stateDir = global ? path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "aion", "skills") :
+			path.join(process.cwd(), ".aion", "skills");
+		this.dirs = destinations(global);
+	}
+	private target(item: Pick<Swap, "host" | "name" | "directory">): string {
+		if (!hosts.includes(item.host) || !validName(item.name) || this.dirs[item.host] !== item.directory) {
+			throw new Error("The recorded host directory differs from its configuration. Restore the original directory first.");
+		}
+		return path.join(item.directory, item.name);
+	}
+	/** Serialize local commands and recover interrupted swaps before reading records. */
+	async run<T>(work: (registry: Registry) => Promise<T>): Promise<T> {
+		await fs.mkdir(this.stateDir, { recursive: true, mode: 0o700 });
+		const release = await lockfile.lock(this.stateDir, { stale: 10_000,
+			retries: { retries: 20, minTimeout: 120, maxTimeout: 700 } });
+		try {
+			const registry = await json<Registry>(this.recordPath, { version: 1, locations: [] });
+			if (registry.version !== 1 || !Array.isArray(registry.locations)) throw new Error("Unknown skill installation record.");
+			await this.recover(registry);
+			return await work(registry);
+		} finally { await release(); }
+	}
+	private get recordPath() { return path.join(this.stateDir, "installations.json"); }
+	private get journalPath() { return path.join(this.stateDir, "transaction.json"); }
+	private tmp(target: string, id: string, suffix: string) {
+		return path.join(path.dirname(target), `.aion-${path.basename(target)}-${id}.${suffix}`);
+	}
+	private async recover(registry: Registry) {
+		const journal = await json<Journal | null>(this.journalPath, null);
+		if (!journal) return;
+		if (!uuid.test(journal.id) || !Array.isArray(journal.swaps)) throw new Error("Invalid skill transaction record.");
+		const committed = registry.transaction === journal.id;
+		for (const swap of journal.swaps) {
+			const target = this.target(swap);
+			const stage = this.tmp(target, journal.id, "new");
+			const backup = this.tmp(target, journal.id, "old");
+			if (!committed) {
+				if (await stat(backup)) {
+					await fs.rm(target, { recursive: true, force: true });
+					await fs.rename(backup, target);
+				} else if (!swap.existed && !await stat(stage)) {
+					await fs.rm(target, { recursive: true, force: true });
+				}
+			}
+			await fs.rm(stage, { recursive: true, force: true });
+			await fs.rm(backup, { recursive: true, force: true });
+		}
+		if (!committed) await fs.rm(path.join(this.stateDir, "objects", journal.id), { recursive: true, force: true });
+		await fs.rm(this.journalPath);
+	}
+	async install(catalog: SkillCatalog, skill: CatalogSkill, releaseId: string,
+		chosen: Host[], registry: Registry, options: InstallOptions): Promise<void> {
+		if (!validName(skill.canonicalName) || !uuid.test(skill.id) || !uuid.test(releaseId)) throw new Error("Invalid skill identity.");
+		const id = randomUUID();
+		const byPath = new Map<string, Host[]>();
+		for (const host of chosen) {
+			const target = path.join(this.dirs[host], skill.canonicalName);
+			byPath.set(target, [...(byPath.get(target) || []), host]);
+		}
+		const swaps: Swap[] = [];
+		const locations = registry.locations.filter(row =>
+			!byPath.has(path.join(row.directory, row.name)));
+		for (const [target, requested] of byPath) {
+			const previous = registry.locations.filter(row => path.join(row.directory, row.name) === target);
+			const ours = previous.find(row => row.origin === catalog.origin && row.skillId === skill.id);
+			const exists = !!(await stat(target));
+			if (exists && !ours && !options.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
+			const members = new Set([...requested, ...(ours ? previous.map(p => p.host) : [])]);
+			const copy = options.copy || !!ours?.copy;
+			for (const host of members) locations.push({ host, directory: path.dirname(target), origin: catalog.origin,
+				skillId: skill.id, name: skill.canonicalName, releaseId, archiveSha256: ours?.archiveSha256 || "", pin: options.pin ?? (options.advancePin && ours?.pin ? releaseId : undefined), copy });
+			if (options.force || !exists || ours?.releaseId !== releaseId || (options.copy && !ours.copy)) {
+				swaps.push({ host: requested[0], directory: path.dirname(target), name: skill.canonicalName, existed: exists });
+			}
+		}
+		const next: Registry = { ...registry, transaction: id, locations };
+		const journal = { id, swaps };
+		const objects = path.join(this.stateDir, "objects");
+		const object = path.join(objects, id);
+		try {
+			if (swaps.length) {
+				const content = await catalog.download(skill, releaseId);
+				await fs.mkdir(objects, { recursive: true });
+				await materialize(object, content.members);
+				for (const location of locations) {
+					if (location.origin === catalog.origin && location.skillId === skill.id &&
+						byPath.has(path.join(location.directory, location.name))) location.archiveSha256 = content.sha256;
+				}
+				for (const swap of swaps) {
+					const target = this.target(swap);
+					await fs.mkdir(swap.directory, { recursive: true });
+					const stage = this.tmp(target, id, "new");
+					if (locations.find(l => l.host === swap.host && l.skillId === skill.id && l.origin === catalog.origin)?.copy) {
+						await fs.cp(object, stage, { recursive: true, errorOnExist: true, force: false });
+					} else await fs.symlink(object, stage, "junction");
+				}
+				await save(this.journalPath, journal);
+				for (const swap of swaps) {
+					const target = this.target(swap), backup = this.tmp(target, id, "old");
+					const old = await stat(target);
+					if (old?.isSymbolicLink() && (await fs.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) await fs.symlink(await fs.readlink(target), backup, "junction");
+					else if (old) await fs.rename(target, backup);
+					await fs.rename(this.tmp(target, id, "new"), target);
+				}
+			}
+			await save(this.recordPath, next);
+			Object.assign(registry, next);
+		} finally {
+			await this.recover(registry);
+			for (const swap of swaps) await fs.rm(this.tmp(this.target(swap), id, "new"), { recursive: true, force: true });
+			await this.cleanObjects(registry);
+		}
+		for (const [target] of byPath) console.log(`${skill.canonicalName} ${releaseId} → ${target}`);
+	}
+	private async cleanObjects(registry: Registry) {
+		const directory = path.join(this.stateDir, "objects");
+		if (!await stat(directory)) return;
+		const used = new Set<string>();
+		for (const location of registry.locations) {
+			const target = path.join(location.directory, location.name);
+			if ((await stat(target))?.isSymbolicLink()) used.add(path.resolve(path.dirname(target), await fs.readlink(target)));
+		}
+		for (const id of await fs.readdir(directory)) {
+			const object = path.join(directory, id);
+			if (uuid.test(id) && !used.has(object)) await fs.rm(object, { recursive: true, force: true });
+		}
+	}
+}
