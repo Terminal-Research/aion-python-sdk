@@ -37,6 +37,11 @@ occupied path for a different or unknown skill requires `--force`. Install
 with `--release <id>` to pin the release. An ordinary update skips the pin.
 A successful `skills update --force` advances the pin to the latest release.
 
+Each successful install or upgrade reports one installation per skill and
+release across its selected hosts. If Aion cannot accept the report, the
+local files remain available. A later skills command retries the report
+with the same account and workspace.
+
 ### Chat
 
 ```bash

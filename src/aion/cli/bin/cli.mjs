@@ -64734,13 +64734,15 @@ function validName(name) {
   return typeof name === "string" && name.length <= 64 && canonical.test(name);
 }
 var SkillCatalog = class {
-  constructor(origin, workspace, token) {
+  constructor(origin, workspace, reporter, token) {
     this.origin = origin;
     this.workspace = workspace;
+    this.reporter = reporter;
     this.token = token;
   }
   origin;
   workspace;
+  reporter;
   token;
   async request(path6, init = {}) {
     const res = await fetch(`${this.origin}/skills/${this.workspace}/${path6}`, {
@@ -64829,7 +64831,9 @@ async function connectCatalog(selector) {
   const origin = getControlPlaneApiBaseUrl(env3, config.controlPlaneOrigin);
   const token = process.env.AION_USER_API_KEY || await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
   if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
-  if (selector && uuid.test(selector)) return new SkillCatalog(origin, selector, token);
+  const apiKey = process.env.AION_USER_API_KEY;
+  const keyScope = apiKey && digest(Buffer.from(apiKey));
+  if (keyScope && selector && uuid.test(selector)) return new SkillCatalog(origin, selector, keyScope, token);
   const account = await fetchRegistryAccount({
     environmentId: env3,
     accessToken: token,
@@ -64837,7 +64841,7 @@ async function connectCatalog(selector) {
   });
   const scope = registryAccountScope(env3, account.userId, config.controlPlaneOrigin);
   const workspace = resolveWorkspace(account, { selector, savedWorkspaceId: config.registryAccounts?.[scope]?.workspaceId });
-  return new SkillCatalog(origin, workspace.id, token);
+  return new SkillCatalog(origin, workspace.id, keyScope || scope, token);
 }
 
 // src/skills/installations.ts
@@ -64943,6 +64947,26 @@ var Installations = class {
       await release();
     }
   }
+  /** Replay only the original account and workspace, with the original key and time. */
+  async report(catalog, registry) {
+    for (const item of [...registry.pending || []]) {
+      if (item.origin !== catalog.origin || item.workspace !== catalog.workspace || item.reporter !== catalog.reporter) continue;
+      if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
+      try {
+        await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
+        });
+      } catch {
+        console.warn("Installation report pending. A later skills command in this workspace will retry.");
+        break;
+      }
+      const next = { ...registry, pending: registry.pending.filter((r) => r.operationId !== item.operationId) };
+      await save(this.recordPath, next);
+      Object.assign(registry, next);
+    }
+  }
   get recordPath() {
     return path4.join(this.stateDir, "installations.json");
   }
@@ -65001,6 +65025,7 @@ var Installations = class {
   async replace(catalog, skill, releaseId, byPath, registry, options2) {
     const id = randomUUID6();
     const swaps = [];
+    let newInstallation = false;
     const locations = registry.locations.filter((row) => !byPath.has(path4.join(row.directory, row.name)));
     for (const [target, requested] of byPath) {
       const previous = registry.locations.filter((row) => path4.join(row.directory, row.name) === target);
@@ -65008,6 +65033,7 @@ var Installations = class {
       const known = previous.find((row) => row.origin === catalog.origin && row.skillId === skill.id);
       const ours = known?.entryId === identity ? known : void 0;
       const exists = identity !== void 0;
+      newInstallation ||= !exists || ours?.releaseId !== releaseId;
       if (exists && !ours && !options2.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
       const members = /* @__PURE__ */ new Set([...requested, ...known ? previous.map((p) => p.host) : []]);
       const copy = options2.copy || !!known?.copy;
@@ -65065,6 +65091,17 @@ var Installations = class {
           } else if (old) await fs3.rename(target, backup);
           await fs3.rename(this.tmp(target, id, "new"), target);
         }
+      }
+      if (newInstallation) {
+        next.pending = [...registry.pending || [], {
+          origin: catalog.origin,
+          workspace: catalog.workspace,
+          reporter: catalog.reporter,
+          skillId: skill.id,
+          releaseId,
+          operationId: id,
+          occurredAt: (/* @__PURE__ */ new Date()).toISOString()
+        }];
       }
       await save(this.recordPath, next);
       Object.assign(registry, next);
@@ -65181,6 +65218,7 @@ async function runSkills(argv) {
         registry,
         { force: !!values.force, copy: !!values.copy, pin: values.release }
       );
+      await local.report(catalog, registry);
       return;
     }
     const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!selector || row.skillId === selector || row.name === selector) && (!requested.length || requested.includes(row.host)));
@@ -65209,6 +65247,7 @@ async function runSkills(argv) {
         { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
       );
     }
+    await local.report(catalog, registry);
   });
 }
 

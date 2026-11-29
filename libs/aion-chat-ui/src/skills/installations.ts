@@ -11,7 +11,11 @@ export interface Location {
 	host: Host; origin: string; skillId: string; name: string;
 	releaseId: string; archiveSha256: string; entryId: string; pin?: string; copy: boolean; directory: string;
 }
-export interface Registry { version: 1; transaction?: string; locations: Location[] }
+interface InstallReport {
+	origin: string; workspace: string; reporter: string; skillId: string; releaseId: string;
+	operationId: string; occurredAt: string;
+}
+export interface Registry { version: 1; transaction?: string; locations: Location[]; pending?: InstallReport[] }
 interface Swap { host: Host; name: string; existed: boolean; directory: string }
 interface Journal { id: string; swaps: Swap[] }
 export interface InstallOptions { force: boolean; copy: boolean; pin?: string; advancePin?: boolean }
@@ -93,6 +97,26 @@ export class Installations {
 			return await work(registry);
 		} finally { await release(); }
 	}
+	/** Replay only the original account and workspace, with the original key and time. */
+	async report(catalog: SkillCatalog, registry: Registry): Promise<void> {
+		for (const item of [...(registry.pending || [])]) {
+			if (item.origin !== catalog.origin || item.workspace !== catalog.workspace ||
+				item.reporter !== catalog.reporter) continue;
+			if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
+			try {
+				await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
+					method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
+				});
+			} catch {
+				console.warn("Installation report pending. A later skills command in this workspace will retry.");
+				break;
+			}
+			const next = { ...registry, pending: registry.pending!.filter(r => r.operationId !== item.operationId) };
+			await save(this.recordPath, next);
+			Object.assign(registry, next);
+		}
+	}
 	private get recordPath() { return path.join(this.stateDir, "installations.json"); }
 	private get journalPath() { return path.join(this.stateDir, "transaction.json"); }
 	private tmp(target: string, id: string, suffix: string) {
@@ -145,6 +169,7 @@ export class Installations {
 		byPath: Map<string, Host[]>, registry: Registry, options: InstallOptions): Promise<void> {
 		const id = randomUUID();
 		const swaps: Swap[] = [];
+		let newInstallation = false;
 		const locations = registry.locations.filter(row =>
 			!byPath.has(path.join(row.directory, row.name)));
 		for (const [target, requested] of byPath) {
@@ -153,6 +178,7 @@ export class Installations {
 			const known = previous.find(row => row.origin === catalog.origin && row.skillId === skill.id);
 			const ours = known?.entryId === identity ? known : undefined;
 			const exists = identity !== undefined;
+			newInstallation ||= !exists || ours?.releaseId !== releaseId;
 			if (exists && !ours && !options.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
 			const members = new Set([...requested, ...(known ? previous.map(p => p.host) : [])]);
 			const copy = options.copy || !!known?.copy;
@@ -199,6 +225,10 @@ export class Installations {
 					} else if (old) await fs.rename(target, backup);
 					await fs.rename(this.tmp(target, id, "new"), target);
 				}
+			}
+			if (newInstallation) {
+				next.pending = [...(registry.pending || []), { origin: catalog.origin, workspace: catalog.workspace,
+					reporter: catalog.reporter, skillId: skill.id, releaseId, operationId: id, occurredAt: new Date().toISOString() }];
 			}
 			await save(this.recordPath, next);
 			Object.assign(registry, next);

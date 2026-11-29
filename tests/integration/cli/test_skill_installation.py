@@ -29,6 +29,7 @@ class Catalog:
         self.workspace, self.skill = str(uuid4()), str(uuid4())
         self.skills, self.releases, self.requests = {}, {}, []
         self.corrupt = False
+        self.reports, self.fail_report = [], False
         self.release = self.publish("first")
         owner = self
 
@@ -53,6 +54,18 @@ class Catalog:
                 if len(parts) == 5:
                     return self.reply(release[0])
                 return self.reply(b"corrupt" if owner.corrupt else release[1])
+
+            def do_POST(self):
+                parts = urlsplit(self.path).path.strip("/").split("/")
+                if self.headers.get("Authorization") != "Bearer local-fixture":
+                    return self.send_error(401)
+                if parts[-1] != "install-reports" or parts[4] not in owner.releases:
+                    return self.send_error(404)
+                event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                owner.reports.append((parts[1], parts[2], parts[4], event))
+                self.send_response(503 if owner.fail_report else 202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
 
             def reply(self, value):
                 data = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -227,3 +240,29 @@ def test_replacement_at_a_recorded_path_remains_unmanaged(catalog):
     assert (target / "custom").read_text() == "keep"
     c.skills_command("aion", "update", "--force")
     assert "new" in (target / "SKILL.md").read_text()
+
+@pytest.mark.parametrize(("first", "other"), [("aio", "aion"), ("aion", "aio")])
+def test_reports_follow_committed_installs_and_replay_across_clients(catalog, first, other):
+    c = catalog
+    c.fail_report = True
+    assert "pending" in c.skills_command(first, "install", c.skill, "-a", "*")
+    assert len(c.reports) == 1 and len(c.data["pending"]) == 1
+    assert (c.cwd / ".agents/skills/example/SKILL.md").is_file()
+    original = c.reports[0]
+    c.fail_report = False
+    c.skills_command(other, "update")
+    assert c.reports == [original, original] and c.data["pending"] == []
+    old = original[3]
+    assert set(old) == {"operationId", "occurredAt"}
+    r2 = c.publish("next")
+    c.skills_command(other, "update")
+    assert len(c.reports) == 3
+    assert c.reports[-1][2] == r2 and old["operationId"] != c.reports[-1][3]["operationId"]
+    c.skills_command(first, "update")
+    c.skills_command(other, "update", "--force")
+    c.skills_command(first, "install", c.skill, "-a", "*", "--release", r2)
+    assert len(c.reports) == 3
+    c.corrupt = True
+    c.publish("failed")
+    c.skills_command(other, "update", "--force", ok=False)
+    assert len(c.reports) == 3 and c.data["pending"] == []

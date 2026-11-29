@@ -84,6 +84,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 			const chosen = requested.length ? requested : await chooseHosts(local, yes);
 			await local.install(catalog, skill, values.release || skill.releaseId, chosen, registry,
 				{ force: !!values.force, copy: !!values.copy, pin: values.release });
+			await local.report(catalog, registry);
 			return;
 		}
 		const matches = registry.locations.filter(row => row.origin === catalog.origin &&
@@ -105,5 +106,6 @@ export async function runSkills(argv: string[]): Promise<void> {
 			await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
 				{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
 		}
+		await local.report(catalog, registry);
 	});
 }
