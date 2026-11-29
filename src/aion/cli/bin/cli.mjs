@@ -54718,10 +54718,10 @@ function clearActiveStreamTranscriptSection(state, taskId, artifactId) {
     state.lastSectionByTaskId.delete(taskId);
   }
 }
-function upsertTranscriptEntry(entries, entryId, role, body, isFinalized = true) {
-  const existingIndex = entries.findIndex((item) => item.id === entryId);
+function upsertTranscriptEntry(entries, entryId2, role, body, isFinalized = true) {
+  const existingIndex = entries.findIndex((item) => item.id === entryId2);
   if (existingIndex === -1) {
-    return [...entries, { id: entryId, role, body, isFinalized }];
+    return [...entries, { id: entryId2, role, body, isFinalized }];
   }
   const next = [...entries];
   next[existingIndex] = {
@@ -62487,9 +62487,9 @@ ${JSON.stringify(
     selectedAgent && isTransientAgentSource(selectedAgent.source),
     selectedEnvironment
   ]);
-  const rememberResponseEntry = (answer, entryId) => {
+  const rememberResponseEntry = (answer, entryId2) => {
     const entryIds = responseEntriesRef.current.get(answer) ?? /* @__PURE__ */ new Set();
-    entryIds.add(entryId);
+    entryIds.add(entryId2);
     responseEntriesRef.current.set(answer, entryIds);
   };
   const renderCanonicalResponse = (answer) => {
@@ -64857,6 +64857,14 @@ async function stat(file) {
     if (!missing(error)) throw error;
   }
 }
+async function entryId(file) {
+  try {
+    const s = await fs3.lstat(file, { bigint: true });
+    return [s.dev, s.ino, s.birthtimeNs].join(":");
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
 async function json(file, fallback) {
   try {
     return JSON.parse(await fs3.readFile(file, "utf8"));
@@ -64969,21 +64977,40 @@ var Installations = class {
   }
   async install(catalog, skill, releaseId, chosen, registry, options2) {
     if (!validName(skill.canonicalName) || !uuid.test(skill.id) || !uuid.test(releaseId)) throw new Error("Invalid skill identity.");
-    const id = randomUUID6();
     const byPath = /* @__PURE__ */ new Map();
     for (const host of chosen) {
       const target = path4.join(this.dirs[host], skill.canonicalName);
       byPath.set(target, [...byPath.get(target) || [], host]);
     }
+    const unlock = [];
+    try {
+      for (const target of [...byPath.keys()].sort()) {
+        const dir = path4.dirname(target);
+        await fs3.mkdir(dir, { recursive: true });
+        unlock.push(await import_proper_lockfile.default.lock(dir, {
+          lockfilePath: path4.join(dir, `.aion-${skill.canonicalName}.lock`),
+          stale: 1e4,
+          retries: { retries: 20, minTimeout: 120, maxTimeout: 700 }
+        }));
+      }
+      await this.replace(catalog, skill, releaseId, byPath, registry, options2);
+    } finally {
+      for (const release of unlock.reverse()) await release();
+    }
+  }
+  async replace(catalog, skill, releaseId, byPath, registry, options2) {
+    const id = randomUUID6();
     const swaps = [];
     const locations = registry.locations.filter((row) => !byPath.has(path4.join(row.directory, row.name)));
     for (const [target, requested] of byPath) {
       const previous = registry.locations.filter((row) => path4.join(row.directory, row.name) === target);
-      const ours = previous.find((row) => row.origin === catalog.origin && row.skillId === skill.id);
-      const exists = !!await stat(target);
+      const identity = await entryId(target);
+      const known = previous.find((row) => row.origin === catalog.origin && row.skillId === skill.id);
+      const ours = known?.entryId === identity ? known : void 0;
+      const exists = identity !== void 0;
       if (exists && !ours && !options2.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
-      const members = /* @__PURE__ */ new Set([...requested, ...ours ? previous.map((p) => p.host) : []]);
-      const copy = options2.copy || !!ours?.copy;
+      const members = /* @__PURE__ */ new Set([...requested, ...known ? previous.map((p) => p.host) : []]);
+      const copy = options2.copy || !!known?.copy;
       for (const host of members) locations.push({
         host,
         directory: path4.dirname(target),
@@ -64992,7 +65019,8 @@ var Installations = class {
         name: skill.canonicalName,
         releaseId,
         archiveSha256: ours?.archiveSha256 || "",
-        pin: options2.pin ?? (options2.advancePin && ours?.pin ? releaseId : void 0),
+        entryId: identity || "",
+        pin: options2.pin ?? (options2.advancePin && known?.pin ? releaseId : void 0),
         copy
       });
       if (options2.force || !exists || ours?.releaseId !== releaseId || options2.copy && !ours.copy) {
@@ -65018,13 +65046,23 @@ var Installations = class {
           if (locations.find((l) => l.host === swap.host && l.skillId === skill.id && l.origin === catalog.origin)?.copy) {
             await fs3.cp(object, stage, { recursive: true, errorOnExist: true, force: false });
           } else await fs3.symlink(object, stage, "junction");
+          const identity = await entryId(stage);
+          if (!identity) throw new Error("The staged installation disappeared.");
+          for (const row of locations) {
+            if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
+          }
         }
         await save(this.journalPath, journal);
         for (const swap of swaps) {
           const target = this.target(swap), backup = this.tmp(target, id, "old");
           const old = await stat(target);
-          if (old?.isSymbolicLink() && (await fs3.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) await fs3.symlink(await fs3.readlink(target), backup, "junction");
-          else if (old) await fs3.rename(target, backup);
+          if (old?.isSymbolicLink() && (await fs3.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) {
+            try {
+              await fs3.link(target, backup);
+            } catch {
+              await fs3.rename(target, backup);
+            }
+          } else if (old) await fs3.rename(target, backup);
           await fs3.rename(this.tmp(target, id, "new"), target);
         }
       }

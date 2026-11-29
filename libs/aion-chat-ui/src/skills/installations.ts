@@ -9,7 +9,7 @@ export const hosts = ["codex", "claude-code", "deepagents"] as const;
 export type Host = typeof hosts[number];
 export interface Location {
 	host: Host; origin: string; skillId: string; name: string;
-	releaseId: string; archiveSha256: string; pin?: string; copy: boolean; directory: string;
+	releaseId: string; archiveSha256: string; entryId: string; pin?: string; copy: boolean; directory: string;
 }
 export interface Registry { version: 1; transaction?: string; locations: Location[] }
 interface Swap { host: Host; name: string; existed: boolean; directory: string }
@@ -21,6 +21,12 @@ function missing(error: unknown): boolean {
 }
 async function stat(file: string) {
 	try { return await fs.lstat(file); } catch (error) { if (!missing(error)) throw error; }
+}
+async function entryId(file: string): Promise<string | undefined> {
+	try {
+		const s = await fs.lstat(file, { bigint: true });
+		return [s.dev, s.ino, s.birthtimeNs].join(":");
+	} catch (error) { if (!missing(error)) throw error; }
 }
 async function json<T>(file: string, fallback: T): Promise<T> {
 	try { return JSON.parse(await fs.readFile(file, "utf8")) as T; }
@@ -118,24 +124,40 @@ export class Installations {
 	async install(catalog: SkillCatalog, skill: CatalogSkill, releaseId: string,
 		chosen: Host[], registry: Registry, options: InstallOptions): Promise<void> {
 		if (!validName(skill.canonicalName) || !uuid.test(skill.id) || !uuid.test(releaseId)) throw new Error("Invalid skill identity.");
-		const id = randomUUID();
 		const byPath = new Map<string, Host[]>();
 		for (const host of chosen) {
 			const target = path.join(this.dirs[host], skill.canonicalName);
 			byPath.set(target, [...(byPath.get(target) || []), host]);
 		}
+		const unlock: Array<() => Promise<void>> = [];
+		try {
+			// A configured host directory can be shared by two different projects.
+			for (const target of [...byPath.keys()].sort()) {
+				const dir = path.dirname(target);
+				await fs.mkdir(dir, { recursive: true });
+				unlock.push(await lockfile.lock(dir, { lockfilePath: path.join(dir, `.aion-${skill.canonicalName}.lock`),
+					stale: 10_000, retries: { retries: 20, minTimeout: 120, maxTimeout: 700 } }));
+			}
+			await this.replace(catalog, skill, releaseId, byPath, registry, options);
+		} finally { for (const release of unlock.reverse()) await release(); }
+	}
+	private async replace(catalog: SkillCatalog, skill: CatalogSkill, releaseId: string,
+		byPath: Map<string, Host[]>, registry: Registry, options: InstallOptions): Promise<void> {
+		const id = randomUUID();
 		const swaps: Swap[] = [];
 		const locations = registry.locations.filter(row =>
 			!byPath.has(path.join(row.directory, row.name)));
 		for (const [target, requested] of byPath) {
 			const previous = registry.locations.filter(row => path.join(row.directory, row.name) === target);
-			const ours = previous.find(row => row.origin === catalog.origin && row.skillId === skill.id);
-			const exists = !!(await stat(target));
+			const identity = await entryId(target);
+			const known = previous.find(row => row.origin === catalog.origin && row.skillId === skill.id);
+			const ours = known?.entryId === identity ? known : undefined;
+			const exists = identity !== undefined;
 			if (exists && !ours && !options.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
-			const members = new Set([...requested, ...(ours ? previous.map(p => p.host) : [])]);
-			const copy = options.copy || !!ours?.copy;
+			const members = new Set([...requested, ...(known ? previous.map(p => p.host) : [])]);
+			const copy = options.copy || !!known?.copy;
 			for (const host of members) locations.push({ host, directory: path.dirname(target), origin: catalog.origin,
-				skillId: skill.id, name: skill.canonicalName, releaseId, archiveSha256: ours?.archiveSha256 || "", pin: options.pin ?? (options.advancePin && ours?.pin ? releaseId : undefined), copy });
+				skillId: skill.id, name: skill.canonicalName, releaseId, archiveSha256: ours?.archiveSha256 || "", entryId: identity || "", pin: options.pin ?? (options.advancePin && known?.pin ? releaseId : undefined), copy });
 			if (options.force || !exists || ours?.releaseId !== releaseId || (options.copy && !ours.copy)) {
 				swaps.push({ host: requested[0], directory: path.dirname(target), name: skill.canonicalName, existed: exists });
 			}
@@ -160,13 +182,21 @@ export class Installations {
 					if (locations.find(l => l.host === swap.host && l.skillId === skill.id && l.origin === catalog.origin)?.copy) {
 						await fs.cp(object, stage, { recursive: true, errorOnExist: true, force: false });
 					} else await fs.symlink(object, stage, "junction");
+					const identity = await entryId(stage);
+					if (!identity) throw new Error("The staged installation disappeared.");
+					for (const row of locations) {
+						if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
+					}
 				}
 				await save(this.journalPath, journal);
 				for (const swap of swaps) {
 					const target = this.target(swap), backup = this.tmp(target, id, "old");
 					const old = await stat(target);
-					if (old?.isSymbolicLink() && (await fs.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) await fs.symlink(await fs.readlink(target), backup, "junction");
-					else if (old) await fs.rename(target, backup);
+					if (old?.isSymbolicLink() && (await fs.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) {
+						// Preserve the link itself, including the identity in the prior registry.
+						try { await fs.link(target, backup); }
+						catch { await fs.rename(target, backup); }
+					} else if (old) await fs.rename(target, backup);
 					await fs.rename(this.tmp(target, id, "new"), target);
 				}
 			}

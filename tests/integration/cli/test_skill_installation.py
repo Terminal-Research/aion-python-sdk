@@ -151,7 +151,9 @@ def test_pin_update_across_clients(catalog, first, other):
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
     c.corrupt = False
     (roots[1] / "SKILL.md").write_text("local edit")
+    (roots[1] / "obsolete.txt").write_text("remove on update")
     c.skills_command(other, "update", "--force")
+    assert not (roots[1] / "obsolete.txt").exists()
     assert all("second" in (r / "SKILL.md").read_text() for r in roots)
     assert {r["pin"] for r in c.data["locations"]} == {newer}
     before = sum(p[-1] == "archive" for p in c.requests)
@@ -212,3 +214,16 @@ fs.rename = async (from, to) => {
     assert not (c.cwd / ".aion/skills/transaction.json").exists()
     assert all("first" in (c.cwd / k / "skills/example/SKILL.md").read_text() for k in (".agents", ".claude"))
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
+
+def test_replacement_at_a_recorded_path_remains_unmanaged(catalog):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "-a", "codex")
+    target = c.cwd / ".agents/skills/example"
+    target.unlink()
+    target.mkdir()
+    (target / "custom").write_text("keep")
+    c.publish("new")
+    assert "--force" in c.skills_command("aion", "update", "-y", ok=False)
+    assert (target / "custom").read_text() == "keep"
+    c.skills_command("aion", "update", "--force")
+    assert "new" in (target / "SKILL.md").read_text()
