@@ -234,7 +234,7 @@ describe("workspace UI lifecycle", () => {
 		welcome = true; state.sessions.delete(keyFor("home"));
 		app = render(<ChatApp options={options} />); await ready();
 		expect(rpc).toHaveLength(0);
-		expect(app.frames.join("\n")).toContain("saved history could not be loaded");
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("saved history could not be loaded"));
 		await enter("Continue");
 		await vi.waitFor(() => expect(rpc).toHaveLength(1));
 		expect(rpc[0].body.params.message.contextId).toBe("home-context");
@@ -269,7 +269,7 @@ it("releases a timed-out selection and ignores its later result", async () => {
 	await vi.waitFor(() => expect(membershipCalls).toBe(2));
 	const expiration = timers.mock.calls.find(([, duration]) => duration === 30_000)![0];
 	await act(async () => { (expiration as () => void)(); });
-	expect(app.frames.join("\n")).toContain("selection timed out");
+	await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("selection timed out"));
 	holdMembership = undefined;
 	await enter("/workspace other"); await ready("other");
 	pending.resolve();
@@ -327,7 +327,7 @@ it.each([undefined, "home"])("serializes startup selection (%s) with later works
 	await vi.waitFor(() => expect(membershipCalls).toBe(1));
 	await enter("/workspace team");
 	expect(membershipCalls).toBe(1);
-	expect(app.frames.join("\n")).toContain("workspace change is in progress");
+	await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("workspace change is in progress"));
 	holdMembership = undefined;
 	pending.resolve(); await ready();
 	await enter("/workspace team"); await ready("team");
