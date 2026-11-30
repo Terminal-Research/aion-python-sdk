@@ -4,7 +4,7 @@ This repository builds one Python distribution, `aionto-sdk`, from `src/aion/`.
 Every `aion.*` subpackage ships in the wheel and sdist. Extras install optional
 third-party dependencies; they do not select Aion source packages. The
 standalone npm package `libs/aion-chat-ui` has its own tooling and local
-`AGENTS.md`.
+`AGENTS.md`, and is released with the SDK under its version (`RELEASE.md`).
 
 Use this file for decisions that apply across the repository. Read the
 relevant package README or maintainer guide when a task needs implementation

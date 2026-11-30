@@ -4,6 +4,10 @@ This package contains the standalone React/Ink terminal chat UI for Aion Chat.
 It is packaged into the Python SDK through `npm run stage:python`, which copies
 the built CLI bundle into the repository's `src/aion/cli/bin/cli.mjs`.
 
+The package is released with the SDK, under its version: one `make release` in
+the repository root publishes `aionto-sdk` to PyPI and this package to npm.
+Record changes in `CHANGELOG.md` here, and see the repository's `RELEASE.md`.
+
 Registry discovery requests `networkTypes: [A2A, AionChat]` in one GraphQL
 selection. The server matches either endpoint type and returns each identity
 once; the client deduplicates the catalog by identity ID. Workspace selection uses

@@ -2,6 +2,8 @@
 
 Standalone terminal chat UI for Aion agents. This subproject is published to npm as `@terminal-research/aion` and installs the `aio` and `aion-chat` executables.
 
+It is released together with the Python package [`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version. Changes are listed in [CHANGELOG.md](https://github.com/Terminal-Research/aion-python-sdk/blob/main/libs/aion-chat-ui/CHANGELOG.md).
+
 ## Install
 
 Use `aio chat` for a conversation in the terminal composer or `aio run` to print a single reply.

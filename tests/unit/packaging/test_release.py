@@ -34,6 +34,18 @@ def _load_release():
 
 release = _load_release()
 
+# The real checks of the npm package, kept before ``npm_package_ready``
+# replaces them for the tests that run the gate.
+CHECK_NPM_PACKAGE = release.check_npm_package
+CHECK_NPM_CHANGELOG = release.check_npm_changelog
+
+
+@pytest.fixture(autouse=True)
+def npm_package_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The npm package holds whatever version a test releases: the gate's own checks read the repository's files."""
+    monkeypatch.setattr(release, "check_npm_package", lambda version: None)
+    monkeypatch.setattr(release, "check_npm_changelog", lambda version: None)
+
 
 # --- versions -----------------------------------------------------------------
 
@@ -43,13 +55,10 @@ release = _load_release()
     [
         ("0.1.0", False),
         ("1.2.3", False),
-        ("0.1.0.post1", False),
         ("0.1.0rc1", True),
         ("0.1.0b2", True),
         ("0.1.0a0", True),
         ("0.2.0.dev3", True),
-        ("0.2.0rc1.dev1", True),
-        ("2!1.0", False),
     ],
 )
 def test_prerelease_is_read_off_the_version(text: str, prerelease: bool) -> None:
@@ -78,11 +87,33 @@ def test_non_canonical_versions_are_refused(text: str) -> None:
         release.parse_version(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "npm"),
+    [
+        ("0.2.1", "0.2.1"),
+        ("1.0", "1.0"),
+        ("0.3.0rc1", "0.3.0-rc.1"),
+        ("0.3.0b2", "0.3.0-beta.2"),
+        ("0.3.0a0", "0.3.0-alpha.0"),
+        ("0.3.0.dev4", "0.3.0-dev.4"),
+    ],
+)
+def test_npm_spells_the_version_its_own_way(text: str, npm: str) -> None:
+    assert release.parse_version(text).npm == npm
+
+
+@pytest.mark.parametrize("text", ["0.1.0.post1", "2!1.0", "0.2.0rc1.dev1"])
+def test_a_version_npm_cannot_spell_is_refused(text: str) -> None:
+    """The npm package is released under the same version, and npm has no spelling for these."""
+    with pytest.raises(release.ReleaseError, match="no npm spelling"):
+        release.parse_version(text)
+
+
 def test_version_is_read_from_the_manifest(tmp_path: Path) -> None:
     manifest = tmp_path / "pyproject.toml"
     manifest.write_text('[project]\nname = "aionto-sdk"\nversion = "0.3.0rc2"\n')
     version = release.read_version(manifest)
-    assert version == release.Version(text="0.3.0rc2", prerelease=True)
+    assert version == release.Version(text="0.3.0rc2", prerelease=True, npm="0.3.0-rc.2")
 
 
 def test_the_real_manifest_holds_a_releasable_version() -> None:
@@ -91,6 +122,9 @@ def test_the_real_manifest_holds_a_releasable_version() -> None:
 
     assert isinstance(version, release.Version)
     assert version.text
+
+
+VERSION = release.parse_version("0.2.0")
 
 
 # --- recording subprocesses ---------------------------------------------------
@@ -127,6 +161,9 @@ GATE_TARGETS = [
     "check-env",
     "tests-unit",
     "lint-imports",
+    "chat-bundle-check",
+    "tests-chat",
+    "chat-pack-check",
     "dist-build",
     "dist-check",
     "dist-smoke",
@@ -137,7 +174,7 @@ GATE_TARGETS = [
 def test_gate_runs_the_make_targets_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = Recorder()
     monkeypatch.setattr(release.subprocess, "run", recorder)
-    release.run_gate(python=None)
+    release.run_gate(VERSION, python=None)
     assert recorder.targets() == GATE_TARGETS
     assert all(call[:4] == ["make", "-C", str(release.REPO_ROOT), "--no-print-directory"]
                for call in recorder.calls)
@@ -152,7 +189,7 @@ def test_gate_passes_the_interpreter_through_to_both_clean_environments(
 ) -> None:
     recorder = Recorder()
     monkeypatch.setattr(release.subprocess, "run", recorder)
-    release.run_gate(python="3.12")
+    release.run_gate(VERSION, python="3.12")
     assert recorder.calls[-2][-2:] == ["dist-smoke", "SMOKE_ARGS=--python 3.12"]
     assert recorder.calls[-1][-2:] == ["tests-scenarios-dist", "SCENARIOS_ARGS=--python 3.12"]
 
@@ -161,14 +198,11 @@ def test_gate_stops_at_the_first_failing_step(monkeypatch: pytest.MonkeyPatch) -
     recorder = Recorder(fail_on="lint-imports")
     monkeypatch.setattr(release.subprocess, "run", recorder)
     with pytest.raises(release.ReleaseError, match="step 'layer contract' failed"):
-        release.run_gate(python=None)
+        release.run_gate(VERSION, python=None)
     assert recorder.targets() == ["check-env", "tests-unit", "lint-imports"]
 
 
 # --- confirmation -------------------------------------------------------------
-
-
-VERSION = release.Version(text="0.2.0", prerelease=False)
 
 
 def test_yes_skips_the_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,9 +230,10 @@ def test_yes_in_any_spelling_confirms(monkeypatch: pytest.MonkeyPatch, answer: s
     prompts: list[str] = []
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or answer)
-    release.confirm(release.Version(text="0.2.0rc1", prerelease=True), assume_yes=False)
+    release.confirm(release.parse_version("0.2.0rc1"), assume_yes=False)
     assert prompts == [
-        "\nRelease aionto-sdk 0.2.0rc1 as py-v0.2.0rc1 (pre-release). Are you sure? [y/N] "
+        "\nRelease aionto-sdk 0.2.0rc1 and @terminal-research/aion 0.2.0-rc.1 as py-v0.2.0rc1 "
+        "(pre-release). Are you sure? [y/N] "
     ]
 
 
@@ -218,8 +253,8 @@ class FakeResponse(io.BytesIO):
 def test_pypi_reports_a_published_version(monkeypatch: pytest.MonkeyPatch) -> None:
     body = json.dumps({"releases": {"0.1.0rc1": [], "0.1.0rc2": []}}).encode()
     monkeypatch.setattr(release.urllib.request, "urlopen", lambda *a, **k: FakeResponse(body))
-    assert release.pypi_has_version(release.Version("0.1.0rc2", True)) is True
-    assert release.pypi_has_version(release.Version("0.1.0", False)) is False
+    assert release.pypi_has_version(release.parse_version("0.1.0rc2")) is True
+    assert release.pypi_has_version(release.parse_version("0.1.0")) is False
 
 
 def test_a_project_with_no_releases_is_not_published(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -260,7 +295,7 @@ def test_publish_runs_preflight_gate_prompt_then_creates_the_release(
     order: list[str] = []
     recorder = Recorder()
     monkeypatch.setattr(release.subprocess, "run", recorder)
-    monkeypatch.setattr(release, "read_version", lambda: release.Version("0.2.0rc1", True))
+    monkeypatch.setattr(release, "read_version", lambda: release.parse_version("0.2.0rc1"))
     monkeypatch.setattr(release, "preflight", lambda v: order.append("preflight") or SOURCE)
     monkeypatch.setattr(release, "confirm", lambda v, yes: order.append(f"confirm yes={yes}"))
 
@@ -321,7 +356,7 @@ def test_a_failing_gate_never_reaches_the_prompt(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(release, "preflight", lambda v: SOURCE)
     monkeypatch.setattr(release, "confirm", lambda v, yes: pytest.fail("prompted after a failure"))
     assert release.main(["publish"]) == 1
-    assert recorder.targets() == GATE_TARGETS[:5]
+    assert recorder.targets() == GATE_TARGETS[: GATE_TARGETS.index("dist-check") + 1]
 
 
 def test_an_unparseable_manifest_version_stops_before_anything_runs(
@@ -337,3 +372,107 @@ def test_an_unparseable_manifest_version_stops_before_anything_runs(
     assert release.main(["check"]) == 1
     assert recorder.calls == []
     assert "canonical PEP 440" in capsys.readouterr().err
+
+
+# --- the npm package ----------------------------------------------------------
+
+
+def _npm_package(tmp_path: Path, version: str, lock_version: str | None = None) -> tuple[Path, Path]:
+    manifest = tmp_path / "package.json"
+    lockfile = tmp_path / "package-lock.json"
+    manifest.write_text(json.dumps({"name": "@terminal-research/aion", "version": version}))
+    locked = lock_version or version
+    lockfile.write_text(json.dumps({"version": locked, "packages": {"": {"version": locked}}}))
+    return manifest, lockfile
+
+
+def test_an_npm_package_at_the_npm_spelling_passes(tmp_path: Path) -> None:
+    CHECK_NPM_PACKAGE(release.parse_version("0.3.0rc1"), *_npm_package(tmp_path, "0.3.0-rc.1"))
+
+
+def test_an_npm_package_at_another_version_names_what_holds_it(tmp_path: Path) -> None:
+    manifest, lockfile = _npm_package(tmp_path, "0.2.1", lock_version="0.1.2")
+
+    with pytest.raises(release.ReleaseError) as refused:
+        CHECK_NPM_PACKAGE(release.parse_version("0.2.1"), manifest, lockfile)
+
+    assert "package-lock.json has 0.1.2" in str(refused.value)
+    assert "package.json has" not in str(refused.value)
+    assert "make release-prepare" in str(refused.value)
+
+
+def test_a_final_release_needs_its_section_in_the_npm_changelog(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## Unreleased\n\n* a change\n")
+
+    with pytest.raises(release.ReleaseError, match=r"no section '## 0\.2\.1 \(YYYY-MM-DD\)'"):
+        CHECK_NPM_CHANGELOG(release.parse_version("0.2.1"), changelog)
+
+    changelog.write_text("# Changelog\n\n## 0.2.1 (2026-12-01)\n\nNo changes to the CLI.\n")
+    CHECK_NPM_CHANGELOG(release.parse_version("0.2.1"), changelog)
+
+
+def test_a_prerelease_may_stay_unreleased_in_the_npm_changelog(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## Unreleased\n")
+
+    CHECK_NPM_CHANGELOG(release.parse_version("0.3.0rc1"), changelog)
+
+
+def test_npm_reports_a_published_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = json.dumps({"versions": {"0.1.2": {}, "0.3.0-rc.1": {}}}).encode()
+    monkeypatch.setattr(release.urllib.request, "urlopen", lambda *a, **k: FakeResponse(body))
+
+    assert release.npm_has_version(release.parse_version("0.3.0rc1")) is True
+    assert release.npm_has_version(release.parse_version("0.2.1")) is False
+
+
+def test_a_package_npm_does_not_know_is_not_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    def not_found(*args, **kwargs):  # noqa: ANN002, ANN003
+        raise urllib.error.HTTPError("https://registry.npmjs.org", 404, "Not Found", None, None)
+
+    monkeypatch.setattr(release.urllib.request, "urlopen", not_found)
+    assert release.npm_has_version(VERSION) is False
+
+
+def test_the_gate_checks_the_npm_package_before_any_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorder = Recorder()
+    monkeypatch.setattr(release.subprocess, "run", recorder)
+
+    def behind(version):  # noqa: ANN001
+        raise release.ReleaseError("the npm package is not at 0.2.0")
+
+    monkeypatch.setattr(release, "check_npm_package", behind)
+    with pytest.raises(release.ReleaseError, match="npm package is not at"):
+        release.run_gate(VERSION, python=None)
+    assert recorder.calls == []
+
+
+def test_prepare_gives_the_npm_package_the_version_and_rebuilds_the_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[list[str], Path]] = []
+
+    def run(argv, **kwargs):  # noqa: ANN001, ANN003
+        calls.append((list(argv), kwargs["cwd"]))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(release.subprocess, "run", run)
+    monkeypatch.setattr(release, "read_version", lambda: release.parse_version("0.3.0rc1"))
+
+    assert release.main(["prepare"]) == 0
+
+    assert calls[0] == (
+        ["npm", "version", "0.3.0-rc.1", "--no-git-tag-version", "--allow-same-version"],
+        release.NPM_DIR,
+    )
+    assert calls[1][0][-1] == "libs/aion-chat-ui/node_modules/.package-lock.json"
+    assert calls[2] == (["npm", "run", "prepare:python"], release.NPM_DIR)
+
+
+def test_npm_version_prints_the_npm_spelling(monkeypatch: pytest.MonkeyPatch, capsys) -> None:  # noqa: ANN001
+    monkeypatch.setattr(release, "read_version", lambda: release.parse_version("0.3.0rc1"))
+
+    assert release.main(["npm-version"]) == 0
+    assert capsys.readouterr().out == "0.3.0-rc.1\n"
+

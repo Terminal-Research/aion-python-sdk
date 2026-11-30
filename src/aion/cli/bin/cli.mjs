@@ -50580,7 +50580,7 @@ function getGraphQLHttpUrl(id, origin) {
 // package.json
 var package_default = {
   name: "@terminal-research/aion",
-  version: "0.1.2",
+  version: "0.2.0",
   private: false,
   type: "module",
   description: "Terminal chat UI for Aion agents, published as the aio CLI.",

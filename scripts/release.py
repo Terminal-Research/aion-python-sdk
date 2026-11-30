@@ -1,25 +1,42 @@
 #!/usr/bin/env python3
-"""Check a release of aionto-sdk locally, or publish one.
+"""Prepare, check or publish a release of aionto-sdk and @terminal-research/aion.
 
-Two commands, one version. The version is ``[project].version`` in the root
+One release publishes both: ``aionto-sdk`` to PyPI and the ``aio`` CLI in
+``libs/aion-chat-ui`` to npm as ``@terminal-research/aion``, from one commit
+and under one version. The version is ``[project].version`` in the root
 ``pyproject.toml`` and is read from there, never passed in: the tag, the
-GitHub Release kind and every check below are derived from it.
+GitHub Release kind, the npm version and every check below are derived from
+it. npm spells a pre-release its own way (``Version.npm``).
+
+``prepare``
+    Writes the npm version into ``libs/aion-chat-ui/package.json`` and its
+    lockfile and rebuilds the CLI bundled into the Python package (``npm run
+    prepare:python``), so ``aion chat`` and ``aio --version`` report the
+    release's version. The changes are committed with the version bump;
+    ``make release-prepare`` is this.
 
 ``check``
-    The local release gate - environment, unit tests, layer contract, build,
-    packaging contract, smoke, scenarios - run in order, stopping at the first
-    failure. Touches neither git nor GitHub, so it is safe to run on any
-    branch at any time; ``make release-check`` is this.
+    The local release gate - the npm package's version, environment, unit
+    tests, layer contract, the bundled CLI, the CLI's tests and packed
+    ``aio --version``, build, packaging contract, smoke, scenarios - run in
+    order, stopping at the first failure. Touches neither git nor GitHub, so
+    it is safe to run on any branch at any time; ``make release-check`` is
+    this.
 
 ``publish``
-    Everything ``check`` does, preceded by a preflight over git, GitHub and
-    PyPI and followed by a confirmation prompt, and then one action: create
-    the GitHub Release whose ``py-v*`` tag, put on the commit the checks ran
-    on, starts ``publish-python.yml``. That
-    workflow builds, checks and uploads to PyPI automatically when its
-    build job succeeds. Nothing is uploaded from this machine, and the
+    Everything ``check`` does, preceded by a preflight over git, GitHub, PyPI
+    and npm and followed by a confirmation prompt, and then one action:
+    create the GitHub Release whose ``py-v*`` tag, put on the commit the
+    checks ran on, starts ``publish-python.yml``. That workflow builds,
+    checks and uploads to PyPI automatically when its build job succeeds,
+    and then publishes the npm package from the same commit
+    (``publish-aion.yml``). Nothing is uploaded from this machine, and the
     release is the last thing this script does - every step before it can
     fail without spending a tag or a version number.
+
+``npm-version``
+    Prints the npm version, after checking that the npm package holds it;
+    the publishing workflow reads it from here.
 
 Which of the two a version is - a final release or a pre-release - is read off
 the version itself: an ``a``, ``b``, ``rc`` or ``.dev`` segment makes it a
@@ -43,6 +60,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = REPO_ROOT / "pyproject.toml"
@@ -52,6 +70,17 @@ RELEASE_BRANCH = "main"
 TAG_PREFIX = "py-v"
 PUBLISH_WORKFLOW = "publish-python.yml"
 PYPI_JSON_URL = f"https://pypi.org/pypi/{PROJECT_NAME}/json"
+
+NPM_PACKAGE = "@terminal-research/aion"
+NPM_DIR = REPO_ROOT / "libs" / "aion-chat-ui"
+NPM_MANIFEST = NPM_DIR / "package.json"
+NPM_LOCKFILE = NPM_DIR / "package-lock.json"
+NPM_CHANGELOG = NPM_DIR / "CHANGELOG.md"
+NPM_REGISTRY_URL = f"https://registry.npmjs.org/{quote(NPM_PACKAGE, safe='@')}"
+
+# How npm spells a PEP 440 pre-release: ``0.3.0rc1`` is ``0.3.0-rc.1``, and a
+# development release ``0.3.0.dev1`` is ``0.3.0-dev.1``.
+NPM_PRE_RELEASE = {"a": "alpha", "b": "beta", "rc": "rc"}
 
 # PEP 440 in its canonical spelling, and only that: ``poetry build`` writes the
 # canonical form into the file names, and the tag is the manifest's text with
@@ -84,11 +113,15 @@ class Version:
     Attributes:
         text        — the version exactly as written in ``[project].version``.
         prerelease  — whether PEP 440 calls it a pre-release, which decides
-                      whether the GitHub Release is flagged as one.
+                      whether the GitHub Release is flagged as one and which
+                      npm dist-tag the npm package goes to.
+        npm         — the same version as npm spells it: ``0.3.0rc1`` is
+                      ``0.3.0-rc.1``.
     """
 
     text: str
     prerelease: bool
+    npm: str
 
     @property
     def tag(self) -> str:
@@ -112,7 +145,9 @@ def parse_version(text: str) -> Version:
 
     Raises:
         ReleaseError: when ``text`` is not a version in canonical spelling,
-            with the two spellings people reach for named in the message.
+            with the two spellings people reach for named in the message, or
+            one npm cannot publish under the same version: a post-release,
+            an epoch, or a pre-release of a development release.
     """
     match = CANONICAL_VERSION.match(text)
     if match is None:
@@ -121,8 +156,26 @@ def parse_version(text: str) -> Version:
             "a pre-release is written 0.2.0rc1, 0.2.0b1 or 0.2.0a1 - no separator, "
             "no 'pr', no local suffix"
         )
+    if match.group("epoch") or match.group("post") or (match.group("pre") and match.group("dev")):
+        raise ReleaseError(
+            f"[project].version {text!r} has no npm spelling: the npm package is released under "
+            "the same version, so an epoch, a post-release and a development release of a "
+            "pre-release cannot be released - use a final, a, b, rc or .dev version"
+        )
     prerelease = match.group("pre") is not None or match.group("dev") is not None
-    return Version(text=text, prerelease=prerelease)
+    return Version(text=text, prerelease=prerelease, npm=_npm_spelling(match))
+
+
+def _npm_spelling(match: re.Match[str]) -> str:
+    """The semver npm publishes a canonical PEP 440 version under."""
+    pre = match.group("pre")
+    if pre:
+        kind = re.match(r"[a-z]+", pre).group(0)
+        return f"{match.group('release')}-{NPM_PRE_RELEASE[kind]}.{pre[len(kind):]}"
+    dev = match.group("dev")
+    if dev:
+        return f"{match.group('release')}-dev.{dev[len('.dev'):]}"
+    return match.group("release")
 
 
 def read_version(manifest: Path = MANIFEST) -> Version:
@@ -130,6 +183,85 @@ def read_version(manifest: Path = MANIFEST) -> Version:
     with manifest.open("rb") as handle:
         text = tomllib.load(handle)["project"]["version"]
     return parse_version(text)
+
+
+# --- the npm package ----------------------------------------------------------
+
+
+def npm_manifest_versions(manifest: Path = NPM_MANIFEST, lockfile: Path = NPM_LOCKFILE) -> dict[str, str]:
+    """The version each place the npm package records it holds, by place."""
+    package = json.loads(manifest.read_text())
+    lock = json.loads(lockfile.read_text())
+    return {
+        manifest.name: package.get("version", ""),
+        lockfile.name: lock.get("version", ""),
+        f"{lockfile.name} (root package)": lock.get("packages", {}).get("", {}).get("version", ""),
+    }
+
+
+def check_npm_package(
+    version: Version, manifest: Path = NPM_MANIFEST, lockfile: Path = NPM_LOCKFILE
+) -> None:
+    """Check that the npm package holds the release's version, in its manifest and its lockfile.
+
+    Raises:
+        ReleaseError: naming every place that holds another version.
+    """
+    wrong = {
+        place: held
+        for place, held in npm_manifest_versions(manifest, lockfile).items()
+        if held != version.npm
+    }
+    if wrong:
+        found = ", ".join(f"{place} has {held or 'none'}" for place, held in wrong.items())
+        raise ReleaseError(
+            f"the npm package is not at {version.npm}, the npm spelling of {version.text}: "
+            f"{found} - run `make release-prepare` and commit what it changes"
+        )
+
+
+def check_npm_changelog(version: Version, changelog: Path = NPM_CHANGELOG) -> None:
+    """Check that a final release has its section in the npm package's changelog.
+
+    A pre-release may stay under ``## Unreleased``, as in the SDK's changelog.
+
+    Raises:
+        ReleaseError: when a final release has no ``## <version> (<date>)`` section.
+    """
+    if version.prerelease:
+        return
+    heading = re.compile(rf"^## {re.escape(version.npm)} \(\d{{4}}-\d{{2}}-\d{{2}}\)$", re.MULTILINE)
+    if not heading.search(changelog.read_text()):
+        raise ReleaseError(
+            f"{_shown(changelog)} has no section '## {version.npm} (YYYY-MM-DD)': "
+            "rename '## Unreleased', or for a release without changes to the CLI write "
+            f"'No changes to the CLI; released with [{PROJECT_NAME} {version.text}]"
+            f"(https://pypi.org/project/{PROJECT_NAME}/{version.text}/).'"
+        )
+
+
+def _shown(path: Path) -> str:
+    """``path`` as a person reads it: relative to the repository when it is inside."""
+    return str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
+
+
+def npm_has_version(version: Version) -> bool:
+    """Whether npm already lists ``version`` for the npm package.
+
+    A package npm does not know answers 404 and that is "no". Any other
+    failure to reach npm is an error, as for PyPI.
+    """
+    request = urllib.request.Request(NPM_REGISTRY_URL, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            payload = json.load(response)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return False
+        raise ReleaseError(f"npm answered {error.code} for {NPM_REGISTRY_URL}") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise ReleaseError(f"could not reach npm at {NPM_REGISTRY_URL}: {error}") from error
+    return version.npm in payload.get("versions", {})
 
 
 # --- running things -----------------------------------------------------------
@@ -140,18 +272,19 @@ def say(message: str) -> None:
     print(message, flush=True)
 
 
-def run_step(name: str, argv: list[str]) -> None:
+def run_step(name: str, argv: list[str], cwd: Path = REPO_ROOT) -> None:
     """Run one step of the gate, letting its output through.
 
     Args:
         name: what the step is called in progress lines and in the failure.
-        argv: the command to run, from the repository root.
+        argv: the command to run.
+        cwd: where to run it; the repository root unless given.
 
     Raises:
         ReleaseError: when the command exits non-zero.
     """
     say(f"\n==> {name}: {' '.join(argv)}")
-    completed = subprocess.run(argv, cwd=REPO_ROOT)
+    completed = subprocess.run(argv, cwd=cwd)
     if completed.returncode != 0:
         raise ReleaseError(f"step '{name}' failed with exit status {completed.returncode}")
 
@@ -179,10 +312,11 @@ def make(target: str, *assignments: str) -> list[str]:
     return ["make", "-C", str(REPO_ROOT), "--no-print-directory", target, *assignments]
 
 
-def run_gate(python: str | None) -> None:
+def run_gate(version: Version, python: str | None) -> None:
     """Run the release checks in order; the first failure stops the run.
 
-    The steps are the Makefile's own targets, so what this runs and what a
+    The npm package's version and changelog come first, read here; the other
+    steps are the Makefile's own targets, so what this runs and what a
     developer runs by hand are the same commands with the same definitions.
 
     The last step is the only one that runs the product rather than reading
@@ -190,13 +324,20 @@ def run_gate(python: str | None) -> None:
     and checked.
 
     Args:
+        version: the version being released.
         python: interpreter for the clean environments, as ``smoke.py
             --python`` takes it (``3.12``, ``python3.12`` or a path); ``None``
             means the interpreter running this script.
     """
+    say(f"\n==> npm package: {NPM_PACKAGE} {version.npm}")
+    check_npm_package(version)
+    check_npm_changelog(version)
     run_step("environment", make("check-env"))
     run_step("unit tests", make("tests-unit"))
     run_step("layer contract", make("lint-imports"))
+    run_step("bundled CLI", make("chat-bundle-check"))
+    run_step("CLI tests", make("tests-chat"))
+    run_step("packed CLI", make("chat-pack-check"))
     run_step("build", make("dist-build"))
     run_step("packaging contract", make("dist-check"))
     smoke_args = [f"SMOKE_ARGS=--python {python}"] if python else []
@@ -299,6 +440,13 @@ def preflight(version: Version) -> Source:
             "spent for good - bump [project].version and release the next one"
         )
     say(f"    pypi: {PROJECT_NAME} {version.text} is not published")
+
+    if npm_has_version(version):
+        raise ReleaseError(
+            f"{NPM_PACKAGE} {version.npm} is already on npm; the two packages are released "
+            "under one version - bump [project].version and release the next one"
+        )
+    say(f"    npm: {NPM_PACKAGE} {version.npm} is not published")
     return Source(commit=head, repo_url=repo_url)
 
 
@@ -324,8 +472,8 @@ def confirm(version: Version, assume_yes: bool) -> None:
     if not sys.stdin.isatty():
         raise ReleaseError("no terminal to confirm on; pass --yes to release non-interactively")
     prompt = (
-        f"\nRelease {PROJECT_NAME} {version.text} as {version.tag} ({version.kind}). "
-        "Are you sure? [y/N] "
+        f"\nRelease {PROJECT_NAME} {version.text} and {NPM_PACKAGE} {version.npm} "
+        f"as {version.tag} ({version.kind}). Are you sure? [y/N] "
     )
     answer = input(prompt).strip().lower()
     if answer not in ("y", "yes"):
@@ -337,15 +485,43 @@ def confirm(version: Version, assume_yes: bool) -> None:
 
 def announce(version: Version) -> None:
     """Print the version and what it will be released as."""
-    say(f"{PROJECT_NAME} {version.text}: tag {version.tag}, {version.kind}")
+    say(
+        f"{PROJECT_NAME} {version.text} and {NPM_PACKAGE} {version.npm}: "
+        f"tag {version.tag}, {version.kind}"
+    )
+
+
+def command_prepare(args: argparse.Namespace) -> None:
+    """``prepare``: give the npm package the release's version and rebuild the bundled CLI."""
+    version = read_version()
+    announce(version)
+    run_step(
+        "npm version",
+        ["npm", "version", version.npm, "--no-git-tag-version", "--allow-same-version"],
+        cwd=NPM_DIR,
+    )
+    run_step("CLI dependencies", make(f"{NPM_DIR.relative_to(REPO_ROOT)}/node_modules/.package-lock.json"))
+    run_step("bundled CLI", ["npm", "run", "prepare:python"], cwd=NPM_DIR)
+    say(
+        f"\n{NPM_PACKAGE} is at {version.npm}, and the bundled CLI is rebuilt; commit "
+        f"{_shown(NPM_MANIFEST)}, {_shown(NPM_LOCKFILE)} and "
+        "src/aion/cli/bin/cli.mjs with the version"
+    )
 
 
 def command_check(args: argparse.Namespace) -> None:
     """``check``: run the gate and report; nothing else."""
     version = read_version()
     announce(version)
-    run_gate(args.python)
+    run_gate(version, args.python)
     say(f"\nrelease check passed for {version.text}; nothing was published")
+
+
+def command_npm_version(args: argparse.Namespace) -> None:
+    """``npm-version``: print the npm version once the npm package is checked to hold it."""
+    version = read_version()
+    check_npm_package(version)
+    print(version.npm)
 
 
 def command_publish(args: argparse.Namespace) -> None:
@@ -353,7 +529,7 @@ def command_publish(args: argparse.Namespace) -> None:
     version = read_version()
     announce(version)
     source = preflight(version)
-    run_gate(args.python)
+    run_gate(version, args.python)
     confirm(version, args.yes)
 
     # The checked commit, not the branch: main can move while the gate runs,
@@ -371,20 +547,30 @@ def command_publish(args: argparse.Namespace) -> None:
     say(
         f"\n{version.tag} is published as a GitHub Release. The workflow "
         f"'{PUBLISH_WORKFLOW}' is now building and checking it; if the build "
-        "succeeds, the workflow uploads to PyPI automatically:\n"
+        f"succeeds, the workflow uploads to PyPI and then publishes {NPM_PACKAGE} "
+        f"{version.npm} to npm:\n"
         f"    {source.repo_url}/actions/workflows/{PUBLISH_WORKFLOW}\n"
         "A successful upload spends the version number for good - PyPI never "
-        "takes a file name twice."
+        "takes a file name twice. If only the npm job fails, re-run its failed "
+        "jobs: the PyPI upload is not repeated."
     )
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The command line: two subcommands sharing the smoke interpreter option."""
+    """The command line: prepare, check, publish and npm-version."""
     parser = argparse.ArgumentParser(
         prog="release.py",
-        description="Check a release of aionto-sdk locally, or publish one.",
+        description="Prepare, check or publish a release of aionto-sdk and @terminal-research/aion.",
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
+
+    prepare = subcommands.add_parser(
+        "prepare",
+        help="give the npm package the release's version and rebuild the bundled CLI",
+        description="Write [project].version, in npm's spelling, into the npm package and its "
+        "lockfile, and rebuild the CLI bundled into the Python package.",
+    )
+    prepare.set_defaults(handler=command_prepare)
 
     def add_python(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
@@ -396,16 +582,16 @@ def build_parser() -> argparse.ArgumentParser:
     check = subcommands.add_parser(
         "check",
         help="run the release checks; publish nothing",
-        description="Run environment, tests, layer, build, packaging and smoke "
-        "checks in order. Touches neither git nor GitHub.",
+        description="Run the npm package, environment, tests, layer, CLI, build, packaging, "
+        "smoke and scenario checks in order. Touches neither git nor GitHub.",
     )
     add_python(check)
     check.set_defaults(handler=command_check)
 
     publish = subcommands.add_parser(
         "publish",
-        help="check, confirm, and create the GitHub Release that publishes to PyPI",
-        description="Preflight git, GitHub and PyPI, run the checks, ask, then "
+        help="check, confirm, and create the GitHub Release that publishes to PyPI and npm",
+        description="Preflight git, GitHub, PyPI and npm, run the checks, ask, then "
         "create the py-v* GitHub Release that starts the publishing workflow.",
     )
     add_python(publish)
@@ -415,6 +601,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="do not ask for confirmation (for a run without a terminal)",
     )
     publish.set_defaults(handler=command_publish)
+
+    npm_version = subcommands.add_parser(
+        "npm-version",
+        help="print the npm version, once the npm package holds it",
+        description="Print [project].version as npm spells it, after checking that the npm "
+        "package's manifest and lockfile hold it.",
+    )
+    npm_version.set_defaults(handler=command_npm_version)
     return parser
 
 
