@@ -326,7 +326,8 @@ forward to a URL.
 `docs/development/` holds repository-specific maintainer guides, and
 `RELEASE.md` holds the release procedure and `CHANGELOG.md` the
 client-visible changes per release. The root `README.md` is the PyPI
-page: keep it short and use absolute links. Existing subpackage READMEs
+page and `libs/aion-chat-ui/README.md` the npm page: keep them short and
+use absolute links. Existing subpackage READMEs
 describe their local code; update the document that owns behavior you change.
 Test-suite guidance lives beside the suite, with the generated scenario matrix
 maintained through `make scenarios-matrix`.

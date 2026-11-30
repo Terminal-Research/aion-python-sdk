@@ -26,6 +26,10 @@
 * ask to sign in again after an authentication failure
 * keep newer skill installations intact during recovery, and finish bulk updates when a skill becomes unavailable
 
+### Documentation
+
+* make the npm page a short guide for users, with the details on docs.aion.to
+
 ## 0.1.2 (2026-04-21)
 
 First release on npm.

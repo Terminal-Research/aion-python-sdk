@@ -7,6 +7,10 @@ the built CLI bundle into the repository's `src/aion/cli/bin/cli.mjs`.
 The package is released with the SDK, under its version: one `make release` in
 the repository root publishes `aionto-sdk` to PyPI and this package to npm.
 Record changes in `CHANGELOG.md` here, and see the repository's `RELEASE.md`.
+`README.md` is the package's page on npm: keep it short, written for its users,
+with absolute links, and leave the details to <https://docs.aion.to>.
+`DEVELOPMENT.md` is the maintainers' guide: building, releasing and how the
+client behaves.
 
 Registry discovery requests `networkTypes: [A2A, AionChat]` in one GraphQL
 selection. The server matches either endpoint type and returns each identity
