@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 import urllib.error
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -36,13 +37,15 @@ release = _load_release()
 
 # The real checks of the npm package, kept before ``npm_package_ready``
 # replaces them for the tests that run the gate.
+CHECK_CHANGELOG = release.check_changelog
 CHECK_NPM_PACKAGE = release.check_npm_package
 CHECK_NPM_CHANGELOG = release.check_npm_changelog
 
 
 @pytest.fixture(autouse=True)
 def npm_package_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The npm package holds whatever version a test releases: the gate's own checks read the repository's files."""
+    """The changelogs and the npm package hold whatever version a test releases: the gate's own checks read the repository's files."""
+    monkeypatch.setattr(release, "check_changelog", lambda version: None)
     monkeypatch.setattr(release, "check_npm_package", lambda version: None)
     monkeypatch.setattr(release, "check_npm_changelog", lambda version: None)
 
@@ -476,3 +479,106 @@ def test_npm_version_prints_the_npm_spelling(monkeypatch: pytest.MonkeyPatch, ca
     assert release.main(["npm-version"]) == 0
     assert capsys.readouterr().out == "0.3.0-rc.1\n"
 
+
+
+# --- the changelogs -----------------------------------------------------------
+
+SDK_CHANGELOG = "# Changelog\n\n## Unreleased\n\n### Features\n\n* a feature\n\n## 0.2.0 (2026-11-20)\n\n* an older one\n"
+NPM_CHANGELOG = "# Changelog\n\n## Unreleased\n\n### Features\n\n* a feature\n\n## 0.1.2 (2026-04-21)\n\nFirst release.\n"
+
+
+def test_a_final_release_names_the_sdk_section_with_its_comparison() -> None:
+    version = release.parse_version("0.2.1")
+
+    named = release.name_sdk_section(SDK_CHANGELOG, version, "py-v0.2.0", "2026-12-01")
+
+    assert named == SDK_CHANGELOG.replace(
+        "## Unreleased",
+        "## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)",
+    )
+    # Named once: preparing the same release again changes nothing.
+    assert release.name_sdk_section(named, version, "py-v0.2.0", "2026-12-02") == named
+
+
+def test_a_first_release_has_no_comparison() -> None:
+    named = release.name_sdk_section(SDK_CHANGELOG, release.parse_version("0.2.1"), None, "2026-12-01")
+    assert "\n## 0.2.1 (2026-12-01)\n" in named
+
+
+def test_the_cli_section_is_named_after_the_release() -> None:
+    named = release.name_npm_section(NPM_CHANGELOG, release.parse_version("0.2.1"), "2026-12-01")
+    assert named == NPM_CHANGELOG.replace("## Unreleased", "## 0.2.1 (2026-12-01)")
+
+
+@pytest.mark.parametrize("after", ["## 0.2.1 (2026-12-01)\n\n* a feature\n", ""])
+def test_an_empty_cli_section_says_the_cli_did_not_change(after: str) -> None:
+    changelog = "# Changelog\n\n## Unreleased\n\n" + after
+
+    named = release.name_npm_section(changelog, release.parse_version("0.2.2"), "2026-12-05")
+
+    assert named == (
+        "# Changelog\n\n## 0.2.2 (2026-12-05)\n\nNo changes to the CLI; released with "
+        "[aionto-sdk 0.2.2](https://pypi.org/project/aionto-sdk/0.2.2/).\n" + ("\n" + after if after else "")
+    )
+
+
+def test_a_prerelease_leaves_both_changelogs_unreleased() -> None:
+    version = release.parse_version("0.2.1rc1")
+    assert release.name_sdk_section(SDK_CHANGELOG, version, "py-v0.2.0", "2026-12-01") == SDK_CHANGELOG
+    assert release.name_npm_section(NPM_CHANGELOG, version, "2026-12-01") == NPM_CHANGELOG
+
+
+def test_a_changelog_with_neither_unreleased_nor_the_section_is_refused() -> None:
+    with pytest.raises(release.ReleaseError, match="neither '## Unreleased' nor a section for 0.2.1"):
+        release.name_sdk_section("# Changelog\n\n## 0.2.0 (2026-11-20)\n", release.parse_version("0.2.1"), None, "2026-12-01")
+
+
+def test_a_final_release_needs_its_section_in_the_sdk_changelog(tmp_path: Path) -> None:
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text(SDK_CHANGELOG)
+
+    with pytest.raises(release.ReleaseError, match="no section for 0.2.1: run `make release-prepare`"):
+        CHECK_CHANGELOG(release.parse_version("0.2.1"), changelog)
+    CHECK_CHANGELOG(release.parse_version("0.2.1rc1"), changelog)
+
+    changelog.write_text(release.name_sdk_section(SDK_CHANGELOG, release.parse_version("0.2.1"), "py-v0.2.0", "2026-12-01"))
+    CHECK_CHANGELOG(release.parse_version("0.2.1"), changelog)
+
+
+LS_REMOTE = "\n".join(
+    f"{'0' * 40}\trefs/tags/{tag}"
+    for tag in ["py-v0.1.0rc1", "py-v0.1.0", "v0.1.1", "v0.1.2", "py-v0.2.0", "v0.2.1rc1", "v0.3.0", "latest"]
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "previous"),
+    [
+        ("0.2.1", "py-v0.2.0"),  # the tags before the switch to v<version> count
+        ("0.2.1rc2", "py-v0.2.0"),  # a pre-release is not a release to compare with
+        ("0.3.1", "v0.3.0"),
+        ("0.1.0", None),
+    ],
+)
+def test_the_previous_release_is_the_newest_final_tag_before_the_version(
+    monkeypatch: pytest.MonkeyPatch, text: str, previous: str | None
+) -> None:
+    monkeypatch.setattr(release, "capture", lambda argv: LS_REMOTE)
+    assert release.previous_release_tag(release.parse_version(text)) == previous
+
+
+def test_prepare_names_both_changelogs_for_a_final_release(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sdk, npm = tmp_path / "CHANGELOG.md", tmp_path / "npm-CHANGELOG.md"
+    sdk.write_text(SDK_CHANGELOG)
+    npm.write_text("# Changelog\n\n## Unreleased\n")
+    monkeypatch.setattr(release, "CHANGELOG", sdk)
+    monkeypatch.setattr(release, "NPM_CHANGELOG", npm)
+    monkeypatch.setattr(release, "date", type("Today", (), {"today": staticmethod(lambda: date(2026, 12, 1))}))
+    monkeypatch.setattr(release, "previous_release_tag", lambda version: "py-v0.2.0")
+    monkeypatch.setattr(release, "read_version", lambda: release.parse_version("0.2.1"))
+    monkeypatch.setattr(release, "run_step", lambda name, argv, cwd=None: None)
+
+    assert release.main(["prepare"]) == 0
+
+    assert "## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)" in sdk.read_text()
+    assert npm.read_text().startswith("# Changelog\n\n## 0.2.1 (2026-12-01)\n\nNo changes to the CLI;")

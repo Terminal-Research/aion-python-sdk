@@ -9,17 +9,20 @@ GitHub Release kind, the npm version and every check below are derived from
 it. npm spells a pre-release its own way (``Version.npm``).
 
 ``prepare``
-    Writes the npm version into ``libs/aion-chat-ui/package.json`` and its
-    lockfile and rebuilds the CLI bundled into the Python package (``npm run
-    prepare:python``), so ``aion chat`` and ``aio --version`` report the
-    release's version. The changes are committed with the version bump;
-    ``make release-prepare`` is this.
+    For a final release, names ``## Unreleased`` in both changelogs after the
+    release - with today's date, and in the SDK's with the comparison to the
+    previous final release - and gives the CLI's the line of a release
+    without changes to the CLI when it has none. Writes the npm version into
+    ``libs/aion-chat-ui/package.json`` and its lockfile and rebuilds the CLI
+    bundled into the Python package (``npm run prepare:python``), so ``aion
+    chat`` and ``aio --version`` report the release's version. The changes are
+    committed with the version bump; ``make release-prepare`` is this.
 
 ``check``
-    The local release gate - the npm package's version, environment, unit
-    tests, layer contract, the bundled CLI, the CLI's tests and packed
-    ``aio --version``, build, packaging contract, smoke, scenarios - run in
-    order, stopping at the first failure. Touches neither git nor GitHub, so
+    The local release gate - both changelogs' sections, the npm package's
+    version, environment, unit tests, layer contract, the bundled CLI, the
+    CLI's tests and packed ``aio --version``, build, packaging contract,
+    smoke, scenarios - run in order, stopping at the first failure. Touches neither git nor GitHub, so
     it is safe to run on any branch at any time; ``make release-check`` is
     this.
 
@@ -59,15 +62,20 @@ import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = REPO_ROOT / "pyproject.toml"
+CHANGELOG = REPO_ROOT / "CHANGELOG.md"
+GITHUB_URL = "https://github.com/Terminal-Research/aion-python-sdk"
 
 PROJECT_NAME = "aionto-sdk"
 RELEASE_BRANCH = "main"
 TAG_PREFIX = "v"
+# The prefix of the tags of releases up to 0.2.0.
+LEGACY_TAG_PREFIX = "py-v"
 PUBLISH_WORKFLOW = "publish-python.yml"
 PYPI_JSON_URL = f"https://pypi.org/pypi/{PROJECT_NAME}/json"
 
@@ -220,29 +228,168 @@ def check_npm_package(
         )
 
 
+def _shown(path: Path) -> str:
+    """``path`` as a person reads it: relative to the repository when it is inside."""
+    return str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
+
+
+# --- the changelogs -----------------------------------------------------------
+#
+# Each package keeps its changes under ``## Unreleased`` until a final release
+# names the section: ``## [0.2.1](<comparison>) (2026-12-01)`` in the SDK's
+# changelog and ``## 0.2.1 (2026-12-01)`` in the CLI's. A pre-release leaves
+# both under ``## Unreleased``, so the final release's section covers its
+# pre-releases too. ``make release-prepare`` names them.
+
+_DATE = r"\(\d{4}-\d{2}-\d{2}\)"
+_ANY_SECTION = re.compile(r"^## ", re.MULTILINE)
+_UNRELEASED = re.compile(r"^## Unreleased[ \t]*$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class Section:
+    """One ``## `` section of a changelog.
+
+    Attributes:
+        start  — where its heading line starts.
+        body   — where its body starts: right after the heading line.
+        end    — where the next section starts, or the end of the text.
+    """
+
+    start: int
+    body: int
+    end: int
+
+    def text_of(self, text: str) -> str:
+        """The section's body in ``text``, without the blank lines around it."""
+        return text[self.body : self.end].strip()
+
+
+def find_section(text: str, heading: re.Pattern[str]) -> Section | None:
+    """The first section of ``text`` whose heading line matches ``heading``."""
+    match = heading.search(text)
+    if match is None:
+        return None
+    following = _ANY_SECTION.search(text, match.end())
+    return Section(match.start(), match.end(), following.start() if following else len(text))
+
+
+def sdk_heading(version: Version) -> re.Pattern[str]:
+    """The heading of a final release in the SDK's changelog, with or without its comparison link."""
+    number = re.escape(version.text)
+    return re.compile(rf"^## (?:\[{number}\]\([^)]*\)|{number}) {_DATE}$", re.MULTILINE)
+
+
+def npm_heading(version: Version) -> re.Pattern[str]:
+    """The heading of a final release in the CLI's changelog."""
+    return re.compile(rf"^## {re.escape(version.npm)} {_DATE}$", re.MULTILINE)
+
+
+def no_cli_changes(version: Version) -> str:
+    """What the CLI's section says when a release does not change the CLI."""
+    return (
+        f"No changes to the CLI; released with [{PROJECT_NAME} {version.text}]"
+        f"(https://pypi.org/project/{PROJECT_NAME}/{version.text}/)."
+    )
+
+
+def name_sdk_section(text: str, version: Version, previous_tag: str | None, today: str) -> str:
+    """Name the SDK changelog's ``## Unreleased`` after a final release.
+
+    The heading links the comparison with the previous final release's tag,
+    when there is one. A pre-release, or a section already named, leaves the
+    text as it is.
+
+    Raises:
+        ReleaseError: when a final release has neither its section nor ``## Unreleased``.
+    """
+    if version.prerelease or find_section(text, sdk_heading(version)):
+        return text
+    unreleased = find_section(text, _UNRELEASED)
+    if unreleased is None:
+        raise ReleaseError(f"{_shown(CHANGELOG)} has neither '## Unreleased' nor a section for {version.text}")
+    if previous_tag:
+        heading = f"## [{version.text}]({GITHUB_URL}/compare/{previous_tag}...{version.tag}) ({today})"
+    else:
+        heading = f"## {version.text} ({today})"
+    return text[: unreleased.start] + heading + text[unreleased.body :]
+
+
+def name_npm_section(text: str, version: Version, today: str) -> str:
+    """Name the CLI changelog's ``## Unreleased`` after a final release.
+
+    An empty ``## Unreleased`` becomes the section of a release without
+    changes to the CLI. A pre-release, or a section already named, leaves the
+    text as it is.
+
+    Raises:
+        ReleaseError: when a final release has neither its section nor ``## Unreleased``.
+    """
+    if version.prerelease or find_section(text, npm_heading(version)):
+        return text
+    unreleased = find_section(text, _UNRELEASED)
+    if unreleased is None:
+        raise ReleaseError(f"{_shown(NPM_CHANGELOG)} has neither '## Unreleased' nor a section for {version.npm}")
+    heading = f"## {version.npm} ({today})"
+    if unreleased.text_of(text):
+        return text[: unreleased.start] + heading + text[unreleased.body :]
+    following = "\n" if unreleased.end < len(text) else ""
+    return f"{text[: unreleased.start]}{heading}\n\n{no_cli_changes(version)}\n{following}{text[unreleased.end :]}"
+
+
+def check_changelog(version: Version, changelog: Path = CHANGELOG) -> None:
+    """Check that a final release has its section in the SDK's changelog.
+
+    Raises:
+        ReleaseError: when a final release has no ``## [<version>](...) (<date>)`` section.
+    """
+    if version.prerelease or find_section(changelog.read_text(), sdk_heading(version)):
+        return
+    raise ReleaseError(
+        f"{_shown(changelog)} has no section for {version.text}: run `make release-prepare`, "
+        "which names '## Unreleased' after the release, and commit what it changes"
+    )
+
+
 def check_npm_changelog(version: Version, changelog: Path = NPM_CHANGELOG) -> None:
     """Check that a final release has its section in the npm package's changelog.
-
-    A pre-release may stay under ``## Unreleased``, as in the SDK's changelog.
 
     Raises:
         ReleaseError: when a final release has no ``## <version> (<date>)`` section.
     """
-    if version.prerelease:
+    if version.prerelease or find_section(changelog.read_text(), npm_heading(version)):
         return
-    heading = re.compile(rf"^## {re.escape(version.npm)} \(\d{{4}}-\d{{2}}-\d{{2}}\)$", re.MULTILINE)
-    if not heading.search(changelog.read_text()):
-        raise ReleaseError(
-            f"{_shown(changelog)} has no section '## {version.npm} (YYYY-MM-DD)': "
-            "rename '## Unreleased', or for a release without changes to the CLI write "
-            f"'No changes to the CLI; released with [{PROJECT_NAME} {version.text}]"
-            f"(https://pypi.org/project/{PROJECT_NAME}/{version.text}/).'"
-        )
+    raise ReleaseError(
+        f"{_shown(changelog)} has no section '## {version.npm} (YYYY-MM-DD)': run "
+        "`make release-prepare`, which names '## Unreleased' after the release, and commit "
+        "what it changes"
+    )
 
 
-def _shown(path: Path) -> str:
-    """``path`` as a person reads it: relative to the repository when it is inside."""
-    return str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
+def previous_release_tag(version: Version) -> str | None:
+    """The tag of the newest final release before ``version``, as origin has it.
+
+    Releases up to 0.2.0 are tagged ``py-v<version>``, later ones
+    ``v<version>``; both are read. A pre-release compares with the final
+    release before it, as its notes cover everything since that one.
+    """
+    release = _release_numbers(version.text)
+    found: list[tuple[tuple[int, ...], str]] = []
+    for line in capture(["git", "ls-remote", "--tags", "--refs", "origin"]).splitlines():
+        tag = line.rsplit("refs/tags/", 1)[-1]
+        prefix = next((p for p in (TAG_PREFIX, LEGACY_TAG_PREFIX) if tag.startswith(p)), None)
+        if prefix is None or not re.fullmatch(r"\d+(?:\.\d+)*", tag[len(prefix) :]):
+            continue
+        numbers = _release_numbers(tag[len(prefix) :])
+        if numbers < release:
+            found.append((numbers, tag))
+    return max(found)[1] if found else None
+
+
+def _release_numbers(text: str) -> tuple[int, ...]:
+    """The release segment of a version, ``0.2.1rc1`` → ``(0, 2, 1)``, padded for comparison."""
+    numbers = tuple(int(part) for part in re.match(r"\d+(?:\.\d+)*", text).group(0).split("."))
+    return numbers + (0,) * (4 - len(numbers))
 
 
 def npm_has_version(version: Version) -> bool:
@@ -315,7 +462,7 @@ def make(target: str, *assignments: str) -> list[str]:
 def run_gate(version: Version, python: str | None) -> None:
     """Run the release checks in order; the first failure stops the run.
 
-    The npm package's version and changelog come first, read here; the other
+    The changelogs and the npm package's version come first, read here; the other
     steps are the Makefile's own targets, so what this runs and what a
     developer runs by hand are the same commands with the same definitions.
 
@@ -329,7 +476,8 @@ def run_gate(version: Version, python: str | None) -> None:
             --python`` takes it (``3.12``, ``python3.12`` or a path); ``None``
             means the interpreter running this script.
     """
-    say(f"\n==> npm package: {NPM_PACKAGE} {version.npm}")
+    say(f"\n==> changelogs and npm package: {NPM_PACKAGE} {version.npm}")
+    check_changelog(version)
     check_npm_package(version)
     check_npm_changelog(version)
     run_step("environment", make("check-env"))
@@ -492,9 +640,15 @@ def announce(version: Version) -> None:
 
 
 def command_prepare(args: argparse.Namespace) -> None:
-    """``prepare``: give the npm package the release's version and rebuild the bundled CLI."""
+    """``prepare``: name the changelogs' sections, give the npm package the version, rebuild the bundled CLI."""
     version = read_version()
     announce(version)
+    if not version.prerelease:
+        previous_tag = previous_release_tag(version)
+        today = date.today().isoformat()
+        CHANGELOG.write_text(name_sdk_section(CHANGELOG.read_text(), version, previous_tag, today))
+        NPM_CHANGELOG.write_text(name_npm_section(NPM_CHANGELOG.read_text(), version, today))
+        say(f"    changelogs: the sections of {version.text} are named, compared with {previous_tag or 'nothing'}")
     run_step(
         "npm version",
         ["npm", "version", version.npm, "--no-git-tag-version", "--allow-same-version"],
@@ -504,8 +658,8 @@ def command_prepare(args: argparse.Namespace) -> None:
     run_step("bundled CLI", ["npm", "run", "prepare:python"], cwd=NPM_DIR)
     say(
         f"\n{NPM_PACKAGE} is at {version.npm}, and the bundled CLI is rebuilt; commit "
-        f"{_shown(NPM_MANIFEST)}, {_shown(NPM_LOCKFILE)} and "
-        "src/aion/cli/bin/cli.mjs with the version"
+        f"{_shown(NPM_MANIFEST)}, {_shown(NPM_LOCKFILE)}, src/aion/cli/bin/cli.mjs and, "
+        f"for a final release, {_shown(CHANGELOG)} and {_shown(NPM_CHANGELOG)} with the version"
     )
 
 

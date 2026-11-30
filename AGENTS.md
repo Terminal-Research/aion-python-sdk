@@ -52,8 +52,8 @@ contracts; reconcile this file with them when behavior changes.
   ([sha](commit link))`, the description short, in the imperative and
   starting lower-case - "keep a reply's value when it carries files" - with
   `, closes [#N](issue link)` when it resolves an issue. The detail of a change
-  belongs in its PR and in the documentation, not in the changelog. A final
-  release renames the section to
+  belongs in its PR and in the documentation, not in the changelog. For a
+  final release, `make release-prepare` renames the section to
   `## [X.Y.Z](https://github.com/Terminal-Research/aion-python-sdk/compare/vA.B.C...vX.Y.Z) (YYYY-MM-DD)`;
   a pre-release leaves it under `## Unreleased`. The sections of 0.1.0 and
   0.2.0 predate this format and stay as they were. See `RELEASE.md`.

@@ -46,21 +46,27 @@ Make sure that:
 - you are on `main`, and it is what is on GitHub: `git checkout main && git pull`;
 - `[project].version` in `pyproject.toml` is the version you mean to release,
   and it is not on PyPI yet: <https://pypi.org/project/aionto-sdk/#history>;
-- the npm package holds the same version: `make release-prepare` writes
-  `[project].version`, as npm spells it, into `libs/aion-chat-ui/package.json`
-  and its lockfile and rebuilds the CLI the Python package bundles
-  (`src/aion/cli/bin/cli.mjs`), so `aion chat` and `aio --version` report it.
-  Commit the three files with the version;
 - `CHANGELOG.md` lists every client-visible change since the last final
   release under `## Unreleased`, one line each in the format `AGENTS.md`
-  describes. For a final release, that heading is renamed to the version
-  with the comparison to the previous release, for example
-  `## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-05)`.
-  A pre-release leaves it as it is, so the final release's section covers
-  its pre-releases too;
-- `libs/aion-chat-ui/CHANGELOG.md` does the same for the CLI, in the same
-  format without scopes, under `## <npm version> (<date>)`. A release that
-  does not change the CLI still gives it a section:
+  describes, and `libs/aion-chat-ui/CHANGELOG.md` does the same for the CLI,
+  without scopes. A change to the CLI is also a change to `aion chat`, so it
+  is in both changelogs;
+- `make release-prepare` has run on the version, and what it changed is
+  committed with it. It writes `[project].version`, as npm spells it, into
+  `libs/aion-chat-ui/package.json` and its lockfile and rebuilds the CLI the
+  Python package bundles (`src/aion/cli/bin/cli.mjs`), so `aion chat` and
+  `aio --version` report it. For a final release it also names
+  `## Unreleased` in both changelogs after the release, with the day's date:
+  in `CHANGELOG.md` with the comparison to the previous final release, and in
+  the CLI's without it. A CLI section with nothing under it says so:
+
+  ```markdown
+  ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-05)
+
+  ### Bug Fixes
+
+  * **adk:** ...
+  ```
 
   ```markdown
   ## 0.2.2 (2026-12-05)
@@ -68,8 +74,8 @@ Make sure that:
   No changes to the CLI; released with [aionto-sdk 0.2.2](https://pypi.org/project/aionto-sdk/0.2.2/).
   ```
 
-  A change to the CLI is also a change to `aion chat`, so it is in both
-  changelogs.
+  A pre-release leaves both under `## Unreleased`, so the final release's
+  section covers its pre-releases too.
 
 Then:
 
@@ -77,10 +83,10 @@ Then:
 make release
 ```
 
-It checks the first three for you, and that a final release has its section
-in the CLI's changelog - the changelogs' content is yours to get right - runs
-every check a release has to pass, and asks - here for a `0.2.1` in
-`pyproject.toml`:
+It checks the version, the npm package and that a final release has its
+section in both changelogs for you - the changelogs' content is yours to get
+right - runs every check a release has to pass, and asks - here for a
+`0.2.1` in `pyproject.toml`:
 
 ```text
 Release aionto-sdk 0.2.1 and @terminal-research/aion 0.2.1 as v0.2.1 (final release). Are you sure? [y/N]
@@ -134,7 +140,7 @@ Both commands run `scripts/release.py`, read the version from
 
    | Target | What it does |
    |---|---|
-   | - | The npm package holds the version, in `package.json` and its lockfile, and a final release has its section in the CLI's changelog. |
+   | - | A final release has its section in both changelogs, and the npm package holds the version, in `package.json` and its lockfile. |
    | `make check-env` | Says the working environment is not half-installed. |
    | `make tests-unit` | Unit suite. |
    | `make lint-imports` | The layer contract between subpackages. |

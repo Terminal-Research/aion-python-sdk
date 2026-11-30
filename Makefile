@@ -407,8 +407,9 @@ dist-smoke: ## Install the built distributions into clean venvs and use them
 # Three commands that all read the version from pyproject.toml and take none.
 # One release publishes aionto-sdk to PyPI and @terminal-research/aion
 # (libs/aion-chat-ui) to npm under that version. `release-prepare` writes it,
-# as npm spells it, into the npm package and rebuilds the bundled CLI.
-# `release-check` checks the npm package's version and changelog, then runs
+# as npm spells it, into the npm package, rebuilds the bundled CLI and, for a
+# final release, names `## Unreleased` in both changelogs after it.
+# `release-check` checks both changelogs and the npm package's version, then runs
 # check-env, tests, lint-imports, chat-bundle-check, tests-chat,
 # chat-pack-check, dist-build, dist-check, dist-smoke and tests-scenarios-dist
 # in that order and publishes nothing. `release` runs the same gate after a
@@ -418,7 +419,7 @@ dist-smoke: ## Install the built distributions into clean venvs and use them
 # RELEASE_ARGS goes to the script (`--python 3.12` picks the interpreter for
 # both clean-environment steps); YES=1 answers the prompt for a run without a
 # terminal.
-release-prepare: ## Give the npm package and the bundled CLI the version in pyproject.toml
+release-prepare: ## Give the npm package, the bundled CLI and the changelogs the version in pyproject.toml
 	./scripts/release.py prepare
 
 release-check: ## Run every release check without publishing anything
