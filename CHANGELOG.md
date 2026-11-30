@@ -37,6 +37,7 @@
 * tag a release `v<version>`, one tag for both packages; releases up to 0.2.0 are tagged `py-v<version>`
 * name a final release's sections of both changelogs in `make release-prepare`
 * write a GitHub Release's notes from the release's sections of both changelogs
+* check the `aio` CLI's tests, bundle, package and version on every pull request
 * link the documentation and the changelog from the package page ([f93e48f](https://github.com/Terminal-Research/aion-python-sdk/commit/f93e48f48e9a682fea3b6ff2e5652dc388239f14))
 
 ## 0.2.0 (2026-11-20)

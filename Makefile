@@ -251,6 +251,7 @@ tests-full: ## Run every test and check of CI and the release workflow
 	$(MAKE) tests-scenarios TAGS= FRAMEWORK= ARGS=
 	$(MAKE) tests-scenarios-persistence FRAMEWORK= ARGS=
 	$(MAKE) tests-scenarios-distributed FRAMEWORK= ARGS=
+	./scripts/release.py npm-version > /dev/null
 	$(MAKE) chat-bundle-check
 	$(MAKE) tests-chat
 	$(MAKE) chat-pack-check
