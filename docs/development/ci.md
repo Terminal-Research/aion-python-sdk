@@ -11,6 +11,7 @@ are independent, so one failing group does not stop the others.
 | Job | What it runs |
 | --- | --- |
 | `unit` | `make tests-unit`, layer contract, scenario matrix, distribution build and check on Python 3.12, 3.13, and 3.14 |
+| `cli` | The `aio` CLI in `libs/aion-chat-ui`: its version is the SDK's, `make tests-chat`, `make chat-bundle-check` and `make chat-pack-check` |
 | `integration` | `make tests-integration` with its own PostgreSQL service |
 | `scenarios` | Ordinary in-memory scenarios, on pytest-xdist workers |
 | `scenarios-persistence` | Persistence scenarios with its own PostgreSQL service, in one process |

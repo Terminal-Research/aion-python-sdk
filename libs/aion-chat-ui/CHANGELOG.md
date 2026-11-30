@@ -1,0 +1,35 @@
+# Changelog
+
+`@terminal-research/aion` is released together with the Python package
+[`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
+
+## Unreleased
+
+### Features
+
+* offer an update only when the latest release changed the CLI since the installed version, and link to the CLI's changelog at that release
+* open the terminal chat with `aio chat`, and send one message and print the reply with `aio run`
+* install workspace skills by name or UUID with `aio skills`, choose a publisher when names match, and pin or update releases; the installations are shared with the Python `aion`
+* choose a workspace in the chat and in `aio run`, switch it during a chat, and keep saved conversations per workspace
+* sign in with `aio login`, keep settings per environment, and point the chat at a custom development API origin
+* find A2A agents and Aion Chat agents together, and remember the chosen agent and conversation between sessions
+* check npm for a newer version when a chat starts and offer to install it, with its release notes and a choice to skip that version
+* clear the conversation with `/clear`, copy the last answer with `/copy`, leave with `/exit`, and mention files with `#`
+* render Markdown in the scrollback, move the cursor in the composer, wrap long lines, and show how long the agent has been working
+* stream answers in sections and show the agent's thinking apart from its answer
+* send a welcome when a conversation starts in a new context
+* talk to agents over A2A 1.0
+* write a log of every chat session and run
+
+### Bug Fixes
+
+* ask to sign in again after an authentication failure
+* keep newer skill installations intact during recovery, and finish bulk updates when a skill becomes unavailable
+
+### Documentation
+
+* describe the commands with examples on the npm page, and leave the details to docs.aion.to
+
+## 0.1.2 (2026-04-21)
+
+First release on npm.

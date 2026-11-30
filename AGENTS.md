@@ -4,7 +4,7 @@ This repository builds one Python distribution, `aionto-sdk`, from `src/aion/`.
 Every `aion.*` subpackage ships in the wheel and sdist. Extras install optional
 third-party dependencies; they do not select Aion source packages. The
 standalone npm package `libs/aion-chat-ui` has its own tooling and local
-`AGENTS.md`.
+`AGENTS.md`, and is released with the SDK under its version (`RELEASE.md`).
 
 Use this file for decisions that apply across the repository. Read the
 relevant package README or maintainer guide when a task needs implementation
@@ -52,9 +52,9 @@ contracts; reconcile this file with them when behavior changes.
   ([sha](commit link))`, the description short, in the imperative and
   starting lower-case - "keep a reply's value when it carries files" - with
   `, closes [#N](issue link)` when it resolves an issue. The detail of a change
-  belongs in its PR and in the documentation, not in the changelog. A final
-  release renames the section to
-  `## [X.Y.Z](https://github.com/Terminal-Research/aion-python-sdk/compare/py-vA.B.C...py-vX.Y.Z) (YYYY-MM-DD)`;
+  belongs in its PR and in the documentation, not in the changelog. For a
+  final release, `make release-prepare` renames the section to
+  `## [X.Y.Z](https://github.com/Terminal-Research/aion-python-sdk/compare/vA.B.C...vX.Y.Z) (YYYY-MM-DD)`;
   a pre-release leaves it under `## Unreleased`. The sections of 0.1.0 and
   0.2.0 predate this format and stay as they were. See `RELEASE.md`.
 - Commit messages and PR titles are Conventional Commits, as in a2a-python:
@@ -326,7 +326,8 @@ forward to a URL.
 `docs/development/` holds repository-specific maintainer guides, and
 `RELEASE.md` holds the release procedure and `CHANGELOG.md` the
 client-visible changes per release. The root `README.md` is the PyPI
-page: keep it short and use absolute links. Existing subpackage READMEs
+page and `libs/aion-chat-ui/README.md` the npm page: keep them short and
+use absolute links. Existing subpackage READMEs
 describe their local code; update the document that owns behavior you change.
 Test-suite guidance lives beside the suite, with the generated scenario matrix
 maintained through `make scenarios-matrix`.

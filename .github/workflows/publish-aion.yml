@@ -1,10 +1,30 @@
-name: Publish Aion npm package
+name: Publish @terminal-research/aion to npm
 
+# The npm half of an SDK release: publish-python.yml calls this once the PyPI
+# upload has succeeded, with the release's commit and its version in npm's
+# spelling, so @terminal-research/aion goes out from the same commit as
+# aionto-sdk and under the same version. There is no release of the npm
+# package on its own.
+#
+# Trusted publishing: npm checks the workflow a run started from, so the
+# package's trusted publisher on npmjs.com names publish-python.yml, and both
+# the calling job and this one hold id-token: write. No token is stored
+# anywhere, and npm signs the provenance itself.
 on:
-  release:
-    types:
-      - published
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to publish - the release's.
+        type: string
+        required: true
+      version:
+        description: The version to publish, [project].version as npm spells it.
+        type: string
+        required: true
+      dry-run:
+        description: Run every step but upload nothing - `npm publish --dry-run`.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,17 +32,16 @@ permissions:
 
 jobs:
   publish:
-    # Releases of the Python distribution are tagged `py-v*` and are handled by
-    # publish-python.yml. Without this guard they would run this job too, which
-    # then fails on a tag that was never meant to match the npm version.
-    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.release.tag_name, 'py-v')
+    name: Publish to npm
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: libs/aion-chat-ui
     steps:
-      - name: Check out repository
+      - name: Check out the release commit
         uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -32,38 +51,42 @@ jobs:
           cache: npm
           cache-dependency-path: libs/aion-chat-ui/package-lock.json
 
+      # Trusted publishing needs npm 11.5.1 or later.
       - name: Upgrade npm for trusted publishing
         run: npm install --global npm@^11.5.1
 
+      # The CLI's tests ran in the calling workflow's build job, before the
+      # PyPI upload.
       - name: Install dependencies
         run: npm ci
-
-      - name: Run tests
-        run: npm test
 
       - name: Build package
         run: npm run build
 
-      - name: Verify release tag matches package version
-        if: github.event_name == 'release'
+      - name: Verify the package version is the release's
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
-          RELEASE_TAG="${{ github.event.release.tag_name }}"
-          EXPECTED_TAG="v${PACKAGE_VERSION}"
-
-          if [ "$RELEASE_TAG" != "$EXPECTED_TAG" ]; then
-            echo "Release tag $RELEASE_TAG does not match package version $EXPECTED_TAG" >&2
+          if [ "$PACKAGE_VERSION" != "$VERSION" ]; then
+            echo "package.json holds $PACKAGE_VERSION; the release is $VERSION" >&2
             exit 1
           fi
 
-      - name: Publish prerelease to npm next
-        if: github.event_name == 'release' && github.event.release.prerelease
-        run: npm publish --access public --tag next
-
-      - name: Publish release to npm latest
-        if: github.event_name == 'release' && !github.event.release.prerelease
-        run: npm publish --access public
-
-      - name: Pack tarball for manual inspection
-        if: github.event_name == 'workflow_dispatch'
-        run: npm pack
+      # A pre-release - a version with a `-` part, such as 0.3.0-rc.1 - goes
+      # to the `next` dist-tag, so `npm install` keeps installing the latest
+      # final release.
+      - name: Publish to npm
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          case "$VERSION" in
+            *-*) DIST_TAG=next ;;
+            *) DIST_TAG=latest ;;
+          esac
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish --access public --tag "$DIST_TAG" --dry-run --provenance=false
+          else
+            npm publish --access public --tag "$DIST_TAG"
+          fi

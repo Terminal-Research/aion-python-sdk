@@ -64,6 +64,43 @@ jobs:
       - name: Check the distributions
         run: make dist-check
 
+  # The aio CLI in libs/aion-chat-ui, released to npm with the SDK and bundled
+  # into it for `aion chat`: its tests, the bundle in src/aion/cli/bin built
+  # from its sources as they are, the package as npm would publish it, and its
+  # version the SDK's. A release checks the same; here a change that breaks
+  # them shows on its own pull request.
+  cli:
+    name: CLI tests, bundle and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+          cache-dependency-path: libs/aion-chat-ui/package-lock.json
+
+      - name: Check the npm package holds the SDK's version
+        run: python scripts/release.py npm-version
+
+      - name: Run the CLI's tests
+        run: make tests-chat
+
+      - name: Check the bundled CLI is built from its sources
+        run: make chat-bundle-check
+
+      - name: Pack the CLI and check aio --version
+        run: make chat-pack-check
+
   # The groups below cross a real infrastructure boundary: a real database,
   # or `aion serve` per framework and deployment variant driven over A2A. Each
   # is its own job so that one failing group leaves the others running and
@@ -247,6 +284,7 @@ jobs:
     if: always()
     needs:
       - unit
+      - cli
       - integration
       - scenarios
       - scenarios-persistence

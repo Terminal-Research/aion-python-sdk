@@ -3,11 +3,11 @@ import { PassThrough, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-	buildGitHubReleaseNotesUrl,
+	buildChangelogUrl,
 	buildNpmLatestVersionUrl,
 	comparePackageVersions,
 	detectPackageUpdate,
-	fetchLatestPackageVersion,
+	fetchLatestPackage,
 	formatInstallCommand,
 	getUpdateInstallCommand,
 	promptForUpdate,
@@ -38,15 +38,24 @@ describe("updateCheck", () => {
 		);
 	});
 
-	it("builds GitHub release-note URLs for version tags", () => {
+	it("builds changelog URLs at the release tag", () => {
 		expect(
-			buildGitHubReleaseNotesUrl({
+			buildChangelogUrl({
 				repositoryUrl:
 					"git+https://github.com/Terminal-Research/aion-python-sdk.git",
-				version: "0.2.0"
+				repositoryDirectory: "libs/aion-chat-ui",
+				version: "0.2.1"
 			})
 		).toBe(
-			"https://github.com/Terminal-Research/aion-python-sdk/releases/tag/v0.2.0"
+			"https://github.com/Terminal-Research/aion-python-sdk/blob/v0.2.1/libs/aion-chat-ui/CHANGELOG.md"
+		);
+		expect(
+			buildChangelogUrl({
+				repositoryUrl: "https://github.com/Terminal-Research/aion-python-sdk",
+				version: "0.3.0-rc.1"
+			})
+		).toBe(
+			"https://github.com/Terminal-Research/aion-python-sdk/blob/v0.3.0-rc.1/CHANGELOG.md"
 		);
 	});
 
@@ -68,6 +77,7 @@ describe("updateCheck", () => {
 				currentVersion: "0.1.2",
 				repositoryUrl:
 					"git+https://github.com/Terminal-Research/aion-python-sdk.git",
+				repositoryDirectory: "libs/aion-chat-ui",
 				fetchImpl,
 				env: {}
 			})
@@ -75,8 +85,32 @@ describe("updateCheck", () => {
 			packageName: "@terminal-research/aion",
 			currentVersion: "0.1.2",
 			latestVersion: "0.2.0",
-			releaseNotesUrl:
-				"https://github.com/Terminal-Research/aion-python-sdk/releases/tag/v0.2.0"
+			changelogUrl:
+				"https://github.com/Terminal-Research/aion-python-sdk/blob/v0.2.0/libs/aion-chat-ui/CHANGELOG.md"
+		});
+	});
+
+	it("offers a newer release only when it changed the CLI since the installed version", async () => {
+		const latest = (changedIn: string) =>
+			vi.fn(async () =>
+				new Response(
+					JSON.stringify({ version: "0.2.3", aion: { changedIn } }),
+					{ status: 200 }
+				)
+			) as unknown as typeof fetch;
+		const detect = (currentVersion: string, changedIn: string) =>
+			detectPackageUpdate({
+				packageName: "@terminal-research/aion",
+				currentVersion,
+				fetchImpl: latest(changedIn),
+				env: {}
+			});
+
+		await expect(detect("0.2.2", "0.2.2")).resolves.toBeUndefined();
+		await expect(detect("0.2.2", "0.2.1")).resolves.toBeUndefined();
+		await expect(detect("0.2.1", "0.2.2")).resolves.toMatchObject({
+			currentVersion: "0.2.1",
+			latestVersion: "0.2.3"
 		});
 	});
 
@@ -113,15 +147,18 @@ describe("updateCheck", () => {
 
 	it("fetches latest version payloads safely", async () => {
 		const fetchImpl = vi.fn(async () =>
-			new Response(JSON.stringify({ version: "0.2.0" }), { status: 200 })
+			new Response(
+				JSON.stringify({ version: "0.2.2", aion: { changedIn: "0.2.1" } }),
+				{ status: 200 }
+			)
 		) as unknown as typeof fetch;
 
 		await expect(
-			fetchLatestPackageVersion({
+			fetchLatestPackage({
 				packageName: "@terminal-research/aion",
 				fetchImpl
 			})
-		).resolves.toBe("0.2.0");
+		).resolves.toEqual({ version: "0.2.2", changedIn: "0.2.1" });
 		expect(fetchImpl).toHaveBeenCalledWith(
 			"https://registry.npmjs.org/@terminal-research%2Faion/latest",
 			expect.objectContaining({
@@ -162,7 +199,7 @@ describe("updateCheck", () => {
 		);
 	});
 
-	it("renders the update prompt with release notes and defaults enter to update", async () => {
+	it("renders the update prompt with the changelog and defaults enter to update", async () => {
 		const input = new PassThrough();
 		const { output, getValue } = createWritableBuffer();
 		input.end("\n");
@@ -173,8 +210,8 @@ describe("updateCheck", () => {
 					packageName: "@terminal-research/aion",
 					currentVersion: "0.1.2",
 					latestVersion: "0.2.0",
-					releaseNotesUrl:
-						"https://github.com/Terminal-Research/aion-python-sdk/releases/tag/v0.2.0"
+					changelogUrl:
+						"https://github.com/Terminal-Research/aion-python-sdk/blob/v0.2.0/libs/aion-chat-ui/CHANGELOG.md"
 				},
 				input: input as unknown as NodeJS.ReadStream,
 				output
@@ -183,7 +220,7 @@ describe("updateCheck", () => {
 
 		expect(getValue()).toContain("✨ Update available! 0.1.2 -> 0.2.0");
 		expect(getValue()).toContain(
-			"Release notes: https://github.com/Terminal-Research/aion-python-sdk/releases/tag/v0.2.0"
+			"What changed: https://github.com/Terminal-Research/aion-python-sdk/blob/v0.2.0/libs/aion-chat-ui/CHANGELOG.md"
 		);
 		expect(getValue()).toContain(
 			"› 1. Update globally (runs `npm install -g @terminal-research/aion`)"

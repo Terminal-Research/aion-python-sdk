@@ -50580,7 +50580,7 @@ function getGraphQLHttpUrl(id, origin) {
 // package.json
 var package_default = {
   name: "@terminal-research/aion",
-  version: "0.1.2",
+  version: "0.2.0",
   private: false,
   type: "module",
   description: "Terminal chat UI for Aion agents, published as the aio CLI.",
@@ -50664,10 +50664,12 @@ var package_default = {
 function getPackageInfo() {
   const repository = package_default.repository;
   const repositoryUrl = typeof repository === "string" ? repository : repository?.url;
+  const repositoryDirectory = typeof repository === "string" ? void 0 : repository?.directory;
   return {
     name: package_default.name,
     version: package_default.version,
-    ...repositoryUrl ? { repositoryUrl } : {}
+    ...repositoryUrl ? { repositoryUrl } : {},
+    ...repositoryDirectory ? { repositoryDirectory } : {}
   };
 }
 
@@ -63595,7 +63597,7 @@ function normalizeGitHubRepositoryUrl(repositoryUrl) {
     return void 0;
   }
 }
-function buildGitHubReleaseNotesUrl(options2) {
+function buildChangelogUrl(options2) {
   const normalizedRepositoryUrl = normalizeGitHubRepositoryUrl(
     options2.repositoryUrl
   );
@@ -63603,7 +63605,8 @@ function buildGitHubReleaseNotesUrl(options2) {
     return void 0;
   }
   const tag2 = options2.version.startsWith("v") ? options2.version : `v${options2.version}`;
-  return `${normalizedRepositoryUrl}/releases/tag/${encodeURIComponent(tag2)}`;
+  const directory = (options2.repositoryDirectory ?? "").split("/").filter((part) => part.length > 0).map((part) => `${encodeURIComponent(part)}/`).join("");
+  return `${normalizedRepositoryUrl}/blob/${encodeURIComponent(tag2)}/${directory}CHANGELOG.md`;
 }
 function parseVersion(value) {
   const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/u.exec(value);
@@ -63640,7 +63643,7 @@ function comparePackageVersions(left, right) {
 function shouldSkipUpdateCheck(env3 = process.env) {
   return env3.CI === "true" || env3.AION_CHAT_SKIP_UPDATE_CHECK === "1" || env3.AION_CHAT_UPDATE_CHECK === "0";
 }
-async function fetchLatestPackageVersion(options2) {
+async function fetchLatestPackage(options2) {
   const fetchImpl = options2.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timeout = setTimeout(() => {
@@ -63657,7 +63660,14 @@ async function fetchLatestPackageVersion(options2) {
       return void 0;
     }
     const payload = await response.json();
-    return typeof payload.version === "string" && payload.version.trim() ? payload.version.trim() : void 0;
+    if (typeof payload.version !== "string" || !payload.version.trim()) {
+      return void 0;
+    }
+    const changedIn = payload.aion?.changedIn;
+    return {
+      version: payload.version.trim(),
+      ...typeof changedIn === "string" && changedIn.trim() ? { changedIn: changedIn.trim() } : {}
+    };
   } catch {
     return void 0;
   } finally {
@@ -63671,26 +63681,31 @@ async function detectPackageUpdate(options2 = {}) {
   const packageInfo = getPackageInfo();
   const packageName = options2.packageName ?? packageInfo.name;
   const currentVersion = options2.currentVersion ?? packageInfo.version;
-  const latestVersion = await fetchLatestPackageVersion({
+  const latest = await fetchLatestPackage({
     packageName,
     fetchImpl: options2.fetchImpl,
     timeoutMs: options2.timeoutMs
   });
-  if (!latestVersion || comparePackageVersions(latestVersion, currentVersion) <= 0) {
+  if (!latest || comparePackageVersions(latest.version, currentVersion) <= 0) {
     return void 0;
   }
+  if (latest.changedIn && comparePackageVersions(latest.changedIn, currentVersion) <= 0) {
+    return void 0;
+  }
+  const latestVersion = latest.version;
   if (options2.skippedVersion === latestVersion) {
     return void 0;
   }
-  const releaseNotesUrl = buildGitHubReleaseNotesUrl({
+  const changelogUrl = buildChangelogUrl({
     repositoryUrl: options2.repositoryUrl ?? packageInfo.repositoryUrl,
+    repositoryDirectory: options2.repositoryDirectory ?? packageInfo.repositoryDirectory,
     version: latestVersion
   });
   return {
     packageName,
     currentVersion,
     latestVersion,
-    ...releaseNotesUrl ? { releaseNotesUrl } : {}
+    ...changelogUrl ? { changelogUrl } : {}
   };
 }
 function getUpdateInstallCommand(choice, packageName) {
@@ -63718,7 +63733,7 @@ async function promptForUpdate(options2) {
       "",
       `  \u2728 Update available! ${options2.update.currentVersion} -> ${options2.update.latestVersion}`,
       "",
-      ...options2.update.releaseNotesUrl ? [`  Release notes: ${options2.update.releaseNotesUrl}`, ""] : [],
+      ...options2.update.changelogUrl ? [`  What changed: ${options2.update.changelogUrl}`, ""] : [],
       `\u203A 1. Update globally (runs \`${formatInstallCommand(updateCommand)}\`)`,
       `  2. Update in this project (runs \`${formatInstallCommand(localCommand)}\`)`,
       "  3. Skip",
