@@ -1,0 +1,129 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs, stripVTControlCharacters } from "node:util";
+import { createInterface } from "node:readline/promises";
+import { CatalogRequestError, connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
+import { hosts, type Host, Installations } from "./installations.js";
+
+const help = `skills install <catalog-id-or-name> [options]
+skills update [installed-id-or-name] [options]
+
+  -a, --agent HOST    Repeat for codex, claude-code, deepagents, or select '*' for all.
+  -g, --global        Install to user directories. The default is the current project.
+  -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
+      --copy          Make independent copies in distinct directories.
+      --workspace ID  Select the Aion workspace by name or ID.
+      --release ID    Install and pin this exact release. Ordinary updates skip it.
+      --force         Replace occupied destinations. On update, advance a pin to the
+                      latest release and save that pin only after a successful update.
+`;
+
+async function ask(question: string): Promise<string> {
+	const io = createInterface({ input: process.stdin, output: process.stdout });
+	try { return (await io.question(question)).trim(); } finally { io.close(); }
+}
+async function selectSkill(found: CatalogSkill[], yes: boolean): Promise<CatalogSkill> {
+	if (found.length === 1) return found[0];
+	if (!found.length) throw new Error("No matching skill is available in this workspace.");
+	const choices = found.map((skill, index) => {
+		const handle = skill.publisher?.handle?.replace(/^@/, "");
+		const publisher = handle ? `@${handle}` : skill.publisher?.name || `Publisher ${skill.publisherId}`;
+		const workspace = skill.organizationName || skill.organizationId;
+		const labels = [skill.displayName, publisher, workspace, skill.sourcePath, skill.id];
+		const label = stripVTControlCharacters(labels.filter(Boolean).join(" · "))
+			.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+		return `${index + 1}. ${label}`;
+	}).join("\n");
+	if (yes || !process.stdin.isTTY) throw new Error(`Multiple skills match. Choose a catalog ID:\n${choices}`);
+	console.log(choices);
+	const choice = Number(await ask("Choose a skill number: "));
+	if (!Number.isInteger(choice) || !found[choice - 1]) throw new Error("No skill selected.");
+	return found[choice - 1];
+}
+
+function parseHosts(raw: string[]): Host[] {
+	const selected = new Set<Host>();
+	for (const value of raw) {
+		if (value === "*") hosts.forEach(h => selected.add(h));
+		else if (hosts.includes(value as Host)) selected.add(value as Host);
+		else throw new Error(`Unknown host '${value}'. Choose ${hosts.join(", ")}.`);
+	}
+	return [...selected];
+}
+async function chooseHosts(local: Installations, yes: boolean): Promise<Host[]> {
+	const detected = hosts.filter(h => {
+		const marker = { codex: ".codex", "claude-code": ".claude", deepagents: ".deepagents" }[h];
+		return [local.dirs[h], path.join(process.cwd(), marker), path.join(os.homedir(), marker)].some(p => existsSync(p));
+	});
+	if (yes || !process.stdin.isTTY) {
+		if (!detected.length) throw new Error("No host detected. Select one with --agent.");
+		return detected;
+	}
+	for (const h of hosts) console.log(`${h} → ${local.dirs[h]}${detected.includes(h) ? " (detected)" : ""}`);
+	const selected = await ask(`Select hosts separated by commas [${detected.join(",")}]: `);
+	const result = selected ? parseHosts(selected.split(",").map(s => s.trim())) : detected;
+	if (!result.length) throw new Error("Select at least one host.");
+	return result;
+}
+
+export async function runSkills(argv: string[]): Promise<void> {
+	const [action, ...rest] = argv;
+	if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+		console.log(help); return;
+	}
+	if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+		agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
+		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
+		release: { type: "string" }, workspace: { type: "string" }
+	} });
+	const selector = positionals[0]?.trim();
+	if (selector === "") throw new Error("The skill name or ID cannot be blank.");
+	if (positionals.length > 1 || (action === "install" && selector === undefined)) throw new Error(help);
+	const releaseId = values.release?.toLowerCase();
+	if (releaseId !== undefined && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+	const local = new Installations(!!values.global);
+	const requested = parseHosts(values.agent || []);
+	const yes = !!values.yes;
+	const catalog = await connectCatalog(values.workspace);
+	await local.run(async registry => {
+		if (action === "install") {
+			const skill = await selectSkill(await catalog.find(selector), yes);
+			const chosen = requested.length ? requested : await chooseHosts(local, yes);
+			await local.install(catalog, skill, releaseId ?? skill.releaseId, chosen, registry,
+				{ force: !!values.force, copy: !!values.copy, pin: releaseId });
+			await local.report(catalog, registry);
+			return;
+		}
+		const installedSelector = selector?.toLowerCase();
+		const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
+		const matches = registry.locations.filter(row => row.origin === catalog.origin &&
+			(!installedSelector || row[field] === installedSelector) &&
+			(!requested.length || requested.includes(row.host)));
+		const ids = [...new Set(matches.map(r => r.skillId))];
+		if (selector && !ids.length) throw new Error("No matching installation in this scope.");
+		if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
+		if (!ids.length) console.log("No skills installed in this scope.");
+		const unavailable: string[] = [];
+		for (const id of ids) {
+			const rows = matches.filter(r => r.skillId === id);
+			const active = rows.filter(row => {
+				if (row.pin && !values.force) { console.log(`Skipped ${row.name} (${row.host}), pinned to ${row.pin}.`); return false; }
+				if (local.dirs[row.host] !== row.directory) throw new Error(`Restore the configured host directory ${row.directory} before update.`);
+				return true;
+			});
+			if (!active.length) continue;
+			try {
+				const skill = await selectSkill(await catalog.find(id), true);
+				await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
+					{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
+			} catch (error) {
+				if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
+				unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+			}
+		}
+		await local.report(catalog, registry);
+		if (unavailable.length) throw new Error(`Could not update: ${unavailable.join(", ")}.`);
+	});
+}

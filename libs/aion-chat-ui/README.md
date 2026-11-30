@@ -1,28 +1,65 @@
 # aion-chat-ui
 
-Standalone terminal chat UI for Aion agents. This subproject is published to npm as `@terminal-research/aion` and installs the `aio` executable with an `aion-chat` alias.
+Standalone terminal chat UI for Aion agents. This subproject is published to npm as `@terminal-research/aion` and installs the `aio` and `aion-chat` executables.
 
 ## Install
 
-`aio` is the standalone Node entrypoint. `aion-chat` is available as an alias.
+Use `aio chat` for a conversation in the terminal composer or `aio run` to print a single reply.
 
 ```bash
 npm install -g @terminal-research/aion
-aio --url https://agent.example.com
-aio --agent-id my-agent --url http://localhost:8000
-aion-chat --agent-id my-agent --url http://localhost:8000
+aio login
+aio chat
 ```
 
 ## Commands
 
+### Catalog skills
+
+Sign in with `aio login`. The installer looks up a UUID directly. For any other
+argument, it matches the exact catalog name.
+If a name matches several skills, choose from the list of publishers, workspaces
+and skill IDs. In scripts, use the skill ID to select a specific match.
+During withdrawal, you can still install by exact name or ID until the 72-hour
+deadline or earlier deletion, if the skill is enabled and your workspace has access.
+Use `--workspace` to select a workspace by name or ID. For unattended use,
+set `AION_USER_API_KEY` to a user API key and supply the workspace ID.
+
+`aio skills install <skill> -a codex -a claude-code` installs the current
+release in the project. Deep Agents and Codex can share `.agents/skills`.
+Use `-g` for user scope or `--copy` for independent host directories.
+Set `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, or
+`AION_DEEPAGENTS_SKILLS_DIR` for a host with a custom skills directory.
+
+The ZIP contains a root `SKILL.md` and the package's relative paths. The CLI
+checks the archive and each member against the release manifest before it
+replaces any destination. Project records live in `.aion/skills`. User
+records live in the `aion/skills` directory under `XDG_STATE_HOME` or
+`~/.local/state`. Both clients read the same records.
+
+Use `skills update` to replace managed copies, including local edits. An
+occupied path for a different or unknown skill requires `--force`. Install
+with `--release <id>` to pin the release. An ordinary update skips the pin.
+A successful `skills update --force` advances the pin to the latest release.
+When a skill has been deleted or its access has been revoked, a bulk update
+keeps its local copy, updates the other available skills, and exits with an
+error listing the skipped skills.
+
+Each successful install or upgrade reports one installation per skill and
+release across its selected hosts. If Aion cannot accept the report, the
+local files remain available. A later skills command retries the report
+with the same account and workspace.
+
 ### Chat
 
 ```bash
-aio --url http://localhost:8000
-aio --agent-id my-agent --url http://localhost:8000
+aio chat --url http://localhost:8000
+aio chat --agent-id my-agent --url http://localhost:8000
 ```
 
-`--url` is an A2A endpoint URL used to discover and connect to agents. The selected Aion environment is separate from `--url`; it controls which Aion account and registry services are used for login and hosted agent discovery.
+When you are signed in, `aio chat` connects to Aion and lists agents in your selected workspace, including agents hosted on Aion.
+It also checks `http://localhost:8000` for a local SDK server. Pass `--url` to discover agents only at the specified A2A endpoint.
+The endpoint can run the Aion Python SDK or another A2A-compatible implementation.
 
 CLI endpoint auth values such as `--token` and `--header` are sent only to the explicit `--url` source. They are not sent to default localhost discovery or Aion registry-discovered agents.
 
@@ -42,7 +79,7 @@ The selected workspace appears above the composer. Use `@` to choose an agent.
 Both launchers accept the same startup option:
 
 ```bash
-aio --env production --workspace "Terminal Research"
+aio chat --env production --workspace "Terminal Research"
 aion chat --env production --workspace "Terminal Research"
 aion chat run --env production --workspace "Terminal Research" --agent @nflstats "Hello"
 ```
@@ -120,7 +157,7 @@ aio login
 aion-chat login
 ```
 
-`aio login` signs in to the currently selected Aion environment, defaulting to production when no environment has been selected. The login flow opens the Aion sign-in page in the default browser when possible and shows the user code in the terminal. If your account needs additional setup, the CLI opens the appropriate Aion web app page after sign-in.
+`aio login` signs you in to Aion so you can use hosted agents in your workspace from `aio chat` or `aio run`. The login flow opens the Aion sign-in page in the default browser when possible and shows the user code in the terminal. If your account needs additional setup, the CLI opens the appropriate Aion web app page after sign-in.
 
 Inside the composer, `/login` is visible in the slash command picker and runs the same login flow.
 
@@ -128,7 +165,7 @@ If a session expires from inactivity or its credentials are rejected, registry d
 
 ### Updates
 
-When an interactive chat session starts, `aio` checks npm for the latest published version. If a newer version is available, it links to that version's GitHub release notes and asks whether to update globally, update in the current project, skip once, or skip until the next version. Choosing an update option runs the npm command and exits; start `aio` again after the install completes.
+When an interactive chat session starts, `aio chat` checks npm for the latest published version. If a newer version is available, it links to that version's GitHub release notes and asks whether to update globally, update in the current project, skip once, or skip until the next version. Choosing an update option runs the npm command and exits; start `aio chat` again after the install completes.
 
 ### Agent Sources and Sessions
 
@@ -156,7 +193,7 @@ aio env staging
 aion-chat environment staging
 aion-chat env development
 aio env development http://localhost:8081
-aio --env development https://dev-api.example.com
+aio chat --env development https://dev-api.example.com
 aio run --env development https://dev-api.example.com --agent @team-agent "Hello"
 ```
 
@@ -221,7 +258,7 @@ enforcement. Those are implemented separately in the SDK runtime phase.
 ```bash
 npm install
 npm run graphql:codegen
-npm run dev -- --url http://localhost:8000
+npm run dev -- chat --url http://localhost:8000
 ```
 
 Run the UI directly from `libs/aion-chat-ui` when you want to work on the Ink/React interface itself. Pass an A2A endpoint with `--url` when you want agent discovery and chat connection.

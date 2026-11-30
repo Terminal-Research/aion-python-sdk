@@ -7,8 +7,10 @@
 * **adk:** run an ADK `Workflow` as the agent on google-adk 2.12 and later: a text result is the reply, any other result the `structured_response` artifact, and a node's question pauses the task; a workflow on an older ADK is refused at startup
 * **adk:** run an ADK `App` given as the agent with its plugins, events compaction and context cache; a path that names no object takes the module's `App` first
 * **adk:** give an agent a memory service: what it keeps for a user is found in the user's later conversations, kept apart for every agent and state owner, in PostgreSQL beside the sessions
+* **chat:** open the standalone terminal client with `aio chat`.
 * **langgraph:** give a graph without a store of its own the server's: memory across a user's conversations, kept apart for every agent and state owner, in PostgreSQL with the checkpoints
 * **langgraph:** say in the log at startup that a graph whose input has no `messages` field reads the message from the turn's context
+* **skills:** install workspace skills by name or UUID, choose a publisher when names match, and pin or update releases with Python `aion` or standalone `aio`. Both clients share local installation records and retry pending installation measurements.
 
 ### Bug Fixes
 
@@ -18,6 +20,7 @@
 * **adk:** find the artifacts of a shared conversation's earlier turns with a database, whichever participant saved them
 * **files:** keep a stored file's download link out of the logs
 * **langgraph:** save a file as a link wherever the checkpoint keeps its message - in a model, a dataclass, a `Send` or an `interrupt()` - and in a checkpointer of the graph's own
+* **skills:** keep newer installations intact during recovery, support symlinked host directories on first install, and continue bulk updates and install reporting when a skill becomes unavailable.
 
 ### Documentation
 

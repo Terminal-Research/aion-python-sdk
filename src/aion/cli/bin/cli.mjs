@@ -6,18 +6,18 @@ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
-var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+var __require = /* @__PURE__ */ ((x2) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x2, {
   get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
-}) : x)(function(x) {
+}) : x2)(function(x2) {
   if (typeof require !== "undefined") return require.apply(this, arguments);
-  throw Error('Dynamic require of "' + x + '" is not supported');
+  throw Error('Dynamic require of "' + x2 + '" is not supported');
 });
-var __esm = (fn, res, err) => function __init() {
-  if (err) throw err[0];
+var __esm = (fn, res, err2) => function __init() {
+  if (err2) throw err2[0];
   try {
     return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
   } catch (e) {
-    throw err = [e], e;
+    throw err2 = [e], e;
   }
 };
 var __commonJS = (cb, mod) => function __require2() {
@@ -208,17 +208,17 @@ var require_react_production = __commonJS({
       invokeCallback = 0;
       var nextNamePrefix = "" === nameSoFar ? "." : nameSoFar + ":";
       if (isArrayImpl(children))
-        for (var i = 0; i < children.length; i++)
-          nameSoFar = children[i], type = nextNamePrefix + getElementKey(nameSoFar, i), invokeCallback += mapIntoArray(
+        for (var i2 = 0; i2 < children.length; i2++)
+          nameSoFar = children[i2], type = nextNamePrefix + getElementKey(nameSoFar, i2), invokeCallback += mapIntoArray(
             nameSoFar,
             array,
             escapedPrefix,
             type,
             callback
           );
-      else if (i = getIteratorFn(children), "function" === typeof i)
-        for (children = i.call(children), i = 0; !(nameSoFar = children.next()).done; )
-          nameSoFar = nameSoFar.value, type = nextNamePrefix + getElementKey(nameSoFar, i++), invokeCallback += mapIntoArray(
+      else if (i2 = getIteratorFn(children), "function" === typeof i2)
+        for (children = i2.call(children), i2 = 0; !(nameSoFar = children.next()).done; )
+          nameSoFar = nameSoFar.value, type = nextNamePrefix + getElementKey(nameSoFar, i2++), invokeCallback += mapIntoArray(
             nameSoFar,
             array,
             escapedPrefix,
@@ -349,8 +349,8 @@ var require_react_production = __commonJS({
       var propName = arguments.length - 2;
       if (1 === propName) props.children = children;
       else if (1 < propName) {
-        for (var childArray = Array(propName), i = 0; i < propName; i++)
-          childArray[i] = arguments[i + 2];
+        for (var childArray = Array(propName), i2 = 0; i2 < propName; i2++)
+          childArray[i2] = arguments[i2 + 2];
         props.children = childArray;
       }
       return ReactElement(element.type, key, props);
@@ -379,8 +379,8 @@ var require_react_production = __commonJS({
       var childrenLength = arguments.length - 2;
       if (1 === childrenLength) props.children = children;
       else if (1 < childrenLength) {
-        for (var childArray = Array(childrenLength), i = 0; i < childrenLength; i++)
-          childArray[i] = arguments[i + 2];
+        for (var childArray = Array(childrenLength), i2 = 0; i2 < childrenLength; i2++)
+          childArray[i2] = arguments[i2 + 2];
         props.children = childArray;
       }
       if (type && type.defaultProps)
@@ -599,7 +599,7 @@ var require_react_development = __commonJS({
               type = type._init;
               try {
                 return getComponentNameFromType(type(innerType));
-              } catch (x) {
+              } catch (x2) {
               }
           }
         return null;
@@ -611,7 +611,7 @@ var require_react_development = __commonJS({
         try {
           var name = getComponentNameFromType(type);
           return name ? "<" + name + ">" : "<...>";
-        } catch (x) {
+        } catch (x2) {
           return "<...>";
         }
       }
@@ -787,19 +787,19 @@ var require_react_development = __commonJS({
         invokeCallback = 0;
         childKey = "" === nameSoFar ? "." : nameSoFar + ":";
         if (isArrayImpl(children))
-          for (var i = 0; i < children.length; i++)
-            nameSoFar = children[i], type = childKey + getElementKey(nameSoFar, i), invokeCallback += mapIntoArray(
+          for (var i2 = 0; i2 < children.length; i2++)
+            nameSoFar = children[i2], type = childKey + getElementKey(nameSoFar, i2), invokeCallback += mapIntoArray(
               nameSoFar,
               array,
               escapedPrefix,
               type,
               callback
             );
-        else if (i = getIteratorFn(children), "function" === typeof i)
-          for (i === children.entries && (didWarnAboutMaps || console.warn(
+        else if (i2 = getIteratorFn(children), "function" === typeof i2)
+          for (i2 === children.entries && (didWarnAboutMaps || console.warn(
             "Using Maps as children is not supported. Use an array of keyed ReactElements instead."
-          ), didWarnAboutMaps = true), children = i.call(children), i = 0; !(nameSoFar = children.next()).done; )
-            nameSoFar = nameSoFar.value, type = childKey + getElementKey(nameSoFar, i++), invokeCallback += mapIntoArray(
+          ), didWarnAboutMaps = true), children = i2.call(children), i2 = 0; !(nameSoFar = children.next()).done; )
+            nameSoFar = nameSoFar.value, type = childKey + getElementKey(nameSoFar, i2++), invokeCallback += mapIntoArray(
               nameSoFar,
               array,
               escapedPrefix,
@@ -932,17 +932,17 @@ var require_react_development = __commonJS({
       function flushActQueue(queue) {
         if (!isFlushing) {
           isFlushing = true;
-          var i = 0;
+          var i2 = 0;
           try {
-            for (; i < queue.length; i++) {
-              var callback = queue[i];
+            for (; i2 < queue.length; i2++) {
+              var callback = queue[i2];
               do {
                 ReactSharedInternals.didUsePromise = false;
                 var continuation = callback(false);
                 if (null !== continuation) {
                   if (ReactSharedInternals.didUsePromise) {
-                    queue[i] = callback;
-                    queue.splice(0, i);
+                    queue[i2] = callback;
+                    queue.splice(0, i2);
                     return;
                   }
                   callback = continuation;
@@ -951,7 +951,7 @@ var require_react_development = __commonJS({
             }
             queue.length = 0;
           } catch (error) {
-            queue.splice(0, i + 1), ReactSharedInternals.thrownErrors.push(error);
+            queue.splice(0, i2 + 1), ReactSharedInternals.thrownErrors.push(error);
           } finally {
             isFlushing = false;
           }
@@ -1211,8 +1211,8 @@ var require_react_development = __commonJS({
         if (1 === propName) props.children = children;
         else if (1 < propName) {
           JSCompiler_inline_result = Array(propName);
-          for (var i = 0; i < propName; i++)
-            JSCompiler_inline_result[i] = arguments[i + 2];
+          for (var i2 = 0; i2 < propName; i2++)
+            JSCompiler_inline_result[i2] = arguments[i2 + 2];
           props.children = JSCompiler_inline_result;
         }
         props = ReactElement(
@@ -1246,35 +1246,35 @@ var require_react_development = __commonJS({
         return defaultValue;
       };
       exports.createElement = function(type, config, children) {
-        for (var i = 2; i < arguments.length; i++)
-          validateChildKeys(arguments[i]);
-        i = {};
+        for (var i2 = 2; i2 < arguments.length; i2++)
+          validateChildKeys(arguments[i2]);
+        i2 = {};
         var key = null;
         if (null != config)
           for (propName in didWarnAboutOldJSXRuntime || !("__self" in config) || "key" in config || (didWarnAboutOldJSXRuntime = true, console.warn(
             "Your app (or one of its dependencies) is using an outdated JSX transform. Update to the modern JSX transform for faster performance: https://react.dev/link/new-jsx-transform"
           )), hasValidKey(config) && (checkKeyStringCoercion(config.key), key = "" + config.key), config)
-            hasOwnProperty.call(config, propName) && "key" !== propName && "__self" !== propName && "__source" !== propName && (i[propName] = config[propName]);
+            hasOwnProperty.call(config, propName) && "key" !== propName && "__self" !== propName && "__source" !== propName && (i2[propName] = config[propName]);
         var childrenLength = arguments.length - 2;
-        if (1 === childrenLength) i.children = children;
+        if (1 === childrenLength) i2.children = children;
         else if (1 < childrenLength) {
           for (var childArray = Array(childrenLength), _i = 0; _i < childrenLength; _i++)
             childArray[_i] = arguments[_i + 2];
           Object.freeze && Object.freeze(childArray);
-          i.children = childArray;
+          i2.children = childArray;
         }
         if (type && type.defaultProps)
           for (propName in childrenLength = type.defaultProps, childrenLength)
-            void 0 === i[propName] && (i[propName] = childrenLength[propName]);
+            void 0 === i2[propName] && (i2[propName] = childrenLength[propName]);
         key && defineKeyPropWarningGetter(
-          i,
+          i2,
           "function" === typeof type ? type.displayName || type.name || "Unknown" : type
         );
         var propName = 1e4 > ReactSharedInternals.recentlyCreatedOwnerStacks++;
         return ReactElement(
           type,
           key,
-          i,
+          i2,
           getOwner(),
           propName ? Error("react-stack-top-frame") : unknownOwnerDebugStack,
           propName ? createTask(getTaskName(type)) : unknownOwnerDebugTask
@@ -2263,8 +2263,8 @@ var require_react_reconciler_production = __commonJS({
         var url = "https://react.dev/errors/" + code;
         if (1 < arguments.length) {
           url += "?args[]=" + encodeURIComponent(arguments[1]);
-          for (var i = 2; i < arguments.length; i++)
-            url += "&args[]=" + encodeURIComponent(arguments[i]);
+          for (var i2 = 2; i2 < arguments.length; i2++)
+            url += "&args[]=" + encodeURIComponent(arguments[i2]);
         }
         return "Minified React error #" + code + "; visit " + url + " for the full message or use the non-minified dev environment for full errors and additional helpful warnings.";
       }
@@ -2416,7 +2416,7 @@ var require_react_reconciler_production = __commonJS({
               type = type._init;
               try {
                 return getComponentNameFromType(type(innerType));
-              } catch (x) {
+              } catch (x2) {
               }
           }
         return null;
@@ -2432,9 +2432,9 @@ var require_react_reconciler_production = __commonJS({
         valueStack[index$jscomp$0] = cursor.current;
         cursor.current = value;
       }
-      function clz32Fallback(x) {
-        x >>>= 0;
-        return 0 === x ? 32 : 31 - (log$1(x) / LN2 | 0) | 0;
+      function clz32Fallback(x2) {
+        x2 >>>= 0;
+        return 0 === x2 ? 32 : 31 - (log$1(x2) / LN2 | 0) | 0;
       }
       function getHighestPriorityLanes(lanes) {
         var pendingSyncLanes = lanes & 42;
@@ -2551,7 +2551,7 @@ var require_react_reconciler_production = __commonJS({
         return lane;
       }
       function createLaneMap(initial) {
-        for (var laneMap = [], i = 0; 31 > i; i++) laneMap.push(initial);
+        for (var laneMap = [], i2 = 0; 31 > i2; i2++) laneMap.push(initial);
         return laneMap;
       }
       function markRootUpdated$1(root, updateLane) {
@@ -2652,20 +2652,20 @@ var require_react_reconciler_production = __commonJS({
         if (injectedHook && "function" === typeof injectedHook.setStrictMode)
           try {
             injectedHook.setStrictMode(rendererID, newIsStrictMode);
-          } catch (err) {
+          } catch (err2) {
           }
       }
-      function is(x, y) {
-        return x === y && (0 !== x || 1 / x === 1 / y) || x !== x && y !== y;
+      function is(x2, y) {
+        return x2 === y && (0 !== x2 || 1 / x2 === 1 / y) || x2 !== x2 && y !== y;
       }
       function describeBuiltInComponentFrame(name) {
         if (void 0 === prefix)
           try {
             throw Error();
-          } catch (x) {
-            var match = x.stack.trim().match(/\n( *(at )?)/);
+          } catch (x2) {
+            var match = x2.stack.trim().match(/\n( *(at )?)/);
             prefix = match && match[1] || "";
-            suffix = -1 < x.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < x.stack.indexOf("@") ? "@unknown:0:0" : "";
+            suffix = -1 < x2.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < x2.stack.indexOf("@") ? "@unknown:0:0" : "";
           }
         return "\n" + prefix + name + suffix;
       }
@@ -2690,8 +2690,8 @@ var require_react_reconciler_production = __commonJS({
                   if ("object" === typeof Reflect && Reflect.construct) {
                     try {
                       Reflect.construct(Fake, []);
-                    } catch (x) {
-                      var control = x;
+                    } catch (x2) {
+                      var control = x2;
                     }
                     Reflect.construct(fn, [], Fake);
                   } else {
@@ -2791,8 +2791,8 @@ var require_react_reconciler_production = __commonJS({
             info += describeFiber(workInProgress2, previous), previous = workInProgress2, workInProgress2 = workInProgress2.return;
           while (workInProgress2);
           return info;
-        } catch (x) {
-          return "\nError generating stack: " + x.message + "\n" + x.stack;
+        } catch (x2) {
+          return "\nError generating stack: " + x2.message + "\n" + x2.stack;
         }
       }
       function createCapturedValueAtFiber(value, source) {
@@ -2981,8 +2981,8 @@ var require_react_reconciler_production = __commonJS({
             a: for (; null !== list2; ) {
               var dependency = list2;
               list2 = fiber;
-              for (var i = 0; i < contexts.length; i++)
-                if (dependency.context === contexts[i]) {
+              for (var i2 = 0; i2 < contexts.length; i2++)
+                if (dependency.context === contexts[i2]) {
                   list2.lanes |= renderLanes2;
                   dependency = list2.alternate;
                   null !== dependency && (dependency.lanes |= renderLanes2);
@@ -3268,7 +3268,7 @@ var require_react_reconciler_production = __commonJS({
           currentEntangledListeners = null;
           currentEntangledLane = 0;
           currentEntangledActionThenable = null;
-          for (var i = 0; i < listeners.length; i++) (0, listeners[i])();
+          for (var i2 = 0; i2 < listeners.length; i2++) (0, listeners[i2])();
         }
       }
       function chainThenableValue(thenable, result) {
@@ -3284,7 +3284,7 @@ var require_react_reconciler_production = __commonJS({
           function() {
             thenableWithOverride.status = "fulfilled";
             thenableWithOverride.value = result;
-            for (var i = 0; i < listeners.length; i++) (0, listeners[i])(result);
+            for (var i2 = 0; i2 < listeners.length; i2++) (0, listeners[i2])(result);
           },
           function(error) {
             thenableWithOverride.status = "rejected";
@@ -3373,10 +3373,10 @@ var require_react_reconciler_production = __commonJS({
         try {
           var init = lazyType._init;
           return init(lazyType._payload);
-        } catch (x) {
-          if (null !== x && "object" === typeof x && "function" === typeof x.then)
-            throw suspendedThenable = x, SuspenseException;
-          throw x;
+        } catch (x2) {
+          if (null !== x2 && "object" === typeof x2 && "function" === typeof x2.then)
+            throw suspendedThenable = x2, SuspenseException;
+          throw x2;
         }
       }
       function getSuspendedThenable() {
@@ -3851,9 +3851,9 @@ var require_react_reconciler_production = __commonJS({
             );
             thenableState$1 = null;
             return firstChildFiber;
-          } catch (x) {
-            if (x === SuspenseException || x === SuspenseActionException) throw x;
-            var fiber = createFiber(29, x, null, returnFiber.mode);
+          } catch (x2) {
+            if (x2 === SuspenseException || x2 === SuspenseActionException) throw x2;
+            var fiber = createFiber(29, x2, null, returnFiber.mode);
             fiber.lanes = lanes;
             fiber.return = returnFiber;
             return fiber;
@@ -3862,15 +3862,15 @@ var require_react_reconciler_production = __commonJS({
         };
       }
       function finishQueueingConcurrentUpdates() {
-        for (var endIndex = concurrentQueuesIndex, i = concurrentlyUpdatedLanes = concurrentQueuesIndex = 0; i < endIndex; ) {
-          var fiber = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var queue = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var update = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var lane = concurrentQueues[i];
-          concurrentQueues[i++] = null;
+        for (var endIndex = concurrentQueuesIndex, i2 = concurrentlyUpdatedLanes = concurrentQueuesIndex = 0; i2 < endIndex; ) {
+          var fiber = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var queue = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var update = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var lane = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
           if (null !== queue && null !== update) {
             var pending = queue.pending;
             null === pending ? update.next = update : (update.next = pending.next, pending.next = update);
@@ -4161,8 +4161,8 @@ var require_react_reconciler_production = __commonJS({
       }
       function areHookInputsEqual(nextDeps, prevDeps) {
         if (null === prevDeps) return false;
-        for (var i = 0; i < prevDeps.length && i < nextDeps.length; i++)
-          if (!objectIs(nextDeps[i], prevDeps[i])) return false;
+        for (var i2 = 0; i2 < prevDeps.length && i2 < nextDeps.length; i2++)
+          if (!objectIs(nextDeps[i2], prevDeps[i2])) return false;
         return true;
       }
       function renderWithHooks(current, workInProgress2, Component, props, secondArg, nextRenderLanes) {
@@ -4597,7 +4597,7 @@ var require_react_reconciler_production = __commonJS({
       }
       function notifyActionListeners(actionNode) {
         actionNode = actionNode.listeners;
-        for (var i = 0; i < actionNode.length; i++) (0, actionNode[i])();
+        for (var i2 = 0; i2 < actionNode.length; i2++) (0, actionNode[i2])();
       }
       function actionStateReducer(oldState, newState) {
         return newState;
@@ -4683,9 +4683,9 @@ var require_react_reconciler_production = __commonJS({
         if ("object" === typeof currentStateHook && null !== currentStateHook && "function" === typeof currentStateHook.then)
           try {
             var state = useThenable(currentStateHook);
-          } catch (x) {
-            if (x === SuspenseException) throw SuspenseActionException;
-            throw x;
+          } catch (x2) {
+            if (x2 === SuspenseException) throw SuspenseActionException;
+            throw x2;
           }
         else state = currentStateHook;
         currentStateHook = updateWorkInProgressHook();
@@ -7330,7 +7330,7 @@ var require_react_reconciler_production = __commonJS({
         if (injectedHook && "function" === typeof injectedHook.onCommitFiberUnmount)
           try {
             injectedHook.onCommitFiberUnmount(rendererID, deletedFiber);
-          } catch (err) {
+          } catch (err2) {
           }
         switch (deletedFiber.tag) {
           case 26:
@@ -7509,8 +7509,8 @@ var require_react_reconciler_production = __commonJS({
       function recursivelyTraverseMutationEffects(root$jscomp$0, parentFiber) {
         var deletions = parentFiber.deletions;
         if (null !== deletions)
-          for (var i = 0; i < deletions.length; i++) {
-            var childToDelete = deletions[i], root = root$jscomp$0, returnFiber = parentFiber;
+          for (var i2 = 0; i2 < deletions.length; i2++) {
+            var childToDelete = deletions[i2], root = root$jscomp$0, returnFiber = parentFiber;
             if (supportsMutation) {
               var parent = returnFiber;
               a: for (; null !== parent; ) {
@@ -8294,8 +8294,8 @@ var require_react_reconciler_production = __commonJS({
         var deletions = parentFiber.deletions;
         if (0 !== (parentFiber.flags & 16)) {
           if (null !== deletions)
-            for (var i = 0; i < deletions.length; i++) {
-              var childToDelete = deletions[i];
+            for (var i2 = 0; i2 < deletions.length; i2++) {
+              var childToDelete = deletions[i2];
               nextEffect = childToDelete;
               commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
                 childToDelete,
@@ -8334,8 +8334,8 @@ var require_react_reconciler_production = __commonJS({
         var deletions = parentFiber.deletions;
         if (0 !== (parentFiber.flags & 16)) {
           if (null !== deletions)
-            for (var i = 0; i < deletions.length; i++) {
-              var childToDelete = deletions[i];
+            for (var i2 = 0; i2 < deletions.length; i2++) {
+              var childToDelete = deletions[i2];
               nextEffect = childToDelete;
               commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
                 childToDelete,
@@ -8354,8 +8354,8 @@ var require_react_reconciler_production = __commonJS({
               recursivelyTraverseDisconnectPassiveEffects(deletions);
               break;
             case 22:
-              i = deletions.stateNode;
-              i._visibility & 2 && (i._visibility &= -3, recursivelyTraverseDisconnectPassiveEffects(deletions));
+              i2 = deletions.stateNode;
+              i2._visibility & 2 && (i2._visibility &= -3, recursivelyTraverseDisconnectPassiveEffects(deletions));
               break;
             default:
               recursivelyTraverseDisconnectPassiveEffects(deletions);
@@ -8732,8 +8732,8 @@ var require_react_reconciler_production = __commonJS({
         for (var node = finishedWork; ; ) {
           var tag2 = node.tag;
           if ((0 === tag2 || 11 === tag2 || 15 === tag2) && node.flags & 16384 && (tag2 = node.updateQueue, null !== tag2 && (tag2 = tag2.stores, null !== tag2)))
-            for (var i = 0; i < tag2.length; i++) {
-              var check2 = tag2[i], getSnapshot = check2.getSnapshot;
+            for (var i2 = 0; i2 < tag2.length; i2++) {
+              var check2 = tag2[i2], getSnapshot = check2.getSnapshot;
               check2 = check2.value;
               try {
                 if (!objectIs(getSnapshot(), check2)) return false;
@@ -9240,7 +9240,7 @@ var require_react_reconciler_production = __commonJS({
                 void 0,
                 128 === (finishedWork.current.flags & 128)
               );
-            } catch (err) {
+            } catch (err2) {
             }
           if (null !== recoverableErrors) {
             finishedWork = ReactSharedInternals.T;
@@ -9248,8 +9248,8 @@ var require_react_reconciler_production = __commonJS({
             setCurrentUpdatePriority(2);
             ReactSharedInternals.T = null;
             try {
-              for (var onRecoverableError = root.onRecoverableError, i = 0; i < recoverableErrors.length; i++) {
-                var recoverableError = recoverableErrors[i];
+              for (var onRecoverableError = root.onRecoverableError, i2 = 0; i2 < recoverableErrors.length; i2++) {
+                var recoverableError = recoverableErrors[i2];
                 onRecoverableError(recoverableError.value, {
                   componentStack: recoverableError.stack
                 });
@@ -9307,7 +9307,7 @@ var require_react_reconciler_production = __commonJS({
           if (injectedHook && "function" === typeof injectedHook.onPostCommitFiberRoot)
             try {
               injectedHook.onPostCommitFiberRoot(rendererID, root$jscomp$0);
-            } catch (err) {
+            } catch (err2) {
             }
           return true;
         } finally {
@@ -10238,22 +10238,22 @@ var require_react_reconciler_production = __commonJS({
         if (!supportsTestSelectors) throw Error(formatProdErrorMessage(363));
         selectors = findAllNodes(hostRoot, selectors);
         hostRoot = [];
-        for (var i = 0; i < selectors.length; i++)
-          hostRoot.push(getBoundingRect(selectors[i]));
+        for (var i2 = 0; i2 < selectors.length; i2++)
+          hostRoot.push(getBoundingRect(selectors[i2]));
         for (selectors = hostRoot.length - 1; 0 < selectors; selectors--) {
-          i = hostRoot[selectors];
-          for (var targetLeft = i.x, targetRight = targetLeft + i.width, targetTop = i.y, targetBottom = targetTop + i.height, j = selectors - 1; 0 <= j; j--)
+          i2 = hostRoot[selectors];
+          for (var targetLeft = i2.x, targetRight = targetLeft + i2.width, targetTop = i2.y, targetBottom = targetTop + i2.height, j = selectors - 1; 0 <= j; j--)
             if (selectors !== j) {
               var otherRect = hostRoot[j], otherLeft = otherRect.x, otherRight = otherLeft + otherRect.width, otherTop = otherRect.y, otherBottom = otherTop + otherRect.height;
               if (targetLeft >= otherLeft && targetTop >= otherTop && targetRight <= otherRight && targetBottom <= otherBottom) {
                 hostRoot.splice(selectors, 1);
                 break;
-              } else if (!(targetLeft !== otherLeft || i.width !== otherRect.width || otherBottom < targetTop || otherTop > targetBottom)) {
+              } else if (!(targetLeft !== otherLeft || i2.width !== otherRect.width || otherBottom < targetTop || otherTop > targetBottom)) {
                 otherTop > targetTop && (otherRect.height += otherTop - targetTop, otherRect.y = targetTop);
                 otherBottom < targetBottom && (otherRect.height = targetBottom - otherTop);
                 hostRoot.splice(selectors, 1);
                 break;
-              } else if (!(targetTop !== otherTop || i.height !== otherRect.height || otherRight < targetLeft || otherLeft > targetRight)) {
+              } else if (!(targetTop !== otherTop || i2.height !== otherRect.height || otherRight < targetLeft || otherLeft > targetRight)) {
                 otherLeft > targetLeft && (otherRect.width += otherLeft - targetLeft, otherRect.x = targetLeft);
                 otherRight < targetRight && (otherRect.width = targetRight - otherLeft);
                 hostRoot.splice(selectors, 1);
@@ -10347,7 +10347,7 @@ var require_react_reconciler_production = __commonJS({
           else {
             try {
               rendererID = hook.inject(internals), injectedHook = hook;
-            } catch (err) {
+            } catch (err2) {
             }
             internals = hook.checkDCE ? true : false;
           }
@@ -10438,18 +10438,18 @@ var require_react_reconciler_development = __commonJS({
           fiber = fiber.next, id--;
         return fiber;
       }
-      function copyWithSetImpl(obj, path4, index, value) {
-        if (index >= path4.length) return value;
-        var key = path4[index], updated = isArrayImpl(obj) ? obj.slice() : assign({}, obj);
-        updated[key] = copyWithSetImpl(obj[key], path4, index + 1, value);
+      function copyWithSetImpl(obj, path6, index, value) {
+        if (index >= path6.length) return value;
+        var key = path6[index], updated = isArrayImpl(obj) ? obj.slice() : assign({}, obj);
+        updated[key] = copyWithSetImpl(obj[key], path6, index + 1, value);
         return updated;
       }
       function copyWithRename(obj, oldPath, newPath) {
         if (oldPath.length !== newPath.length)
           console.warn("copyWithRename() expects paths of the same length");
         else {
-          for (var i = 0; i < newPath.length - 1; i++)
-            if (oldPath[i] !== newPath[i]) {
+          for (var i2 = 0; i2 < newPath.length - 1; i2++)
+            if (oldPath[i2] !== newPath[i2]) {
               console.warn(
                 "copyWithRename() expects paths to be the same except for the deepest key"
               );
@@ -10468,11 +10468,11 @@ var require_react_reconciler_development = __commonJS({
         );
         return updated;
       }
-      function copyWithDeleteImpl(obj, path4, index) {
-        var key = path4[index], updated = isArrayImpl(obj) ? obj.slice() : assign({}, obj);
-        if (index + 1 === path4.length)
+      function copyWithDeleteImpl(obj, path6, index) {
+        var key = path6[index], updated = isArrayImpl(obj) ? obj.slice() : assign({}, obj);
+        if (index + 1 === path6.length)
           return isArrayImpl(updated) ? updated.splice(key, 1) : delete updated[key], updated;
-        updated[key] = copyWithDeleteImpl(obj[key], path4, index + 1);
+        updated[key] = copyWithDeleteImpl(obj[key], path6, index + 1);
         return updated;
       }
       function shouldSuspendImpl() {
@@ -10686,7 +10686,7 @@ var require_react_reconciler_development = __commonJS({
               type = type._init;
               try {
                 return getComponentNameFromType(type(innerType));
-              } catch (x) {
+              } catch (x2) {
               }
           }
         return null;
@@ -10745,8 +10745,8 @@ var require_react_reconciler_development = __commonJS({
           case 29:
             type = fiber._debugInfo;
             if (null != type) {
-              for (var i = type.length - 1; 0 <= i; i--)
-                if ("string" === typeof type[i].name) return type[i].name;
+              for (var i2 = type.length - 1; 0 <= i2; i2--)
+                if ("string" === typeof type[i2].name) return type[i2].name;
             }
             if (null !== fiber.return)
               return getComponentNameFromFiber(fiber.return);
@@ -10765,9 +10765,9 @@ var require_react_reconciler_development = __commonJS({
         fiberStack[index$jscomp$0] = fiber;
         cursor.current = value;
       }
-      function clz32Fallback(x) {
-        x >>>= 0;
-        return 0 === x ? 32 : 31 - (log$1(x) / LN2 | 0) | 0;
+      function clz32Fallback(x2) {
+        x2 >>>= 0;
+        return 0 === x2 ? 32 : 31 - (log$1(x2) / LN2 | 0) | 0;
       }
       function getHighestPriorityLanes(lanes) {
         var pendingSyncLanes = lanes & 42;
@@ -10888,7 +10888,7 @@ var require_react_reconciler_development = __commonJS({
         return lane;
       }
       function createLaneMap(initial) {
-        for (var laneMap = [], i = 0; 31 > i; i++) laneMap.push(initial);
+        for (var laneMap = [], i2 = 0; 31 > i2; i2++) laneMap.push(initial);
         return laneMap;
       }
       function markRootUpdated$1(root, updateLane) {
@@ -11015,8 +11015,8 @@ var require_react_reconciler_development = __commonJS({
           ), true;
         try {
           rendererID = hook.inject(internals), injectedHook = hook;
-        } catch (err) {
-          console.error("React instrumentation encountered an error: %o.", err);
+        } catch (err2) {
+          console.error("React instrumentation encountered an error: %o.", err2);
         }
         return hook.checkDCE ? true : false;
       }
@@ -11025,19 +11025,19 @@ var require_react_reconciler_development = __commonJS({
         if (injectedHook && "function" === typeof injectedHook.setStrictMode)
           try {
             injectedHook.setStrictMode(rendererID, newIsStrictMode);
-          } catch (err) {
+          } catch (err2) {
             hasLoggedError || (hasLoggedError = true, console.error(
               "React instrumentation encountered an error: %o",
-              err
+              err2
             ));
           }
       }
-      function is(x, y) {
-        return x === y && (0 !== x || 1 / x === 1 / y) || x !== x && y !== y;
+      function is(x2, y) {
+        return x2 === y && (0 !== x2 || 1 / x2 === 1 / y) || x2 !== x2 && y !== y;
       }
       function getArrayKind(array) {
-        for (var kind = 0, i = 0; i < array.length; i++) {
-          var value = array[i];
+        for (var kind = 0, i2 = 0; i2 < array.length; i2++) {
+          var value = array[i2];
           if ("object" === typeof value && null !== value)
             if (isArrayImpl(value) && 2 === value.length && "string" === typeof value[0]) {
               if (0 !== kind && 3 !== kind) return 1;
@@ -11326,8 +11326,8 @@ var require_react_reconciler_development = __commonJS({
         if (supportsUserTiming) {
           var name = getComponentNameFromFiber(fiber);
           if (null !== name) {
-            for (var debugTask = null, properties = [], i = 0; i < errors.length; i++) {
-              var capturedValue = errors[i];
+            for (var debugTask = null, properties = [], i2 = 0; i2 < errors.length; i2++) {
+              var capturedValue = errors[i2];
               null == debugTask && null !== capturedValue.source && (debugTask = capturedValue.source._debugTask);
               capturedValue = capturedValue.value;
               properties.push([
@@ -11362,8 +11362,8 @@ var require_react_reconciler_development = __commonJS({
             var name = getComponentNameFromFiber(fiber);
             if (null !== name) {
               selfTime = [];
-              for (var i = 0; i < errors.length; i++) {
-                var error = errors[i].value;
+              for (var i2 = 0; i2 < errors.length; i2++) {
+                var error = errors[i2].value;
                 selfTime.push([
                   "Error",
                   "object" === typeof error && null !== error && "string" === typeof error.message ? String(error.message) : String(error)
@@ -11479,8 +11479,8 @@ var require_react_reconciler_development = __commonJS({
       function logRecoveredRenderPhase(startTime, endTime, lanes, recoverableErrors, hydrationFailed, debugTask) {
         if (supportsUserTiming && !(endTime <= startTime)) {
           lanes = [];
-          for (var i = 0; i < recoverableErrors.length; i++) {
-            var error = recoverableErrors[i].value;
+          for (var i2 = 0; i2 < recoverableErrors.length; i2++) {
+            var error = recoverableErrors[i2].value;
             lanes.push([
               "Recoverable Error",
               "object" === typeof error && null !== error && "string" === typeof error.message ? String(error.message) : String(error)
@@ -11546,8 +11546,8 @@ var require_react_reconciler_development = __commonJS({
       }
       function logCommitErrored(startTime, endTime, errors, passive, debugTask) {
         if (supportsUserTiming && !(endTime <= startTime)) {
-          for (var properties = [], i = 0; i < errors.length; i++) {
-            var error = errors[i].value;
+          for (var properties = [], i2 = 0; i2 < errors.length; i2++) {
+            var error = errors[i2].value;
             properties.push([
               "Error",
               "object" === typeof error && null !== error && "string" === typeof error.message ? String(error.message) : String(error)
@@ -11640,10 +11640,10 @@ var require_react_reconciler_development = __commonJS({
         if (void 0 === prefix)
           try {
             throw Error();
-          } catch (x) {
-            var match = x.stack.trim().match(/\n( *(at )?)/);
+          } catch (x2) {
+            var match = x2.stack.trim().match(/\n( *(at )?)/);
             prefix = match && match[1] || "";
-            suffix = -1 < x.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < x.stack.indexOf("@") ? "@unknown:0:0" : "";
+            suffix = -1 < x2.stack.indexOf("\n    at") ? " (<anonymous>)" : -1 < x2.stack.indexOf("@") ? "@unknown:0:0" : "";
           }
         return "\n" + prefix + name + suffix;
       }
@@ -11674,8 +11674,8 @@ var require_react_reconciler_development = __commonJS({
                   if ("object" === typeof Reflect && Reflect.construct) {
                     try {
                       Reflect.construct(Fake, []);
-                    } catch (x) {
-                      var control = x;
+                    } catch (x2) {
+                      var control = x2;
                     }
                     Reflect.construct(fn, [], Fake);
                   } else {
@@ -11783,8 +11783,8 @@ var require_react_reconciler_development = __commonJS({
             info += describeFiber(workInProgress2, previous);
             var debugInfo = workInProgress2._debugInfo;
             if (debugInfo)
-              for (var i = debugInfo.length - 1; 0 <= i; i--) {
-                var entry = debugInfo[i];
+              for (var i2 = debugInfo.length - 1; 0 <= i2; i2--) {
+                var entry = debugInfo[i2];
                 if ("string" === typeof entry.name) {
                   var JSCompiler_temp_const = info;
                   a: {
@@ -11807,8 +11807,8 @@ var require_react_reconciler_development = __commonJS({
             workInProgress2 = workInProgress2.return;
           } while (workInProgress2);
           return info;
-        } catch (x) {
-          return "\nError generating stack: " + x.message + "\n" + x.stack;
+        } catch (x2) {
+          return "\nError generating stack: " + x2.message + "\n" + x2.stack;
         }
       }
       function describeFunctionComponentFrameWithoutLineNumber(fn) {
@@ -12118,21 +12118,21 @@ var require_react_reconciler_development = __commonJS({
         skipToNode = "";
         var debugInfo = node.fiber._debugInfo;
         if (debugInfo)
-          for (var i = 0; i < debugInfo.length; i++) {
-            var serverComponentName = debugInfo[i].name;
+          for (var i2 = 0; i2 < debugInfo.length; i2++) {
+            var serverComponentName = debugInfo[i2].name;
             "string" === typeof serverComponentName && (skipToNode += indentation(indent) + "<" + serverComponentName + ">\n", indent++);
           }
         debugInfo = "";
-        i = node.fiber.pendingProps;
+        i2 = node.fiber.pendingProps;
         if (6 === node.fiber.tag)
-          debugInfo = describeTextDiff(i, node.serverProps, indent), indent++;
+          debugInfo = describeTextDiff(i2, node.serverProps, indent), indent++;
         else if (serverComponentName = describeFiberType(node.fiber), null !== serverComponentName)
           if (void 0 === node.serverProps) {
             debugInfo = indent;
             var maxLength = 120 - 2 * debugInfo - serverComponentName.length - 2, content = "";
-            for (propName in i)
-              if (i.hasOwnProperty(propName) && "children" !== propName) {
-                var propValue = describePropValue(i[propName], 15);
+            for (propName in i2)
+              if (i2.hasOwnProperty(propName) && "children" !== propName) {
+                var propValue = describePropValue(i2[propName], 15);
                 maxLength -= propName.length + propValue.length + 2;
                 if (0 > maxLength) {
                   content += " ...";
@@ -12145,25 +12145,25 @@ var require_react_reconciler_development = __commonJS({
           } else
             null === node.serverProps ? (debugInfo = describeExpandedElement(
               serverComponentName,
-              i,
+              i2,
               added(indent)
             ), indent++) : "string" === typeof node.serverProps ? console.error(
               "Should not have matched a non HostText fiber to a Text node. This is a bug in React."
             ) : (debugInfo = describeElementDiff(
               serverComponentName,
-              i,
+              i2,
               node.serverProps,
               indent
             ), indent++);
         var propName = "";
-        i = node.fiber.child;
-        for (serverComponentName = 0; i && serverComponentName < node.children.length; )
-          maxLength = node.children[serverComponentName], maxLength.fiber === i ? (propName += describeNode(maxLength, indent), serverComponentName++) : propName += describeSiblingFiber(i, indent), i = i.sibling;
-        i && 0 < node.children.length && (propName += indentation(indent) + "...\n");
-        i = node.serverTail;
+        i2 = node.fiber.child;
+        for (serverComponentName = 0; i2 && serverComponentName < node.children.length; )
+          maxLength = node.children[serverComponentName], maxLength.fiber === i2 ? (propName += describeNode(maxLength, indent), serverComponentName++) : propName += describeSiblingFiber(i2, indent), i2 = i2.sibling;
+        i2 && 0 < node.children.length && (propName += indentation(indent) + "...\n");
+        i2 = node.serverTail;
         null === node.serverProps && indent--;
-        for (node = 0; node < i.length; node++)
-          serverComponentName = i[node], propName = "string" === typeof serverComponentName ? propName + (removed(indent) + describeTextNode(serverComponentName, 120 - 2 * indent) + "\n") : propName + describeExpandedElement(
+        for (node = 0; node < i2.length; node++)
+          serverComponentName = i2[node], propName = "string" === typeof serverComponentName ? propName + (removed(indent) + describeTextNode(serverComponentName, 120 - 2 * indent) + "\n") : propName + describeExpandedElement(
             serverComponentName.type,
             serverComponentName.props,
             removed(indent)
@@ -12173,7 +12173,7 @@ var require_react_reconciler_development = __commonJS({
       function describeDiff(rootNode) {
         try {
           return "\n\n" + describeNode(rootNode, 0);
-        } catch (x) {
+        } catch (x2) {
           return "";
         }
       }
@@ -12225,8 +12225,8 @@ var require_react_reconciler_development = __commonJS({
               (workInProgress2 = workInProgress2.owner) && ownerStack && (info += "\n" + formatOwnerStack(ownerStack));
             } else break;
           var JSCompiler_inline_result = info;
-        } catch (x) {
-          JSCompiler_inline_result = "\nError generating stack: " + x.message + "\n" + x.stack;
+        } catch (x2) {
+          JSCompiler_inline_result = "\nError generating stack: " + x2.message + "\n" + x2.stack;
         }
         return JSCompiler_inline_result;
       }
@@ -12442,8 +12442,8 @@ var require_react_reconciler_development = __commonJS({
             a: for (; null !== list2; ) {
               var dependency = list2;
               list2 = fiber;
-              for (var i = 0; i < contexts.length; i++)
-                if (dependency.context === contexts[i]) {
+              for (var i2 = 0; i2 < contexts.length; i2++)
+                if (dependency.context === contexts[i2]) {
                   list2.lanes |= renderLanes2;
                   dependency = list2.alternate;
                   null !== dependency && (dependency.lanes |= renderLanes2);
@@ -12892,7 +12892,7 @@ var require_react_reconciler_development = __commonJS({
           currentEntangledListeners = null;
           currentEntangledLane = 0;
           currentEntangledActionThenable = null;
-          for (var i = 0; i < listeners.length; i++) (0, listeners[i])();
+          for (var i2 = 0; i2 < listeners.length; i2++) (0, listeners[i2])();
         }
       }
       function chainThenableValue(thenable, result) {
@@ -12908,7 +12908,7 @@ var require_react_reconciler_development = __commonJS({
           function() {
             thenableWithOverride.status = "fulfilled";
             thenableWithOverride.value = result;
-            for (var i = 0; i < listeners.length; i++) (0, listeners[i])(result);
+            for (var i2 = 0; i2 < listeners.length; i2++) (0, listeners[i2])(result);
           },
           function(error) {
             thenableWithOverride.status = "rejected";
@@ -13021,10 +13021,10 @@ var require_react_reconciler_development = __commonJS({
       function resolveLazy(lazyType) {
         try {
           return callLazyInitInDEV(lazyType);
-        } catch (x) {
-          if (null !== x && "object" === typeof x && "function" === typeof x.then)
-            throw suspendedThenable = x, needsToResetSuspendedThenableDEV = true, SuspenseException;
-          throw x;
+        } catch (x2) {
+          if (null !== x2 && "object" === typeof x2 && "function" === typeof x2.then)
+            throw suspendedThenable = x2, needsToResetSuspendedThenableDEV = true, SuspenseException;
+          throw x2;
         }
       }
       function getSuspendedThenable() {
@@ -13051,17 +13051,17 @@ var require_react_reconciler_development = __commonJS({
       function getCurrentDebugTask() {
         var debugInfo = currentDebugInfo;
         if (null != debugInfo) {
-          for (var i = debugInfo.length - 1; 0 <= i; i--)
-            if (null != debugInfo[i].name) {
-              var debugTask = debugInfo[i].debugTask;
+          for (var i2 = debugInfo.length - 1; 0 <= i2; i2--)
+            if (null != debugInfo[i2].name) {
+              var debugTask = debugInfo[i2].debugTask;
               if (null != debugTask) return debugTask;
             }
         }
         return null;
       }
       function validateFragmentProps(element, fiber, returnFiber) {
-        for (var keys = Object.keys(element.props), i = 0; i < keys.length; i++) {
-          var key = keys[i];
+        for (var keys = Object.keys(element.props), i2 = 0; i2 < keys.length; i2++) {
+          var key = keys[i2];
           if ("children" !== key && "key" !== key) {
             null === fiber && (fiber = createFiberFromElement(element, returnFiber.mode, 0), fiber._debugInfo = currentDebugInfo, fiber.return = returnFiber);
             runWithFiberInDEV(
@@ -13741,19 +13741,19 @@ var require_react_reconciler_development = __commonJS({
             );
             thenableState$1 = null;
             return firstChildFiber;
-          } catch (x) {
-            if (x === SuspenseException || x === SuspenseActionException) throw x;
-            var fiber = createFiber(29, x, null, returnFiber.mode);
+          } catch (x2) {
+            if (x2 === SuspenseException || x2 === SuspenseActionException) throw x2;
+            var fiber = createFiber(29, x2, null, returnFiber.mode);
             fiber.lanes = lanes;
             fiber.return = returnFiber;
             var debugInfo = fiber._debugInfo = currentDebugInfo;
             fiber._debugOwner = returnFiber._debugOwner;
             fiber._debugTask = returnFiber._debugTask;
             if (null != debugInfo) {
-              for (var i = debugInfo.length - 1; 0 <= i; i--)
-                if ("string" === typeof debugInfo[i].stack) {
-                  fiber._debugOwner = debugInfo[i];
-                  fiber._debugTask = debugInfo[i].debugTask;
+              for (var i2 = debugInfo.length - 1; 0 <= i2; i2--)
+                if ("string" === typeof debugInfo[i2].stack) {
+                  fiber._debugOwner = debugInfo[i2];
+                  fiber._debugTask = debugInfo[i2].debugTask;
                   break;
                 }
             }
@@ -13774,15 +13774,15 @@ var require_react_reconciler_development = __commonJS({
         ), false) : true;
       }
       function finishQueueingConcurrentUpdates() {
-        for (var endIndex = concurrentQueuesIndex, i = concurrentlyUpdatedLanes = concurrentQueuesIndex = 0; i < endIndex; ) {
-          var fiber = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var queue = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var update = concurrentQueues[i];
-          concurrentQueues[i++] = null;
-          var lane = concurrentQueues[i];
-          concurrentQueues[i++] = null;
+        for (var endIndex = concurrentQueuesIndex, i2 = concurrentlyUpdatedLanes = concurrentQueuesIndex = 0; i2 < endIndex; ) {
+          var fiber = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var queue = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var update = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
+          var lane = concurrentQueues[i2];
+          concurrentQueues[i2++] = null;
           if (null !== queue && null !== update) {
             var pending = queue.pending;
             null === pending ? update.next = update : (update.next = pending.next, pending.next = update);
@@ -14140,9 +14140,9 @@ var require_react_reconciler_development = __commonJS({
         if (null !== hookTypesDev && (hookTypesUpdateIndexDev++, hookTypesDev[hookTypesUpdateIndexDev] !== hookName)) {
           var componentName2 = getComponentNameFromFiber(currentlyRenderingFiber);
           if (!didWarnAboutMismatchedHooksForComponent.has(componentName2) && (didWarnAboutMismatchedHooksForComponent.add(componentName2), null !== hookTypesDev)) {
-            for (var table = "", i = 0; i <= hookTypesUpdateIndexDev; i++) {
-              var oldHookName = hookTypesDev[i], newHookName = i === hookTypesUpdateIndexDev ? hookName : oldHookName;
-              for (oldHookName = i + 1 + ". " + oldHookName; 30 > oldHookName.length; )
+            for (var table = "", i2 = 0; i2 <= hookTypesUpdateIndexDev; i2++) {
+              var oldHookName = hookTypesDev[i2], newHookName = i2 === hookTypesUpdateIndexDev ? hookName : oldHookName;
+              for (oldHookName = i2 + 1 + ". " + oldHookName; 30 > oldHookName.length; )
                 oldHookName += " ";
               oldHookName += newHookName + "\n";
               table += oldHookName;
@@ -14187,8 +14187,8 @@ var require_react_reconciler_development = __commonJS({
           "[" + prevDeps.join(", ") + "]",
           "[" + nextDeps.join(", ") + "]"
         );
-        for (var i = 0; i < prevDeps.length && i < nextDeps.length; i++)
-          if (!objectIs(nextDeps[i], prevDeps[i])) return false;
+        for (var i2 = 0; i2 < prevDeps.length && i2 < nextDeps.length; i2++)
+          if (!objectIs(nextDeps[i2], prevDeps[i2])) return false;
         return true;
       }
       function renderWithHooks(current2, workInProgress2, Component, props, secondArg, nextRenderLanes) {
@@ -14812,7 +14812,7 @@ var require_react_reconciler_development = __commonJS({
       }
       function notifyActionListeners(actionNode) {
         actionNode = actionNode.listeners;
-        for (var i = 0; i < actionNode.length; i++) (0, actionNode[i])();
+        for (var i2 = 0; i2 < actionNode.length; i2++) (0, actionNode[i2])();
       }
       function actionStateReducer(oldState, newState) {
         return newState;
@@ -14898,9 +14898,9 @@ var require_react_reconciler_development = __commonJS({
         if ("object" === typeof currentStateHook && null !== currentStateHook && "function" === typeof currentStateHook.then)
           try {
             var state = useThenable(currentStateHook);
-          } catch (x) {
-            if (x === SuspenseException) throw SuspenseActionException;
-            throw x;
+          } catch (x2) {
+            if (x2 === SuspenseException) throw SuspenseActionException;
+            throw x2;
           }
         else state = currentStateHook;
         currentStateHook = updateWorkInProgressHook();
@@ -18555,10 +18555,10 @@ var require_react_reconciler_development = __commonJS({
         if (injectedHook && "function" === typeof injectedHook.onCommitFiberUnmount)
           try {
             injectedHook.onCommitFiberUnmount(rendererID, deletedFiber);
-          } catch (err) {
+          } catch (err2) {
             hasLoggedError || (hasLoggedError = true, console.error(
               "React instrumentation encountered an error: %o",
-              err
+              err2
             ));
           }
         var prevEffectStart = pushComponentEffectStart(), prevEffectDuration = pushComponentEffectDuration(), prevEffectErrors = pushComponentEffectErrors(), prevEffectDidSpawnUpdate = pushComponentEffectDidSpawnUpdate();
@@ -18789,8 +18789,8 @@ var require_react_reconciler_development = __commonJS({
       function recursivelyTraverseMutationEffects(root$jscomp$0, parentFiber) {
         var deletions = parentFiber.deletions;
         if (null !== deletions)
-          for (var i = 0; i < deletions.length; i++) {
-            var root = root$jscomp$0, returnFiber = parentFiber, deletedFiber = deletions[i], prevEffectStart = pushComponentEffectStart();
+          for (var i2 = 0; i2 < deletions.length; i2++) {
+            var root = root$jscomp$0, returnFiber = parentFiber, deletedFiber = deletions[i2], prevEffectStart = pushComponentEffectStart();
             if (supportsMutation) {
               var parent = returnFiber;
               a: for (; null !== parent; ) {
@@ -19880,8 +19880,8 @@ var require_react_reconciler_development = __commonJS({
         var deletions = parentFiber.deletions;
         if (0 !== (parentFiber.flags & 16)) {
           if (null !== deletions)
-            for (var i = 0; i < deletions.length; i++) {
-              var childToDelete = deletions[i], prevEffectStart = pushComponentEffectStart();
+            for (var i2 = 0; i2 < deletions.length; i2++) {
+              var childToDelete = deletions[i2], prevEffectStart = pushComponentEffectStart();
               nextEffect = childToDelete;
               commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
                 childToDelete,
@@ -19952,8 +19952,8 @@ var require_react_reconciler_development = __commonJS({
         var deletions = parentFiber.deletions;
         if (0 !== (parentFiber.flags & 16)) {
           if (null !== deletions)
-            for (var i = 0; i < deletions.length; i++) {
-              var childToDelete = deletions[i], prevEffectStart = pushComponentEffectStart();
+            for (var i2 = 0; i2 < deletions.length; i2++) {
+              var childToDelete = deletions[i2], prevEffectStart = pushComponentEffectStart();
               nextEffect = childToDelete;
               commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
                 childToDelete,
@@ -20558,8 +20558,8 @@ var require_react_reconciler_development = __commonJS({
         for (var node = finishedWork; ; ) {
           var tag2 = node.tag;
           if ((0 === tag2 || 11 === tag2 || 15 === tag2) && node.flags & 16384 && (tag2 = node.updateQueue, null !== tag2 && (tag2 = tag2.stores, null !== tag2)))
-            for (var i = 0; i < tag2.length; i++) {
-              var check2 = tag2[i], getSnapshot = check2.getSnapshot;
+            for (var i2 = 0; i2 < tag2.length; i2++) {
+              var check2 = tag2[i2], getSnapshot = check2.getSnapshot;
               check2 = check2.value;
               try {
                 if (!objectIs(getSnapshot(), check2)) return false;
@@ -21496,10 +21496,10 @@ var require_react_reconciler_development = __commonJS({
                 schedulerPriority,
                 didError
               );
-            } catch (err) {
+            } catch (err2) {
               hasLoggedError || (hasLoggedError = true, console.error(
                 "React instrumentation encountered an error: %o",
-                err
+                err2
               ));
             }
           isDevToolsPresent && startViewTransitionStartTime.memoizedUpdaters.clear();
@@ -21672,10 +21672,10 @@ var require_react_reconciler_development = __commonJS({
           if (injectedHook && "function" === typeof injectedHook.onPostCommitFiberRoot)
             try {
               injectedHook.onPostCommitFiberRoot(rendererID, priority);
-            } catch (err) {
+            } catch (err2) {
               hasLoggedError || (hasLoggedError = true, console.error(
                 "React instrumentation encountered an error: %o",
-                err
+                err2
               ));
             }
           var stateNode = priority.current.stateNode;
@@ -22203,10 +22203,10 @@ var require_react_reconciler_development = __commonJS({
         if (injectedHook && "function" === typeof injectedHook.onScheduleFiberRoot)
           try {
             injectedHook.onScheduleFiberRoot(rendererID, container, element);
-          } catch (err) {
+          } catch (err2) {
             hasLoggedError || (hasLoggedError = true, console.error(
               "React instrumentation encountered an error: %o",
-              err
+              err2
             ));
           }
         parentComponent = getContextForSubtree(parentComponent);
@@ -23749,29 +23749,29 @@ var require_react_reconciler_development = __commonJS({
       var didWarnAboutNestedUpdates = false;
       var didWarnAboutFindNodeInStrictMode = {};
       var overrideHookState = null, overrideHookStateDeletePath = null, overrideHookStateRenamePath = null, overrideProps = null, overridePropsDeletePath = null, overridePropsRenamePath = null, scheduleUpdate = null, scheduleRetry = null, setErrorHandler = null, setSuspenseHandler = null;
-      overrideHookState = function(fiber, id, path4, value) {
+      overrideHookState = function(fiber, id, path6, value) {
         id = findHook(fiber, id);
-        null !== id && (path4 = copyWithSetImpl(id.memoizedState, path4, 0, value), id.memoizedState = path4, id.baseState = path4, fiber.memoizedProps = assign({}, fiber.memoizedProps), path4 = enqueueConcurrentRenderForLane(fiber, 2), null !== path4 && scheduleUpdateOnFiber(path4, fiber, 2));
+        null !== id && (path6 = copyWithSetImpl(id.memoizedState, path6, 0, value), id.memoizedState = path6, id.baseState = path6, fiber.memoizedProps = assign({}, fiber.memoizedProps), path6 = enqueueConcurrentRenderForLane(fiber, 2), null !== path6 && scheduleUpdateOnFiber(path6, fiber, 2));
       };
-      overrideHookStateDeletePath = function(fiber, id, path4) {
+      overrideHookStateDeletePath = function(fiber, id, path6) {
         id = findHook(fiber, id);
-        null !== id && (path4 = copyWithDeleteImpl(id.memoizedState, path4, 0), id.memoizedState = path4, id.baseState = path4, fiber.memoizedProps = assign({}, fiber.memoizedProps), path4 = enqueueConcurrentRenderForLane(fiber, 2), null !== path4 && scheduleUpdateOnFiber(path4, fiber, 2));
+        null !== id && (path6 = copyWithDeleteImpl(id.memoizedState, path6, 0), id.memoizedState = path6, id.baseState = path6, fiber.memoizedProps = assign({}, fiber.memoizedProps), path6 = enqueueConcurrentRenderForLane(fiber, 2), null !== path6 && scheduleUpdateOnFiber(path6, fiber, 2));
       };
       overrideHookStateRenamePath = function(fiber, id, oldPath, newPath) {
         id = findHook(fiber, id);
         null !== id && (oldPath = copyWithRename(id.memoizedState, oldPath, newPath), id.memoizedState = oldPath, id.baseState = oldPath, fiber.memoizedProps = assign({}, fiber.memoizedProps), oldPath = enqueueConcurrentRenderForLane(fiber, 2), null !== oldPath && scheduleUpdateOnFiber(oldPath, fiber, 2));
       };
-      overrideProps = function(fiber, path4, value) {
-        fiber.pendingProps = copyWithSetImpl(fiber.memoizedProps, path4, 0, value);
+      overrideProps = function(fiber, path6, value) {
+        fiber.pendingProps = copyWithSetImpl(fiber.memoizedProps, path6, 0, value);
         fiber.alternate && (fiber.alternate.pendingProps = fiber.pendingProps);
-        path4 = enqueueConcurrentRenderForLane(fiber, 2);
-        null !== path4 && scheduleUpdateOnFiber(path4, fiber, 2);
+        path6 = enqueueConcurrentRenderForLane(fiber, 2);
+        null !== path6 && scheduleUpdateOnFiber(path6, fiber, 2);
       };
-      overridePropsDeletePath = function(fiber, path4) {
-        fiber.pendingProps = copyWithDeleteImpl(fiber.memoizedProps, path4, 0);
+      overridePropsDeletePath = function(fiber, path6) {
+        fiber.pendingProps = copyWithDeleteImpl(fiber.memoizedProps, path6, 0);
         fiber.alternate && (fiber.alternate.pendingProps = fiber.pendingProps);
-        path4 = enqueueConcurrentRenderForLane(fiber, 2);
-        null !== path4 && scheduleUpdateOnFiber(path4, fiber, 2);
+        path6 = enqueueConcurrentRenderForLane(fiber, 2);
+        null !== path6 && scheduleUpdateOnFiber(path6, fiber, 2);
       };
       overridePropsRenamePath = function(fiber, oldPath, newPath) {
         fiber.pendingProps = copyWithRename(
@@ -23965,22 +23965,22 @@ var require_react_reconciler_development = __commonJS({
           throw Error("Test selector API is not supported by this renderer.");
         selectors = findAllNodes(hostRoot, selectors);
         hostRoot = [];
-        for (var i = 0; i < selectors.length; i++)
-          hostRoot.push(getBoundingRect(selectors[i]));
+        for (var i2 = 0; i2 < selectors.length; i2++)
+          hostRoot.push(getBoundingRect(selectors[i2]));
         for (selectors = hostRoot.length - 1; 0 < selectors; selectors--) {
-          i = hostRoot[selectors];
-          for (var targetLeft = i.x, targetRight = targetLeft + i.width, targetTop = i.y, targetBottom = targetTop + i.height, j = selectors - 1; 0 <= j; j--)
+          i2 = hostRoot[selectors];
+          for (var targetLeft = i2.x, targetRight = targetLeft + i2.width, targetTop = i2.y, targetBottom = targetTop + i2.height, j = selectors - 1; 0 <= j; j--)
             if (selectors !== j) {
               var otherRect = hostRoot[j], otherLeft = otherRect.x, otherRight = otherLeft + otherRect.width, otherTop = otherRect.y, otherBottom = otherTop + otherRect.height;
               if (targetLeft >= otherLeft && targetTop >= otherTop && targetRight <= otherRight && targetBottom <= otherBottom) {
                 hostRoot.splice(selectors, 1);
                 break;
-              } else if (!(targetLeft !== otherLeft || i.width !== otherRect.width || otherBottom < targetTop || otherTop > targetBottom)) {
+              } else if (!(targetLeft !== otherLeft || i2.width !== otherRect.width || otherBottom < targetTop || otherTop > targetBottom)) {
                 otherTop > targetTop && (otherRect.height += otherTop - targetTop, otherRect.y = targetTop);
                 otherBottom < targetBottom && (otherRect.height = targetBottom - otherTop);
                 hostRoot.splice(selectors, 1);
                 break;
-              } else if (!(targetTop !== otherTop || i.height !== otherRect.height || otherRight < targetLeft || otherLeft > targetRight)) {
+              } else if (!(targetTop !== otherTop || i2.height !== otherRect.height || otherRight < targetLeft || otherLeft > targetRight)) {
                 otherLeft > targetLeft && (otherRect.width += otherLeft - targetLeft, otherRect.x = targetLeft);
                 otherRight < targetRight && (otherRect.width = targetRight - otherLeft);
                 hostRoot.splice(selectors, 1);
@@ -24247,8 +24247,8 @@ var require_buffer_util = __commonJS({
       if (list2.length === 1) return list2[0];
       const target = Buffer.allocUnsafe(totalLength);
       let offset = 0;
-      for (let i = 0; i < list2.length; i++) {
-        const buf = list2[i];
+      for (let i2 = 0; i2 < list2.length; i2++) {
+        const buf = list2[i2];
         target.set(buf, offset);
         offset += buf.length;
       }
@@ -24258,13 +24258,13 @@ var require_buffer_util = __commonJS({
       return target;
     }
     function _mask(source, mask, output, offset, length) {
-      for (let i = 0; i < length; i++) {
-        output[offset + i] = source[i] ^ mask[i & 3];
+      for (let i2 = 0; i2 < length; i2++) {
+        output[offset + i2] = source[i2] ^ mask[i2 & 3];
       }
     }
     function _unmask(buffer, mask) {
-      for (let i = 0; i < buffer.length; i++) {
-        buffer[i] ^= mask[i & 3];
+      for (let i2 = 0; i2 < buffer.length; i2++) {
+        buffer[i2] ^= mask[i2 & 3];
       }
     }
     function toArrayBuffer(buf) {
@@ -24598,9 +24598,9 @@ var require_permessage_deflate = __commonJS({
        */
       decompress(data, fin, callback) {
         zlibLimiter.add((done) => {
-          this._decompress(data, fin, (err, result) => {
+          this._decompress(data, fin, (err2, result) => {
             done();
-            callback(err, result);
+            callback(err2, result);
           });
         });
       }
@@ -24614,9 +24614,9 @@ var require_permessage_deflate = __commonJS({
        */
       compress(data, fin, callback) {
         zlibLimiter.add((done) => {
-          this._compress(data, fin, (err, result) => {
+          this._compress(data, fin, (err2, result) => {
             done();
-            callback(err, result);
+            callback(err2, result);
           });
         });
       }
@@ -24647,11 +24647,11 @@ var require_permessage_deflate = __commonJS({
         this._inflate.write(data);
         if (fin) this._inflate.write(TRAILER);
         this._inflate.flush(() => {
-          const err = this._inflate[kError];
-          if (err) {
+          const err2 = this._inflate[kError];
+          if (err2) {
             this._inflate.close();
             this._inflate = null;
-            callback(err);
+            callback(err2);
             return;
           }
           const data2 = bufferUtil.concat(
@@ -24732,14 +24732,14 @@ var require_permessage_deflate = __commonJS({
       this.removeListener("data", inflateOnData);
       this.reset();
     }
-    function inflateOnError(err) {
+    function inflateOnError(err2) {
       this[kPerMessageDeflate]._inflate = null;
       if (this[kError]) {
         this[kCallback](this[kError]);
         return;
       }
-      err[kStatusCode] = 1007;
-      this[kCallback](err);
+      err2[kStatusCode] = 1007;
+      this[kCallback](err2);
     }
   }
 });
@@ -24893,27 +24893,27 @@ var require_validation = __commonJS({
     }
     function _isValidUTF8(buf) {
       const len = buf.length;
-      let i = 0;
-      while (i < len) {
-        if ((buf[i] & 128) === 0) {
-          i++;
-        } else if ((buf[i] & 224) === 192) {
-          if (i + 1 === len || (buf[i + 1] & 192) !== 128 || (buf[i] & 254) === 192) {
+      let i2 = 0;
+      while (i2 < len) {
+        if ((buf[i2] & 128) === 0) {
+          i2++;
+        } else if ((buf[i2] & 224) === 192) {
+          if (i2 + 1 === len || (buf[i2 + 1] & 192) !== 128 || (buf[i2] & 254) === 192) {
             return false;
           }
-          i += 2;
-        } else if ((buf[i] & 240) === 224) {
-          if (i + 2 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || buf[i] === 224 && (buf[i + 1] & 224) === 128 || // Overlong
-          buf[i] === 237 && (buf[i + 1] & 224) === 160) {
+          i2 += 2;
+        } else if ((buf[i2] & 240) === 224) {
+          if (i2 + 2 >= len || (buf[i2 + 1] & 192) !== 128 || (buf[i2 + 2] & 192) !== 128 || buf[i2] === 224 && (buf[i2 + 1] & 224) === 128 || // Overlong
+          buf[i2] === 237 && (buf[i2 + 1] & 224) === 160) {
             return false;
           }
-          i += 3;
-        } else if ((buf[i] & 248) === 240) {
-          if (i + 3 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || (buf[i + 3] & 192) !== 128 || buf[i] === 240 && (buf[i + 1] & 240) === 128 || // Overlong
-          buf[i] === 244 && buf[i + 1] > 143 || buf[i] > 244) {
+          i2 += 3;
+        } else if ((buf[i2] & 248) === 240) {
+          if (i2 + 3 >= len || (buf[i2 + 1] & 192) !== 128 || (buf[i2 + 2] & 192) !== 128 || (buf[i2 + 3] & 192) !== 128 || buf[i2] === 240 && (buf[i2 + 1] & 240) === 128 || // Overlong
+          buf[i2] === 244 && buf[i2 + 1] > 143 || buf[i2] > 244) {
             return false;
           }
-          i += 4;
+          i2 += 4;
         } else {
           return false;
         }
@@ -25392,8 +25392,8 @@ var require_receiver = __commonJS({
        */
       decompress(data, cb) {
         const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
-        perMessageDeflate.decompress(data, this._fin, (err, buf) => {
-          if (err) return cb(err);
+        perMessageDeflate.decompress(data, this._fin, (err2, buf) => {
+          if (err2) return cb(err2);
           if (buf.length) {
             this._messageLength += buf.length;
             if (this._messageLength > this._maxPayload && this._maxPayload > 0) {
@@ -25555,13 +25555,13 @@ var require_receiver = __commonJS({
       createError(ErrorCtor, message, prefix, statusCode, errorCode) {
         this._loop = false;
         this._errored = true;
-        const err = new ErrorCtor(
+        const err2 = new ErrorCtor(
           prefix ? `Invalid WebSocket frame: ${message}` : message
         );
-        Error.captureStackTrace(err, this.createError);
-        err.code = errorCode;
-        err[kStatusCode] = statusCode;
-        return err;
+        Error.captureStackTrace(err2, this.createError);
+        err2.code = errorCode;
+        err2[kStatusCode] = statusCode;
+        return err2;
       }
     };
     module.exports = Receiver2;
@@ -25940,10 +25940,10 @@ var require_sender = __commonJS({
         this._state = GET_BLOB_DATA;
         blob.arrayBuffer().then((arrayBuffer) => {
           if (this._socket.destroyed) {
-            const err = new Error(
+            const err2 = new Error(
               "The socket was closed while the blob was being read"
             );
-            process.nextTick(callCallbacks, this, err, cb);
+            process.nextTick(callCallbacks, this, err2, cb);
             return;
           }
           this._bufferedBytes -= options2[kByteLength];
@@ -25955,8 +25955,8 @@ var require_sender = __commonJS({
           } else {
             this.dispatch(data, compress, options2, cb);
           }
-        }).catch((err) => {
-          process.nextTick(onError, this, err, cb);
+        }).catch((err2) => {
+          process.nextTick(onError, this, err2, cb);
         });
       }
       /**
@@ -25992,10 +25992,10 @@ var require_sender = __commonJS({
         this._state = DEFLATING;
         perMessageDeflate.compress(data, options2.fin, (_, buf) => {
           if (this._socket.destroyed) {
-            const err = new Error(
+            const err2 = new Error(
               "The socket was closed while data was being compressed"
             );
-            callCallbacks(this, err, cb);
+            callCallbacks(this, err2, cb);
             return;
           }
           this._bufferedBytes -= options2[kByteLength];
@@ -26046,17 +26046,17 @@ var require_sender = __commonJS({
       }
     };
     module.exports = Sender2;
-    function callCallbacks(sender, err, cb) {
-      if (typeof cb === "function") cb(err);
-      for (let i = 0; i < sender._queue.length; i++) {
-        const params = sender._queue[i];
+    function callCallbacks(sender, err2, cb) {
+      if (typeof cb === "function") cb(err2);
+      for (let i2 = 0; i2 < sender._queue.length; i2++) {
+        const params = sender._queue[i2];
         const callback = params[params.length - 1];
-        if (typeof callback === "function") callback(err);
+        if (typeof callback === "function") callback(err2);
       }
     }
-    function onError(sender, err, cb) {
-      callCallbacks(sender, err, cb);
-      sender.onerror(err);
+    function onError(sender, err2, cb) {
+      callCallbacks(sender, err2, cb);
+      sender.onerror(err2);
     }
   }
 });
@@ -26310,19 +26310,19 @@ var require_extension = __commonJS({
       let start = -1;
       let code = -1;
       let end = -1;
-      let i = 0;
-      for (; i < header.length; i++) {
-        code = header.charCodeAt(i);
+      let i2 = 0;
+      for (; i2 < header.length; i2++) {
+        code = header.charCodeAt(i2);
         if (extensionName === void 0) {
           if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
-          } else if (i !== 0 && (code === 32 || code === 9)) {
-            if (end === -1 && start !== -1) end = i;
+            if (start === -1) start = i2;
+          } else if (i2 !== 0 && (code === 32 || code === 9)) {
+            if (end === -1 && start !== -1) end = i2;
           } else if (code === 59 || code === 44) {
             if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
+              throw new SyntaxError(`Unexpected character at index ${i2}`);
             }
-            if (end === -1) end = i;
+            if (end === -1) end = i2;
             const name = header.slice(start, end);
             if (code === 44) {
               push(offers, name, params);
@@ -26332,18 +26332,18 @@ var require_extension = __commonJS({
             }
             start = end = -1;
           } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
+            throw new SyntaxError(`Unexpected character at index ${i2}`);
           }
         } else if (paramName === void 0) {
           if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
+            if (start === -1) start = i2;
           } else if (code === 32 || code === 9) {
-            if (end === -1 && start !== -1) end = i;
+            if (end === -1 && start !== -1) end = i2;
           } else if (code === 59 || code === 44) {
             if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
+              throw new SyntaxError(`Unexpected character at index ${i2}`);
             }
-            if (end === -1) end = i;
+            if (end === -1) end = i2;
             push(params, header.slice(start, end), true);
             if (code === 44) {
               push(offers, extensionName, params);
@@ -26352,41 +26352,41 @@ var require_extension = __commonJS({
             }
             start = end = -1;
           } else if (code === 61 && start !== -1 && end === -1) {
-            paramName = header.slice(start, i);
+            paramName = header.slice(start, i2);
             start = end = -1;
           } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
+            throw new SyntaxError(`Unexpected character at index ${i2}`);
           }
         } else {
           if (isEscaping) {
             if (tokenChars[code] !== 1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
+              throw new SyntaxError(`Unexpected character at index ${i2}`);
             }
-            if (start === -1) start = i;
+            if (start === -1) start = i2;
             else if (!mustUnescape) mustUnescape = true;
             isEscaping = false;
           } else if (inQuotes) {
             if (tokenChars[code] === 1) {
-              if (start === -1) start = i;
+              if (start === -1) start = i2;
             } else if (code === 34 && start !== -1) {
               inQuotes = false;
-              end = i;
+              end = i2;
             } else if (code === 92) {
               isEscaping = true;
             } else {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
+              throw new SyntaxError(`Unexpected character at index ${i2}`);
             }
-          } else if (code === 34 && header.charCodeAt(i - 1) === 61) {
+          } else if (code === 34 && header.charCodeAt(i2 - 1) === 61) {
             inQuotes = true;
           } else if (end === -1 && tokenChars[code] === 1) {
-            if (start === -1) start = i;
+            if (start === -1) start = i2;
           } else if (start !== -1 && (code === 32 || code === 9)) {
-            if (end === -1) end = i;
+            if (end === -1) end = i2;
           } else if (code === 59 || code === 44) {
             if (start === -1) {
-              throw new SyntaxError(`Unexpected character at index ${i}`);
+              throw new SyntaxError(`Unexpected character at index ${i2}`);
             }
-            if (end === -1) end = i;
+            if (end === -1) end = i2;
             let value = header.slice(start, end);
             if (mustUnescape) {
               value = value.replace(/\\/g, "");
@@ -26401,14 +26401,14 @@ var require_extension = __commonJS({
             paramName = void 0;
             start = end = -1;
           } else {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
+            throw new SyntaxError(`Unexpected character at index ${i2}`);
           }
         }
       }
       if (start === -1 || inQuotes || code === 32 || code === 9) {
         throw new SyntaxError("Unexpected end of input");
       }
-      if (end === -1) end = i;
+      if (end === -1) end = i2;
       const token = header.slice(start, end);
       if (extensionName === void 0) {
         push(offers, token, params);
@@ -26452,7 +26452,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net = __require("net");
     var tls = __require("tls");
-    var { randomBytes, createHash: createHash2 } = __require("crypto");
+    var { randomBytes, createHash: createHash3 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -26721,8 +26721,8 @@ var require_websocket = __commonJS({
           }
           return;
         }
-        this._sender.close(code, data, !this._isServer, (err) => {
-          if (err) return;
+        this._sender.close(code, data, !this._isServer, (err2) => {
+          if (err2) return;
           this._closeFrameSent = true;
           if (this._closeFrameReceived || this._receiver._writableState.errorEmitted) {
             this._socket.end();
@@ -26994,11 +26994,11 @@ var require_websocket = __commonJS({
         invalidUrlMessage = "The URL contains a fragment identifier";
       }
       if (invalidUrlMessage) {
-        const err = new SyntaxError(invalidUrlMessage);
+        const err2 = new SyntaxError(invalidUrlMessage);
         if (websocket._redirects === 0) {
-          throw err;
+          throw err2;
         } else {
-          emitErrorAndClose(websocket, err);
+          emitErrorAndClose(websocket, err2);
           return;
         }
       }
@@ -27093,10 +27093,10 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, req, "Opening handshake has timed out");
         });
       }
-      req.on("error", (err) => {
+      req.on("error", (err2) => {
         if (req === null || req[kAborted]) return;
         req = websocket._req = null;
-        emitErrorAndClose(websocket, err);
+        emitErrorAndClose(websocket, err2);
       });
       req.on("response", (res) => {
         const location = res.headers.location;
@@ -27111,8 +27111,8 @@ var require_websocket = __commonJS({
           try {
             addr = new URL2(location, address);
           } catch (e) {
-            const err = new SyntaxError(`Invalid URL: ${location}`);
-            emitErrorAndClose(websocket, err);
+            const err2 = new SyntaxError(`Invalid URL: ${location}`);
+            emitErrorAndClose(websocket, err2);
             return;
           }
           initAsClient(websocket, addr, protocols, options2);
@@ -27133,8 +27133,8 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
-        if (res.headers["sec-websocket-accept"] !== digest) {
+        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
+        if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
         }
@@ -27164,7 +27164,7 @@ var require_websocket = __commonJS({
           let extensions;
           try {
             extensions = parse(secWebSocketExtensions);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
             return;
@@ -27177,7 +27177,7 @@ var require_websocket = __commonJS({
           }
           try {
             perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Extensions header";
             abortHandshake(websocket, socket, message);
             return;
@@ -27199,10 +27199,10 @@ var require_websocket = __commonJS({
         req.end();
       }
     }
-    function emitErrorAndClose(websocket, err) {
+    function emitErrorAndClose(websocket, err2) {
       websocket._readyState = WebSocket2.CLOSING;
       websocket._errorEmitted = true;
-      websocket.emit("error", err);
+      websocket.emit("error", err2);
       websocket.emitClose();
     }
     function netConnect(options2) {
@@ -27218,17 +27218,17 @@ var require_websocket = __commonJS({
     }
     function abortHandshake(websocket, stream, message) {
       websocket._readyState = WebSocket2.CLOSING;
-      const err = new Error(message);
-      Error.captureStackTrace(err, abortHandshake);
+      const err2 = new Error(message);
+      Error.captureStackTrace(err2, abortHandshake);
       if (stream.setHeader) {
         stream[kAborted] = true;
         stream.abort();
         if (stream.socket && !stream.socket.destroyed) {
           stream.socket.destroy();
         }
-        process.nextTick(emitErrorAndClose, websocket, err);
+        process.nextTick(emitErrorAndClose, websocket, err2);
       } else {
-        stream.destroy(err);
+        stream.destroy(err2);
         stream.once("error", websocket.emit.bind(websocket, "error"));
         stream.once("close", websocket.emitClose.bind(websocket));
       }
@@ -27240,10 +27240,10 @@ var require_websocket = __commonJS({
         else websocket._bufferedAmount += length;
       }
       if (cb) {
-        const err = new Error(
+        const err2 = new Error(
           `WebSocket is not open: readyState ${websocket.readyState} (${readyStates[websocket.readyState]})`
         );
-        process.nextTick(cb, err);
+        process.nextTick(cb, err2);
       }
     }
     function receiverOnConclude(code, reason) {
@@ -27261,16 +27261,16 @@ var require_websocket = __commonJS({
       const websocket = this[kWebSocket];
       if (!websocket.isPaused) websocket._socket.resume();
     }
-    function receiverOnError(err) {
+    function receiverOnError(err2) {
       const websocket = this[kWebSocket];
       if (websocket._socket[kWebSocket] !== void 0) {
         websocket._socket.removeListener("data", socketOnData);
         process.nextTick(resume, websocket._socket);
-        websocket.close(err[kStatusCode]);
+        websocket.close(err2[kStatusCode]);
       }
       if (!websocket._errorEmitted) {
         websocket._errorEmitted = true;
-        websocket.emit("error", err);
+        websocket.emit("error", err2);
       }
     }
     function receiverOnFinish() {
@@ -27290,7 +27290,7 @@ var require_websocket = __commonJS({
     function resume(stream) {
       stream.resume();
     }
-    function senderOnError(err) {
+    function senderOnError(err2) {
       const websocket = this[kWebSocket];
       if (websocket.readyState === WebSocket2.CLOSED) return;
       if (websocket.readyState === WebSocket2.OPEN) {
@@ -27300,7 +27300,7 @@ var require_websocket = __commonJS({
       this._socket.end();
       if (!websocket._errorEmitted) {
         websocket._errorEmitted = true;
-        websocket.emit("error", err);
+        websocket.emit("error", err2);
       }
     }
     function setCloseTimer(websocket) {
@@ -27366,11 +27366,11 @@ var require_stream = __commonJS({
         this.destroy();
       }
     }
-    function duplexOnError(err) {
+    function duplexOnError(err2) {
       this.removeListener("error", duplexOnError);
       this.destroy();
       if (this.listenerCount("error") === 0) {
-        this.emit("error", err);
+        this.emit("error", err2);
       }
     }
     function createWebSocketStream2(ws, options2) {
@@ -27386,28 +27386,28 @@ var require_stream = __commonJS({
         const data = !isBinary2 && duplex._readableState.objectMode ? msg.toString() : msg;
         if (!duplex.push(data)) ws.pause();
       });
-      ws.once("error", function error(err) {
+      ws.once("error", function error(err2) {
         if (duplex.destroyed) return;
         terminateOnDestroy = false;
-        duplex.destroy(err);
+        duplex.destroy(err2);
       });
       ws.once("close", function close() {
         if (duplex.destroyed) return;
         duplex.push(null);
       });
-      duplex._destroy = function(err, callback) {
+      duplex._destroy = function(err2, callback) {
         if (ws.readyState === ws.CLOSED) {
-          callback(err);
+          callback(err2);
           process.nextTick(emitClose, duplex);
           return;
         }
         let called = false;
-        ws.once("error", function error(err2) {
+        ws.once("error", function error(err3) {
           called = true;
-          callback(err2);
+          callback(err3);
         });
         ws.once("close", function close() {
-          if (!called) callback(err);
+          if (!called) callback(err2);
           process.nextTick(emitClose, duplex);
         });
         if (terminateOnDestroy) ws.terminate();
@@ -27459,18 +27459,18 @@ var require_subprotocol = __commonJS({
       const protocols = /* @__PURE__ */ new Set();
       let start = -1;
       let end = -1;
-      let i = 0;
-      for (i; i < header.length; i++) {
-        const code = header.charCodeAt(i);
+      let i2 = 0;
+      for (i2; i2 < header.length; i2++) {
+        const code = header.charCodeAt(i2);
         if (end === -1 && tokenChars[code] === 1) {
-          if (start === -1) start = i;
-        } else if (i !== 0 && (code === 32 || code === 9)) {
-          if (end === -1 && start !== -1) end = i;
+          if (start === -1) start = i2;
+        } else if (i2 !== 0 && (code === 32 || code === 9)) {
+          if (end === -1 && start !== -1) end = i2;
         } else if (code === 44) {
           if (start === -1) {
-            throw new SyntaxError(`Unexpected character at index ${i}`);
+            throw new SyntaxError(`Unexpected character at index ${i2}`);
           }
-          if (end === -1) end = i;
+          if (end === -1) end = i2;
           const protocol2 = header.slice(start, end);
           if (protocols.has(protocol2)) {
             throw new SyntaxError(`The "${protocol2}" subprotocol is duplicated`);
@@ -27478,13 +27478,13 @@ var require_subprotocol = __commonJS({
           protocols.add(protocol2);
           start = end = -1;
         } else {
-          throw new SyntaxError(`Unexpected character at index ${i}`);
+          throw new SyntaxError(`Unexpected character at index ${i2}`);
         }
       }
       if (start === -1 || end !== -1) {
         throw new SyntaxError("Unexpected end of input");
       }
-      const protocol = header.slice(start, i);
+      const protocol = header.slice(start, i2);
       if (protocols.has(protocol)) {
         throw new SyntaxError(`The "${protocol}" subprotocol is duplicated`);
       }
@@ -27502,7 +27502,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash2 } = __require("crypto");
+    var { createHash: createHash3 } = __require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -27735,7 +27735,7 @@ var require_websocket_server = __commonJS({
         if (secWebSocketProtocol !== void 0) {
           try {
             protocols = subprotocol2.parse(secWebSocketProtocol);
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid Sec-WebSocket-Protocol header";
             abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
             return;
@@ -27755,7 +27755,7 @@ var require_websocket_server = __commonJS({
               perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
               extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
             }
-          } catch (err) {
+          } catch (err2) {
             const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
             abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
             return;
@@ -27809,12 +27809,12 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
+        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
           "Connection: Upgrade",
-          `Sec-WebSocket-Accept: ${digest}`
+          `Sec-WebSocket-Accept: ${digest2}`
         ];
         const ws = new this.options.WebSocket(null, void 0, this.options);
         if (protocols.size) {
@@ -27886,9 +27886,9 @@ var require_websocket_server = __commonJS({
     }
     function abortHandshakeOrEmitwsClientError(server, req, socket, code, message, headers) {
       if (server.listenerCount("wsClientError")) {
-        const err = new Error(message);
-        Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
-        server.emit("wsClientError", err, socket, req);
+        const err2 = new Error(message);
+        Error.captureStackTrace(err2, abortHandshakeOrEmitwsClientError);
+        server.emit("wsClientError", err2, socket, req);
       } else {
         abortHandshake(socket, code, message, headers);
       }
@@ -28351,14 +28351,14 @@ var require_stack_utils = __commonJS({
         }
         if (closeParen && file) {
           let closes = 0;
-          for (let i = file.length - 1; i > 0; i--) {
-            if (file.charAt(i) === ")") {
+          for (let i2 = file.length - 1; i2 > 0; i2--) {
+            if (file.charAt(i2) === ")") {
               closes++;
-            } else if (file.charAt(i) === "(" && file.charAt(i - 1) === " ") {
+            } else if (file.charAt(i2) === "(" && file.charAt(i2 - 1) === " ") {
               closes--;
-              if (closes === -1 && file.charAt(i - 1) === " ") {
-                const before = file.slice(0, i - 1);
-                const after = file.slice(i + 1);
+              if (closes === -1 && file.charAt(i2 - 1) === " ") {
+                const before = file.slice(0, i2 - 1);
+                const after = file.slice(i2 + 1);
                 file = after;
                 fname += ` (${before}`;
                 break;
@@ -28498,7 +28498,7 @@ var require_react_jsx_runtime_development = __commonJS({
               type = type._init;
               try {
                 return getComponentNameFromType(type(innerType));
-              } catch (x) {
+              } catch (x2) {
               }
           }
         return null;
@@ -28532,7 +28532,7 @@ var require_react_jsx_runtime_development = __commonJS({
         try {
           var name = getComponentNameFromType(type);
           return name ? "<" + name + ">" : "<...>";
-        } catch (x) {
+        } catch (x2) {
           return "<...>";
         }
       }
@@ -28725,50 +28725,50 @@ var require_jsx_runtime = __commonJS({
 var require_err_helpers = __commonJS({
   "node_modules/pino-std-serializers/lib/err-helpers.js"(exports, module) {
     "use strict";
-    var isErrorLike = (err) => {
-      return err && typeof err.message === "string";
+    var isErrorLike = (err2) => {
+      return err2 && typeof err2.message === "string";
     };
-    var getErrorCause = (err) => {
-      if (!err) return;
-      const cause = err.cause;
+    var getErrorCause = (err2) => {
+      if (!err2) return;
+      const cause = err2.cause;
       if (typeof cause === "function") {
-        const causeResult = err.cause();
+        const causeResult = err2.cause();
         return isErrorLike(causeResult) ? causeResult : void 0;
       } else {
         return isErrorLike(cause) ? cause : void 0;
       }
     };
-    var _stackWithCauses = (err, seen) => {
-      if (!isErrorLike(err)) return "";
-      const stack = err.stack || "";
-      if (seen.has(err)) {
+    var _stackWithCauses = (err2, seen) => {
+      if (!isErrorLike(err2)) return "";
+      const stack = err2.stack || "";
+      if (seen.has(err2)) {
         return stack + "\ncauses have become circular...";
       }
-      const cause = getErrorCause(err);
+      const cause = getErrorCause(err2);
       if (cause) {
-        seen.add(err);
+        seen.add(err2);
         return stack + "\ncaused by: " + _stackWithCauses(cause, seen);
       } else {
         return stack;
       }
     };
-    var stackWithCauses = (err) => _stackWithCauses(err, /* @__PURE__ */ new Set());
-    var _messageWithCauses = (err, seen, skip) => {
-      if (!isErrorLike(err)) return "";
-      const message = skip ? "" : err.message || "";
-      if (seen.has(err)) {
+    var stackWithCauses = (err2) => _stackWithCauses(err2, /* @__PURE__ */ new Set());
+    var _messageWithCauses = (err2, seen, skip) => {
+      if (!isErrorLike(err2)) return "";
+      const message = skip ? "" : err2.message || "";
+      if (seen.has(err2)) {
         return message + ": ...";
       }
-      const cause = getErrorCause(err);
+      const cause = getErrorCause(err2);
       if (cause) {
-        seen.add(err);
-        const skipIfVErrorStyleCause = typeof err.cause === "function";
+        seen.add(err2);
+        const skipIfVErrorStyleCause = typeof err2.cause === "function";
         return message + (skipIfVErrorStyleCause ? "" : ": ") + _messageWithCauses(cause, seen, skipIfVErrorStyleCause);
       } else {
         return message;
       }
     };
-    var messageWithCauses = (err) => _messageWithCauses(err, /* @__PURE__ */ new Set());
+    var messageWithCauses = (err2) => _messageWithCauses(err2, /* @__PURE__ */ new Set());
     module.exports = {
       isErrorLike,
       getErrorCause,
@@ -28838,21 +28838,21 @@ var require_err = __commonJS({
     var { pinoErrProto, pinoErrorSymbols } = require_err_proto();
     var { seen } = pinoErrorSymbols;
     var { toString } = Object.prototype;
-    function errSerializer(err) {
-      if (!isErrorLike(err)) {
-        return err;
+    function errSerializer(err2) {
+      if (!isErrorLike(err2)) {
+        return err2;
       }
-      err[seen] = void 0;
+      err2[seen] = void 0;
       const _err = Object.create(pinoErrProto);
-      _err.type = toString.call(err.constructor) === "[object Function]" ? err.constructor.name : err.name;
-      _err.message = messageWithCauses(err);
-      _err.stack = stackWithCauses(err);
-      if (Array.isArray(err.errors)) {
-        _err.aggregateErrors = err.errors.map((err2) => errSerializer(err2));
+      _err.type = toString.call(err2.constructor) === "[object Function]" ? err2.constructor.name : err2.name;
+      _err.message = messageWithCauses(err2);
+      _err.stack = stackWithCauses(err2);
+      if (Array.isArray(err2.errors)) {
+        _err.aggregateErrors = err2.errors.map((err3) => errSerializer(err3));
       }
-      for (const key in err) {
+      for (const key in err2) {
         if (_err[key] === void 0) {
-          const val = err[key];
+          const val = err2[key];
           if (isErrorLike(val)) {
             if (key !== "cause" && !Object.prototype.hasOwnProperty.call(val, seen)) {
               _err[key] = errSerializer(val);
@@ -28862,8 +28862,8 @@ var require_err = __commonJS({
           }
         }
       }
-      delete err[seen];
-      _err.raw = err;
+      delete err2[seen];
+      _err.raw = err2;
       return _err;
     }
   }
@@ -28878,24 +28878,24 @@ var require_err_with_cause = __commonJS({
     var { pinoErrProto, pinoErrorSymbols } = require_err_proto();
     var { seen } = pinoErrorSymbols;
     var { toString } = Object.prototype;
-    function errWithCauseSerializer(err) {
-      if (!isErrorLike(err)) {
-        return err;
+    function errWithCauseSerializer(err2) {
+      if (!isErrorLike(err2)) {
+        return err2;
       }
-      err[seen] = void 0;
+      err2[seen] = void 0;
       const _err = Object.create(pinoErrProto);
-      _err.type = toString.call(err.constructor) === "[object Function]" ? err.constructor.name : err.name;
-      _err.message = err.message;
-      _err.stack = err.stack;
-      if (Array.isArray(err.errors)) {
-        _err.aggregateErrors = err.errors.map((err2) => errWithCauseSerializer(err2));
+      _err.type = toString.call(err2.constructor) === "[object Function]" ? err2.constructor.name : err2.name;
+      _err.message = err2.message;
+      _err.stack = err2.stack;
+      if (Array.isArray(err2.errors)) {
+        _err.aggregateErrors = err2.errors.map((err3) => errWithCauseSerializer(err3));
       }
-      if (isErrorLike(err.cause) && !Object.prototype.hasOwnProperty.call(err.cause, seen)) {
-        _err.cause = errWithCauseSerializer(err.cause);
+      if (isErrorLike(err2.cause) && !Object.prototype.hasOwnProperty.call(err2.cause, seen)) {
+        _err.cause = errWithCauseSerializer(err2.cause);
       }
-      for (const key in err) {
+      for (const key in err2) {
         if (_err[key] === void 0) {
-          const val = err[key];
+          const val = err2[key];
           if (isErrorLike(val)) {
             if (!Object.prototype.hasOwnProperty.call(val, seen)) {
               _err[key] = errWithCauseSerializer(val);
@@ -28905,8 +28905,8 @@ var require_err_with_cause = __commonJS({
           }
         }
       }
-      delete err[seen];
-      _err.raw = err;
+      delete err2[seen];
+      _err.raw = err2;
       return _err;
     }
   }
@@ -28984,8 +28984,8 @@ var require_req = __commonJS({
       if (req.originalUrl) {
         _req.url = req.originalUrl;
       } else {
-        const path4 = req.path;
-        _req.url = typeof path4 === "string" ? path4 : req.url ? req.url.path || req.url : void 0;
+        const path6 = req.path;
+        _req.url = typeof path6 === "string" ? path6 : req.url ? req.url.path || req.url : void 0;
       }
       if (req.query) {
         _req.query = req.query;
@@ -29073,8 +29073,8 @@ var require_pino_std_serializers = __commonJS({
       res: resSerializers.resSerializer,
       wrapErrorSerializer: function wrapErrorSerializer(customSerializer) {
         if (customSerializer === errSerializer) return customSerializer;
-        return function wrapErrSerializer(err) {
-          return customSerializer(errSerializer(err));
+        return function wrapErrSerializer(err2) {
+          return customSerializer(errSerializer(err2));
         };
       },
       wrapRequestSerializer: function wrapRequestSerializer(customSerializer) {
@@ -29134,8 +29134,8 @@ var require_redact = __commonJS({
       }
       if (obj instanceof Array) {
         const cloned = [];
-        for (let i = 0; i < obj.length; i++) {
-          cloned[i] = deepClone(obj[i]);
+        for (let i2 = 0; i2 < obj.length; i2++) {
+          cloned[i2] = deepClone(obj[i2]);
         }
         return cloned;
       }
@@ -29150,14 +29150,14 @@ var require_redact = __commonJS({
       }
       return obj;
     }
-    function parsePath(path4) {
+    function parsePath(path6) {
       const parts = [];
       let current = "";
       let inBrackets = false;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i = 0; i < path4.length; i++) {
-        const char = path4[i];
+      for (let i2 = 0; i2 < path6.length; i2++) {
+        const char = path6[i2];
         if (!inBrackets && char === ".") {
           if (current) {
             parts.push(current);
@@ -29195,8 +29195,8 @@ var require_redact = __commonJS({
     }
     function setValue(obj, parts, value) {
       let current = obj;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const key = parts[i];
+      for (let i2 = 0; i2 < parts.length - 1; i2++) {
+        const key = parts[i2];
         if (typeof current !== "object" || current === null || !(key in current)) {
           return false;
         }
@@ -29208,8 +29208,8 @@ var require_redact = __commonJS({
       const lastKey = parts[parts.length - 1];
       if (lastKey === "*") {
         if (Array.isArray(current)) {
-          for (let i = 0; i < current.length; i++) {
-            current[i] = value;
+          for (let i2 = 0; i2 < current.length; i2++) {
+            current[i2] = value;
           }
         } else if (typeof current === "object" && current !== null) {
           for (const key in current) {
@@ -29227,8 +29227,8 @@ var require_redact = __commonJS({
     }
     function removeKey(obj, parts) {
       let current = obj;
-      for (let i = 0; i < parts.length - 1; i++) {
-        const key = parts[i];
+      for (let i2 = 0; i2 < parts.length - 1; i2++) {
+        const key = parts[i2];
         if (typeof current !== "object" || current === null || !(key in current)) {
           return false;
         }
@@ -29240,8 +29240,8 @@ var require_redact = __commonJS({
       const lastKey = parts[parts.length - 1];
       if (lastKey === "*") {
         if (Array.isArray(current)) {
-          for (let i = 0; i < current.length; i++) {
-            current[i] = void 0;
+          for (let i2 = 0; i2 < current.length; i2++) {
+            current[i2] = void 0;
           }
         } else if (typeof current === "object" && current !== null) {
           for (const key in current) {
@@ -29288,10 +29288,10 @@ var require_redact = __commonJS({
       return current;
     }
     function redactPaths(obj, paths, censor, remove = false) {
-      for (const path4 of paths) {
-        const parts = parsePath(path4);
+      for (const path6 of paths) {
+        const parts = parsePath(path6);
         if (parts.includes("*")) {
-          redactWildcardPath(obj, parts, censor, path4, remove);
+          redactWildcardPath(obj, parts, censor, path6, remove);
         } else {
           if (remove) {
             removeKey(obj, parts);
@@ -29318,14 +29318,14 @@ var require_redact = __commonJS({
         }
         if (Array.isArray(current)) {
           if (remove) {
-            for (let i = 0; i < current.length; i++) {
-              current[i] = void 0;
+            for (let i2 = 0; i2 < current.length; i2++) {
+              current[i2] = void 0;
             }
           } else {
-            for (let i = 0; i < current.length; i++) {
-              const indexPath = [...parentParts, i.toString()];
-              const actualCensor = typeof censor === "function" ? censor(current[i], indexPath) : censor;
-              current[i] = actualCensor;
+            for (let i2 = 0; i2 < current.length; i2++) {
+              const indexPath = [...parentParts, i2.toString()];
+              const actualCensor = typeof censor === "function" ? censor(current[i2], indexPath) : censor;
+              current[i2] = actualCensor;
             }
           }
         } else if (typeof current === "object" && current !== null) {
@@ -29358,9 +29358,9 @@ var require_redact = __commonJS({
       function traverse(current, pathLength) {
         if (pathLength === beforeWildcard.length) {
           if (Array.isArray(current)) {
-            for (let i = 0; i < current.length; i++) {
-              pathArray[pathLength] = i.toString();
-              traverse(current[i], pathLength + 1);
+            for (let i2 = 0; i2 < current.length; i2++) {
+              pathArray[pathLength] = i2.toString();
+              traverse(current[i2], pathLength + 1);
             }
           } else if (typeof current === "object" && current !== null) {
             for (const key in current) {
@@ -29376,8 +29376,8 @@ var require_redact = __commonJS({
           }
         } else {
           if (afterWildcard.includes("*")) {
-            const wrappedCensor = typeof censor === "function" ? (value, path4) => {
-              const fullPath = [...pathArray.slice(0, pathLength), ...path4];
+            const wrappedCensor = typeof censor === "function" ? (value, path6) => {
+              const fullPath = [...pathArray.slice(0, pathLength), ...path6];
               return censor(value, fullPath);
             } : censor;
             redactWildcardPath(current, afterWildcard, wrappedCensor, originalPath, remove);
@@ -29395,12 +29395,12 @@ var require_redact = __commonJS({
         traverse(obj, 0);
       } else {
         let current = obj;
-        for (let i = 0; i < beforeWildcard.length; i++) {
-          const part = beforeWildcard[i];
+        for (let i2 = 0; i2 < beforeWildcard.length; i2++) {
+          const part = beforeWildcard[i2];
           if (current === null || current === void 0) return;
           if (typeof current !== "object" || current === null) return;
           current = current[part];
-          pathArray[i] = part;
+          pathArray[i2] = part;
         }
         if (current !== null && current !== void 0) {
           traverse(current, beforeWildcard.length);
@@ -29412,11 +29412,11 @@ var require_redact = __commonJS({
         return null;
       }
       const pathStructure = /* @__PURE__ */ new Map();
-      for (const path4 of pathsToClone) {
-        const parts = parsePath(path4);
+      for (const path6 of pathsToClone) {
+        const parts = parsePath(path6);
         let current = pathStructure;
-        for (let i = 0; i < parts.length; i++) {
-          const part = parts[i];
+        for (let i2 = 0; i2 < parts.length; i2++) {
+          const part = parts[i2];
           if (!current.has(part)) {
             current.set(part, /* @__PURE__ */ new Map());
           }
@@ -29441,12 +29441,12 @@ var require_redact = __commonJS({
         }
         if (Array.isArray(source)) {
           const cloned2 = [];
-          for (let i = 0; i < source.length; i++) {
-            const indexStr = i.toString();
+          for (let i2 = 0; i2 < source.length; i2++) {
+            const indexStr = i2.toString();
             if (pathMap.has(indexStr) || pathMap.has("*")) {
-              cloned2[i] = cloneSelectively(source[i], pathMap.get(indexStr) || pathMap.get("*"));
+              cloned2[i2] = cloneSelectively(source[i2], pathMap.get(indexStr) || pathMap.get("*"));
             } else {
-              cloned2[i] = source[i];
+              cloned2[i2] = source[i2];
             }
           }
           return cloned2;
@@ -29465,24 +29465,24 @@ var require_redact = __commonJS({
       }
       return cloneSelectively(obj, pathStructure);
     }
-    function validatePath(path4) {
-      if (typeof path4 !== "string") {
+    function validatePath(path6) {
+      if (typeof path6 !== "string") {
         throw new Error("Paths must be (non-empty) strings");
       }
-      if (path4 === "") {
+      if (path6 === "") {
         throw new Error("Invalid redaction path ()");
       }
-      if (path4.includes("..")) {
-        throw new Error(`Invalid redaction path (${path4})`);
+      if (path6.includes("..")) {
+        throw new Error(`Invalid redaction path (${path6})`);
       }
-      if (path4.includes(",")) {
-        throw new Error(`Invalid redaction path (${path4})`);
+      if (path6.includes(",")) {
+        throw new Error(`Invalid redaction path (${path6})`);
       }
       let bracketCount = 0;
       let inQuotes = false;
       let quoteChar = "";
-      for (let i = 0; i < path4.length; i++) {
-        const char = path4[i];
+      for (let i2 = 0; i2 < path6.length; i2++) {
+        const char = path6[i2];
         if ((char === '"' || char === "'") && bracketCount > 0) {
           if (!inQuotes) {
             inQuotes = true;
@@ -29496,20 +29496,20 @@ var require_redact = __commonJS({
         } else if (char === "]" && !inQuotes) {
           bracketCount--;
           if (bracketCount < 0) {
-            throw new Error(`Invalid redaction path (${path4})`);
+            throw new Error(`Invalid redaction path (${path6})`);
           }
         }
       }
       if (bracketCount !== 0) {
-        throw new Error(`Invalid redaction path (${path4})`);
+        throw new Error(`Invalid redaction path (${path6})`);
       }
     }
     function validatePaths(paths) {
       if (!Array.isArray(paths)) {
         throw new TypeError("paths must be an array");
       }
-      for (const path4 of paths) {
-        validatePath(path4);
+      for (const path6 of paths) {
+        validatePath(path6);
       }
     }
     function slowRedact(options2 = {}) {
@@ -29677,8 +29677,8 @@ var require_redaction = __commonJS({
         if (shape[k] === null) {
           o[k] = (value) => topCensor(value, [k]);
         } else {
-          const wrappedCensor = typeof censor === "function" ? (value, path4) => {
-            return censor(value, [k, ...path4]);
+          const wrappedCensor = typeof censor === "function" ? (value, path6) => {
+            return censor(value, [k, ...path6]);
           } : censor;
           o[k] = Redact({
             paths: shape[k],
@@ -29772,31 +29772,31 @@ var require_quick_format_unescaped = __commonJS({
       var a = 1 - offset;
       var lastPos = -1;
       var flen = f && f.length || 0;
-      for (var i = 0; i < flen; ) {
-        if (f.charCodeAt(i) === 37 && i + 1 < flen) {
+      for (var i2 = 0; i2 < flen; ) {
+        if (f.charCodeAt(i2) === 37 && i2 + 1 < flen) {
           lastPos = lastPos > -1 ? lastPos : 0;
-          switch (f.charCodeAt(i + 1)) {
+          switch (f.charCodeAt(i2 + 1)) {
             case 100:
             // 'd'
             case 102:
               if (a >= argLen)
                 break;
               if (args[a] == null) break;
-              if (lastPos < i)
-                str += f.slice(lastPos, i);
+              if (lastPos < i2)
+                str += f.slice(lastPos, i2);
               str += Number(args[a]);
-              lastPos = i + 2;
-              i++;
+              lastPos = i2 + 2;
+              i2++;
               break;
             case 105:
               if (a >= argLen)
                 break;
               if (args[a] == null) break;
-              if (lastPos < i)
-                str += f.slice(lastPos, i);
+              if (lastPos < i2)
+                str += f.slice(lastPos, i2);
               str += Math.floor(Number(args[a]));
-              lastPos = i + 2;
-              i++;
+              lastPos = i2 + 2;
+              i2++;
               break;
             case 79:
             // 'O'
@@ -29806,46 +29806,46 @@ var require_quick_format_unescaped = __commonJS({
               if (a >= argLen)
                 break;
               if (args[a] === void 0) break;
-              if (lastPos < i)
-                str += f.slice(lastPos, i);
+              if (lastPos < i2)
+                str += f.slice(lastPos, i2);
               var type = typeof args[a];
               if (type === "string") {
                 str += "'" + args[a] + "'";
-                lastPos = i + 2;
-                i++;
+                lastPos = i2 + 2;
+                i2++;
                 break;
               }
               if (type === "function") {
                 str += args[a].name || "<anonymous>";
-                lastPos = i + 2;
-                i++;
+                lastPos = i2 + 2;
+                i2++;
                 break;
               }
               str += ss(args[a]);
-              lastPos = i + 2;
-              i++;
+              lastPos = i2 + 2;
+              i2++;
               break;
             case 115:
               if (a >= argLen)
                 break;
-              if (lastPos < i)
-                str += f.slice(lastPos, i);
+              if (lastPos < i2)
+                str += f.slice(lastPos, i2);
               str += String(args[a]);
-              lastPos = i + 2;
-              i++;
+              lastPos = i2 + 2;
+              i2++;
               break;
             case 37:
-              if (lastPos < i)
-                str += f.slice(lastPos, i);
+              if (lastPos < i2)
+                str += f.slice(lastPos, i2);
               str += "%";
-              lastPos = i + 2;
-              i++;
+              lastPos = i2 + 2;
+              i2++;
               a--;
               break;
           }
           ++a;
         }
-        ++i;
+        ++i2;
       }
       if (lastPos === -1)
         return f;
@@ -29896,10 +29896,10 @@ var require_atomic_sleep = __commonJS({
 var require_sonic_boom = __commonJS({
   "node_modules/sonic-boom/index.js"(exports, module) {
     "use strict";
-    var fs3 = __require("fs");
+    var fs4 = __require("fs");
     var EventEmitter3 = __require("events");
     var inherits = __require("util").inherits;
-    var path4 = __require("path");
+    var path6 = __require("path");
     var sleep = require_atomic_sleep();
     var assert = __require("assert");
     var BUSY_WRITE_TIMEOUT = 100;
@@ -29913,24 +29913,24 @@ var require_sonic_boom = __commonJS({
       sonic._opening = true;
       sonic._writing = true;
       sonic._asyncDrainScheduled = false;
-      function fileOpened(err, fd) {
-        if (err) {
+      function fileOpened(err2, fd2) {
+        if (err2) {
           sonic._reopening = false;
           sonic._writing = false;
           sonic._opening = false;
           if (sonic.sync) {
             process.nextTick(() => {
               if (sonic.listenerCount("error") > 0) {
-                sonic.emit("error", err);
+                sonic.emit("error", err2);
               }
             });
           } else {
-            sonic.emit("error", err);
+            sonic.emit("error", err2);
           }
           return;
         }
         const reopening = sonic._reopening;
-        sonic.fd = fd;
+        sonic.fd = fd2;
         sonic.file = file;
         sonic._reopening = false;
         sonic._opening = false;
@@ -29953,28 +29953,28 @@ var require_sonic_boom = __commonJS({
       const mode = sonic.mode;
       if (sonic.sync) {
         try {
-          if (sonic.mkdir) fs3.mkdirSync(path4.dirname(file), { recursive: true });
-          const fd = fs3.openSync(file, flags, mode);
-          fileOpened(null, fd);
-        } catch (err) {
-          fileOpened(err);
-          throw err;
+          if (sonic.mkdir) fs4.mkdirSync(path6.dirname(file), { recursive: true });
+          const fd2 = fs4.openSync(file, flags, mode);
+          fileOpened(null, fd2);
+        } catch (err2) {
+          fileOpened(err2);
+          throw err2;
         }
       } else if (sonic.mkdir) {
-        fs3.mkdir(path4.dirname(file), { recursive: true }, (err) => {
-          if (err) return fileOpened(err);
-          fs3.open(file, flags, mode, fileOpened);
+        fs4.mkdir(path6.dirname(file), { recursive: true }, (err2) => {
+          if (err2) return fileOpened(err2);
+          fs4.open(file, flags, mode, fileOpened);
         });
       } else {
-        fs3.open(file, flags, mode, fileOpened);
+        fs4.open(file, flags, mode, fileOpened);
       }
     }
     function SonicBoom(opts) {
       if (!(this instanceof SonicBoom)) {
         return new SonicBoom(opts);
       }
-      let { fd, dest, minLength, maxLength, maxWrite, periodicFlush, sync, append = true, mkdir, retryEAGAIN, fsync, contentMode, mode } = opts || {};
-      fd = fd || dest;
+      let { fd: fd2, dest, minLength, maxLength, maxWrite, periodicFlush, sync, append = true, mkdir, retryEAGAIN, fsync, contentMode, mode } = opts || {};
+      fd2 = fd2 || dest;
       this._len = 0;
       this.fd = -1;
       this._bufs = [];
@@ -30007,8 +30007,8 @@ var require_sonic_boom = __commonJS({
         this.flush = flushBuffer;
         this.flushSync = flushBufferSync;
         this._actualWrite = actualWriteBuffer;
-        fsWriteSync = () => fs3.writeSync(this.fd, this._writingBuf);
-        fsWrite = () => fs3.write(this.fd, this._writingBuf, this.release);
+        fsWriteSync = () => fs4.writeSync(this.fd, this._writingBuf);
+        fsWrite = () => fs4.write(this.fd, this._writingBuf, this.release);
       } else if (contentMode === void 0 || contentMode === kContentModeUtf8) {
         this._writingBuf = "";
         this.write = write;
@@ -30017,46 +30017,46 @@ var require_sonic_boom = __commonJS({
         this._actualWrite = actualWrite;
         fsWriteSync = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs3.writeSync(this.fd, this._writingBuf);
+            return fs4.writeSync(this.fd, this._writingBuf);
           }
-          return fs3.writeSync(this.fd, this._writingBuf, "utf8");
+          return fs4.writeSync(this.fd, this._writingBuf, "utf8");
         };
         fsWrite = () => {
           if (Buffer.isBuffer(this._writingBuf)) {
-            return fs3.write(this.fd, this._writingBuf, this.release);
+            return fs4.write(this.fd, this._writingBuf, this.release);
           }
-          return fs3.write(this.fd, this._writingBuf, "utf8", this.release);
+          return fs4.write(this.fd, this._writingBuf, "utf8", this.release);
         };
       } else {
         throw new Error(`SonicBoom supports "${kContentModeUtf8}" and "${kContentModeBuffer}", but passed ${contentMode}`);
       }
-      if (typeof fd === "number") {
-        this.fd = fd;
+      if (typeof fd2 === "number") {
+        this.fd = fd2;
         process.nextTick(() => this.emit("ready"));
-      } else if (typeof fd === "string") {
-        openFile(fd, this);
+      } else if (typeof fd2 === "string") {
+        openFile(fd2, this);
       } else {
         throw new Error("SonicBoom supports only file descriptors and files");
       }
       if (this.minLength >= this.maxWrite) {
         throw new Error(`minLength should be smaller than maxWrite (${this.maxWrite})`);
       }
-      this.release = (err, n) => {
-        if (err) {
-          if ((err.code === "EAGAIN" || err.code === "EBUSY") && this.retryEAGAIN(err, this._writingBuf.length, this._len - this._writingBuf.length)) {
+      this.release = (err2, n) => {
+        if (err2) {
+          if ((err2.code === "EAGAIN" || err2.code === "EBUSY") && this.retryEAGAIN(err2, this._writingBuf.length, this._len - this._writingBuf.length)) {
             if (this.sync) {
               try {
                 sleep(BUSY_WRITE_TIMEOUT);
                 this.release(void 0, 0);
-              } catch (err2) {
-                this.release(err2);
+              } catch (err3) {
+                this.release(err3);
               }
             } else {
               setTimeout(fsWrite, BUSY_WRITE_TIMEOUT);
             }
           } else {
             this._writing = false;
-            this.emit("error", err);
+            this.emit("error", err2);
           }
           return;
         }
@@ -30076,13 +30076,13 @@ var require_sonic_boom = __commonJS({
               this._len = releasedBufObj2.len;
               this._writingBuf = releasedBufObj2.writingBuf;
             } while (this._writingBuf.length);
-          } catch (err2) {
-            this.release(err2);
+          } catch (err3) {
+            this.release(err3);
             return;
           }
         }
         if (this._fsync) {
-          fs3.fsyncSync(this.fd);
+          fs4.fsyncSync(this.fd);
         }
         const len = this._len;
         if (this._reopening) {
@@ -30196,12 +30196,12 @@ var require_sonic_boom = __commonJS({
       const onDrain = () => {
         if (!this._fsync) {
           try {
-            fs3.fsync(this.fd, (err) => {
+            fs4.fsync(this.fd, (err2) => {
               this._flushPending = false;
-              cb(err);
+              cb(err2);
             });
-          } catch (err) {
-            cb(err);
+          } catch (err2) {
+            cb(err2);
           }
         } else {
           this._flushPending = false;
@@ -30209,9 +30209,9 @@ var require_sonic_boom = __commonJS({
         }
         this.off("error", onError);
       };
-      const onError = (err) => {
+      const onError = (err2) => {
         this._flushPending = false;
-        cb(err);
+        cb(err2);
         this.off("drain", onDrain);
       };
       this.once("drain", onDrain);
@@ -30295,12 +30295,12 @@ var require_sonic_boom = __commonJS({
       if (this._writing) {
         return;
       }
-      const fd = this.fd;
+      const fd2 = this.fd;
       this.once("ready", () => {
-        if (fd !== this.fd) {
-          fs3.close(fd, (err) => {
-            if (err) {
-              return this.emit("error", err);
+        if (fd2 !== this.fd) {
+          fs4.close(fd2, (err2) => {
+            if (err2) {
+              return this.emit("error", err2);
             }
           });
         }
@@ -30347,23 +30347,23 @@ var require_sonic_boom = __commonJS({
           buf = this._bufs[0];
         }
         try {
-          const n = Buffer.isBuffer(buf) ? fs3.writeSync(this.fd, buf) : fs3.writeSync(this.fd, buf, "utf8");
+          const n = Buffer.isBuffer(buf) ? fs4.writeSync(this.fd, buf) : fs4.writeSync(this.fd, buf, "utf8");
           const releasedBufObj = releaseWritingBuf(buf, this._len, n);
           buf = releasedBufObj.writingBuf;
           this._len = releasedBufObj.len;
           if (buf.length <= 0) {
             this._bufs.shift();
           }
-        } catch (err) {
-          const shouldRetry = err.code === "EAGAIN" || err.code === "EBUSY";
-          if (shouldRetry && !this.retryEAGAIN(err, buf.length, this._len - buf.length)) {
-            throw err;
+        } catch (err2) {
+          const shouldRetry = err2.code === "EAGAIN" || err2.code === "EBUSY";
+          if (shouldRetry && !this.retryEAGAIN(err2, buf.length, this._len - buf.length)) {
+            throw err2;
           }
           sleep(BUSY_WRITE_TIMEOUT);
         }
       }
       try {
-        fs3.fsyncSync(this.fd);
+        fs4.fsyncSync(this.fd);
       } catch {
       }
     }
@@ -30384,17 +30384,17 @@ var require_sonic_boom = __commonJS({
           buf = mergeBuf(this._bufs[0], this._lens[0]);
         }
         try {
-          const n = fs3.writeSync(this.fd, buf);
+          const n = fs4.writeSync(this.fd, buf);
           buf = buf.subarray(n);
           this._len = Math.max(this._len - n, 0);
           if (buf.length <= 0) {
             this._bufs.shift();
             this._lens.shift();
           }
-        } catch (err) {
-          const shouldRetry = err.code === "EAGAIN" || err.code === "EBUSY";
-          if (shouldRetry && !this.retryEAGAIN(err, buf.length, this._len - buf.length)) {
-            throw err;
+        } catch (err2) {
+          const shouldRetry = err2.code === "EAGAIN" || err2.code === "EBUSY";
+          if (shouldRetry && !this.retryEAGAIN(err2, buf.length, this._len - buf.length)) {
+            throw err2;
           }
           sleep(BUSY_WRITE_TIMEOUT);
         }
@@ -30412,13 +30412,13 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : this._bufs.shift() || "";
       if (this.sync) {
         try {
-          const written = Buffer.isBuffer(this._writingBuf) ? fs3.writeSync(this.fd, this._writingBuf) : fs3.writeSync(this.fd, this._writingBuf, "utf8");
+          const written = Buffer.isBuffer(this._writingBuf) ? fs4.writeSync(this.fd, this._writingBuf) : fs4.writeSync(this.fd, this._writingBuf, "utf8");
           release(null, written);
-        } catch (err) {
-          release(err);
+        } catch (err2) {
+          release(err2);
         }
       } else {
-        fs3.write(this.fd, this._writingBuf, release);
+        fs4.write(this.fd, this._writingBuf, release);
       }
     }
     function actualWriteBuffer() {
@@ -30427,16 +30427,16 @@ var require_sonic_boom = __commonJS({
       this._writingBuf = this._writingBuf.length ? this._writingBuf : mergeBuf(this._bufs.shift(), this._lens.shift());
       if (this.sync) {
         try {
-          const written = fs3.writeSync(this.fd, this._writingBuf);
+          const written = fs4.writeSync(this.fd, this._writingBuf);
           release(null, written);
-        } catch (err) {
-          release(err);
+        } catch (err2) {
+          release(err2);
         }
       } else {
         if (kCopyBuffer) {
           this._writingBuf = Buffer.from(this._writingBuf);
         }
-        fs3.write(this.fd, this._writingBuf, release);
+        fs4.write(this.fd, this._writingBuf, release);
       }
     }
     function actualClose(sonic) {
@@ -30452,19 +30452,19 @@ var require_sonic_boom = __commonJS({
       sonic._lens = [];
       assert(typeof sonic.fd === "number", `sonic.fd must be a number, got ${typeof sonic.fd}`);
       try {
-        fs3.fsync(sonic.fd, closeWrapped);
+        fs4.fsync(sonic.fd, closeWrapped);
       } catch {
       }
       function closeWrapped() {
         if (sonic.fd !== 1 && sonic.fd !== 2) {
-          fs3.close(sonic.fd, done);
+          fs4.close(sonic.fd, done);
         } else {
           done();
         }
       }
-      function done(err) {
-        if (err) {
-          sonic.emit("error", err);
+      function done(err2) {
+        if (err2) {
+          sonic.emit("error", err2);
           return;
         }
         if (sonic._ending && !sonic._writing) {
@@ -30635,18 +30635,18 @@ var require_wait = __commonJS({
     "use strict";
     var WAIT_MS = 1e4;
     function wait2(state, index, expected, timeout, done) {
-      const max = timeout === Infinity ? Infinity : Date.now() + timeout;
+      const max2 = timeout === Infinity ? Infinity : Date.now() + timeout;
       const check2 = () => {
         const current = Atomics.load(state, index);
         if (current === expected) {
           done(null, "ok");
           return;
         }
-        if (max !== Infinity && Date.now() > max) {
+        if (max2 !== Infinity && Date.now() > max2) {
           done(null, "timed-out");
           return;
         }
-        const remaining = max === Infinity ? WAIT_MS : Math.min(WAIT_MS, Math.max(1, max - Date.now()));
+        const remaining = max2 === Infinity ? WAIT_MS : Math.min(WAIT_MS, Math.max(1, max2 - Date.now()));
         const result = Atomics.waitAsync(state, index, current, remaining);
         if (result.async) {
           result.value.then(check2);
@@ -30657,18 +30657,18 @@ var require_wait = __commonJS({
       check2();
     }
     function waitDiff(state, index, expected, timeout, done) {
-      const max = timeout === Infinity ? Infinity : Date.now() + timeout;
+      const max2 = timeout === Infinity ? Infinity : Date.now() + timeout;
       const check2 = () => {
         const current = Atomics.load(state, index);
         if (current !== expected) {
           done(null, "ok");
           return;
         }
-        if (max !== Infinity && Date.now() > max) {
+        if (max2 !== Infinity && Date.now() > max2) {
           done(null, "timed-out");
           return;
         }
-        const remaining = max === Infinity ? WAIT_MS : Math.min(WAIT_MS, Math.max(1, max - Date.now()));
+        const remaining = max2 === Infinity ? WAIT_MS : Math.min(WAIT_MS, Math.max(1, max2 - Date.now()));
         const result = Atomics.waitAsync(state, index, expected, remaining);
         if (result.async) {
           result.value.then((res) => {
@@ -30709,7 +30709,7 @@ var require_thread_stream = __commonJS({
     "use strict";
     var { version } = require_package();
     var { EventEmitter: EventEmitter3 } = __require("events");
-    var { Worker } = __require("worker_threads");
+    var { Worker: Worker2 } = __require("worker_threads");
     var { join: join2 } = __require("path");
     var { pathToFileURL } = __require("url");
     var { wait: wait2 } = require_wait();
@@ -30762,7 +30762,7 @@ var require_thread_stream = __commonJS({
       const { filename, workerData } = opts;
       const bundlerOverrides = "__bundlerPathsOverrides" in globalThis ? globalThis.__bundlerPathsOverrides : {};
       const toExecute = bundlerOverrides["thread-stream-worker"] || join2(__dirname, "lib", "worker.js");
-      const worker = new Worker(toExecute, {
+      const worker = new Worker2(toExecute, {
         ...opts.workerOpts,
         name: opts.workerOpts?.name || "thread-stream",
         trackUnmanagedFds: false,
@@ -30927,8 +30927,8 @@ var require_thread_stream = __commonJS({
           try {
             writeSync(this);
             this[kImpl].flushing = true;
-          } catch (err) {
-            destroy(this, err);
+          } catch (err2) {
+            destroy(this, err2);
             return false;
           }
         }
@@ -30938,8 +30938,8 @@ var require_thread_stream = __commonJS({
           try {
             writeSync(this);
             return true;
-          } catch (err) {
-            destroy(this, err);
+          } catch (err2) {
+            destroy(this, err2);
             return false;
           }
         }
@@ -30959,9 +30959,9 @@ var require_thread_stream = __commonJS({
       }
       flush(cb) {
         cb = typeof cb === "function" ? cb : noop2;
-        flushBuffer(this, (err) => {
-          if (err) {
-            process.nextTick(cb, err);
+        flushBuffer(this, (err2) => {
+          if (err2) {
+            process.nextTick(cb, err2);
             return;
           }
           requestWorkerFlush(this, cb);
@@ -31021,10 +31021,10 @@ var require_thread_stream = __commonJS({
     }
     function waitForRead(stream, cb) {
       const writeIndex = Atomics.load(stream[kImpl].state, WRITE_INDEX);
-      wait2(stream[kImpl].state, READ_INDEX, writeIndex, Infinity, (err, res) => {
-        if (err) {
-          destroy(stream, err);
-          cb(err);
+      wait2(stream[kImpl].state, READ_INDEX, writeIndex, Infinity, (err2, res) => {
+        if (err2) {
+          destroy(stream, err2);
+          cb(err2);
           return;
         }
         if (res !== "ok") {
@@ -31064,37 +31064,37 @@ var require_thread_stream = __commonJS({
           context: "thread-stream",
           id
         });
-      } catch (err) {
+      } catch (err2) {
         stream[kImpl].flushCallbacks.delete(id);
-        destroy(stream, err);
-        process.nextTick(cb, err);
+        destroy(stream, err2);
+        process.nextTick(cb, err2);
       }
     }
-    function failPendingFlushCallbacks(stream, err) {
+    function failPendingFlushCallbacks(stream, err2) {
       const callbacks = stream[kImpl].flushCallbacks;
       if (callbacks.size === 0) {
         return;
       }
-      const flushErr = err || new Error("the worker has exited");
+      const flushErr = err2 || new Error("the worker has exited");
       for (const cb of callbacks.values()) {
         process.nextTick(cb, flushErr);
       }
       callbacks.clear();
     }
-    function error(stream, err) {
+    function error(stream, err2) {
       setImmediate(() => {
-        stream.emit("error", err);
+        stream.emit("error", err2);
       });
     }
-    function destroy(stream, err) {
+    function destroy(stream, err2) {
       if (stream[kImpl].destroyed) {
         return;
       }
       stream[kImpl].destroyed = true;
-      failPendingFlushCallbacks(stream, err);
-      if (err) {
-        stream[kImpl].errored = err;
-        error(stream, err);
+      failPendingFlushCallbacks(stream, err2);
+      if (err2) {
+        stream[kImpl].errored = err2;
+        error(stream, err2);
       }
       if (!stream.worker.exited) {
         stream.worker.terminate().catch(() => {
@@ -31171,8 +31171,8 @@ var require_thread_stream = __commonJS({
           stream[kImpl].finished = true;
           stream.emit("finish");
         });
-      } catch (err) {
-        destroy(stream, err);
+      } catch (err2) {
+        destroy(stream, err2);
       }
     }
     function writeSync(stream) {
@@ -31226,8 +31226,8 @@ var require_thread_stream = __commonJS({
 var require_transport = __commonJS({
   "node_modules/pino/lib/transport.js"(exports, module) {
     "use strict";
-    var { createRequire } = __require("module");
-    var { existsSync: existsSync3 } = __require("fs");
+    var { createRequire: createRequire2 } = __require("module");
+    var { existsSync: existsSync4 } = __require("fs");
     var getCallers = require_caller();
     var { join: join2, isAbsolute: isAbsolute2, sep } = __require("path");
     var { fileURLToPath } = __require("url");
@@ -31243,8 +31243,8 @@ var require_transport = __commonJS({
     }
     function hasPreloadFlags() {
       const execArgv = process.execArgv;
-      for (let i = 0; i < execArgv.length; i++) {
-        const arg = execArgv[i];
+      for (let i2 = 0; i2 < execArgv.length; i2++) {
+        const arg = execArgv[i2];
         if (arg === "--import" || arg === "--require" || arg === "-r") {
           return true;
         }
@@ -31261,19 +31261,19 @@ var require_transport = __commonJS({
       }
       const sanitized = [];
       let changed = false;
-      for (let i = 0; i < tokens.length; i++) {
-        const token = tokens[i];
+      for (let i2 = 0; i2 < tokens.length; i2++) {
+        const token = tokens[i2];
         if (token === "--require" || token === "-r" || token === "--import") {
-          const next = tokens[i + 1];
+          const next = tokens[i2 + 1];
           if (next && shouldDropPreload(next)) {
             changed = true;
-            i++;
+            i2++;
             continue;
           }
           sanitized.push(token);
           if (next) {
             sanitized.push(next);
-            i++;
+            i2++;
           }
           continue;
         }
@@ -31293,15 +31293,15 @@ var require_transport = __commonJS({
       if (!unquoted) {
         return false;
       }
-      let path4 = unquoted;
-      if (path4.startsWith("file://")) {
+      let path6 = unquoted;
+      if (path6.startsWith("file://")) {
         try {
-          path4 = fileURLToPath(path4);
+          path6 = fileURLToPath(path6);
         } catch {
           return false;
         }
       }
-      return isAbsolute2(path4) && !existsSync3(path4);
+      return isAbsolute2(path6) && !existsSync4(path6);
     }
     function stripQuotes(value) {
       const first = value[0];
@@ -31429,9 +31429,9 @@ var require_transport = __commonJS({
         for (const filePath of callers) {
           try {
             const context = filePath === "node:repl" ? process.cwd() + sep : filePath;
-            fixTarget2 = createRequire(context).resolve(origin);
+            fixTarget2 = createRequire2(context).resolve(origin);
             break;
-          } catch (err) {
+          } catch (err2) {
             continue;
           }
         }
@@ -31523,11 +31523,11 @@ var require_tools = __commonJS({
       if (l > 100) {
         return JSON.stringify(str);
       }
-      for (var i = 0; i < l && point >= 32; i++) {
-        point = str.charCodeAt(i);
+      for (var i2 = 0; i2 < l && point >= 32; i2++) {
+        point = str.charCodeAt(i2);
         if (point === 34 || point === 92) {
-          result += str.slice(last, i) + "\\";
-          last = i;
+          result += str.slice(last, i2) + "\\";
+          last = i2;
           found = true;
         }
       }
@@ -31661,8 +31661,8 @@ var require_tools = __commonJS({
         });
       }
       return stream;
-      function filterBrokenPipe(err) {
-        if (err.code === "EPIPE") {
+      function filterBrokenPipe(err2) {
+        if (err2.code === "EPIPE") {
           stream.write = noop2;
           stream.end = noop2;
           stream.flushSync = noop2;
@@ -31670,7 +31670,7 @@ var require_tools = __commonJS({
           return;
         }
         stream.removeListener("error", filterBrokenPipe);
-        stream.emit("error", err);
+        stream.emit("error", err2);
       }
     }
     function autoEnd(stream, eventName) {
@@ -31751,9 +31751,9 @@ var require_tools = __commonJS({
       };
     }
     function normalizeDestFileDescriptor(destination) {
-      const fd = Number(destination);
-      if (typeof destination === "string" && Number.isFinite(fd)) {
-        return fd;
+      const fd2 = Number(destination);
+      if (typeof destination === "string" && Number.isFinite(fd2)) {
+        return fd2;
       }
       if (destination === void 0) {
         return 1;
@@ -32115,8 +32115,8 @@ var require_proto = __commonJS({
           instance[serializersSym][k] = serializers[k];
         }
         const parentSymbols = Object.getOwnPropertySymbols(serializers);
-        for (var i = 0; i < parentSymbols.length; i++) {
-          const ks = parentSymbols[i];
+        for (var i2 = 0; i2 < parentSymbols.length; i2++) {
+          const ks = parentSymbols[i2];
           instance[serializersSym][ks] = serializers[ks];
         }
         for (const bk in options2.serializers) {
@@ -32251,9 +32251,9 @@ var require_safe_stable_stringify = __commonJS({
       if (array.length > 200 || comparator) {
         return array.sort(comparator);
       }
-      for (let i = 1; i < array.length; i++) {
-        const currentValue = array[i];
-        let position = i;
+      for (let i2 = 1; i2 < array.length; i2++) {
+        const currentValue = array[i2];
+        let position = i2;
         while (position !== 0 && array[position - 1] > currentValue) {
           array[position] = array[position - 1];
           position--;
@@ -32279,8 +32279,8 @@ var require_safe_stable_stringify = __commonJS({
       }
       const whitespace = separator === "," ? "" : " ";
       let res = `"0":${whitespace}${array[0]}`;
-      for (let i = 1; i < maximumBreadth; i++) {
-        res += `${separator}"${i}":${whitespace}${array[i]}`;
+      for (let i2 = 1; i2 < maximumBreadth; i2++) {
+        res += `${separator}"${i2}":${whitespace}${array[i2]}`;
       }
       return res;
     }
@@ -32422,13 +32422,13 @@ ${indentation}`;
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
-              let i = 0;
-              for (; i < maximumValuesToStringify - 1; i++) {
-                const tmp2 = stringifyFnReplacer(String(i), value, stack, replacer, spacer, indentation);
+              let i2 = 0;
+              for (; i2 < maximumValuesToStringify - 1; i2++) {
+                const tmp2 = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
                 res += join2;
               }
-              const tmp = stringifyFnReplacer(String(i), value, stack, replacer, spacer, indentation);
+              const tmp = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
@@ -32462,8 +32462,8 @@ ${indentation}`;
               keys = sort(keys, comparator);
             }
             stack.push(value);
-            for (let i = 0; i < maximumPropertiesToStringify; i++) {
-              const key2 = keys[i];
+            for (let i2 = 0; i2 < maximumPropertiesToStringify; i2++) {
+              const key2 = keys[i2];
               const tmp = stringifyFnReplacer(key2, value, stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
@@ -32531,13 +32531,13 @@ ${indentation}`;
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
-              let i = 0;
-              for (; i < maximumValuesToStringify - 1; i++) {
-                const tmp2 = stringifyArrayReplacer(String(i), value[i], stack, replacer, spacer, indentation);
+              let i2 = 0;
+              for (; i2 < maximumValuesToStringify - 1; i2++) {
+                const tmp2 = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
                 res += join2;
               }
-              const tmp = stringifyArrayReplacer(String(i), value[i], stack, replacer, spacer, indentation);
+              const tmp = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
@@ -32624,13 +32624,13 @@ ${indentation}`;
               const join3 = `,
 ${indentation}`;
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
-              let i = 0;
-              for (; i < maximumValuesToStringify - 1; i++) {
-                const tmp2 = stringifyIndent(String(i), value[i], stack, spacer, indentation);
+              let i2 = 0;
+              for (; i2 < maximumValuesToStringify - 1; i2++) {
+                const tmp2 = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
                 res2 += tmp2 !== void 0 ? tmp2 : "null";
                 res2 += join3;
               }
-              const tmp = stringifyIndent(String(i), value[i], stack, spacer, indentation);
+              const tmp = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
               res2 += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
@@ -32665,8 +32665,8 @@ ${indentation}`;
               keys = sort(keys, comparator);
             }
             stack.push(value);
-            for (let i = 0; i < maximumPropertiesToStringify; i++) {
-              const key2 = keys[i];
+            for (let i2 = 0; i2 < maximumPropertiesToStringify; i2++) {
+              const key2 = keys[i2];
               const tmp = stringifyIndent(key2, value[key2], stack, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}: ${tmp}`;
@@ -32732,13 +32732,13 @@ ${originalIndentation}`;
               }
               stack.push(value);
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
-              let i = 0;
-              for (; i < maximumValuesToStringify - 1; i++) {
-                const tmp2 = stringifySimple(String(i), value[i], stack);
+              let i2 = 0;
+              for (; i2 < maximumValuesToStringify - 1; i2++) {
+                const tmp2 = stringifySimple(String(i2), value[i2], stack);
                 res += tmp2 !== void 0 ? tmp2 : "null";
                 res += ",";
               }
-              const tmp = stringifySimple(String(i), value[i], stack);
+              const tmp = stringifySimple(String(i2), value[i2], stack);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
@@ -32767,8 +32767,8 @@ ${originalIndentation}`;
               keys = sort(keys, comparator);
             }
             stack.push(value);
-            for (let i = 0; i < maximumPropertiesToStringify; i++) {
-              const key2 = keys[i];
+            for (let i2 = 0; i2 < maximumPropertiesToStringify; i2++) {
+              const key2 = keys[i2];
               const tmp = stringifySimple(key2, value[key2], stack);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${tmp}`;
@@ -32837,8 +32837,8 @@ var require_multistream = __commonJS({
       const streamLevels = Object.create(DEFAULT_LEVELS);
       streamLevels.silent = Infinity;
       if (opts.levels && typeof opts.levels === "object") {
-        Object.keys(opts.levels).forEach((i) => {
-          streamLevels[i] = opts.levels[i];
+        Object.keys(opts.levels).forEach((i2) => {
+          streamLevels[i2] = opts.levels[i2];
         });
       }
       const res = {
@@ -32868,8 +32868,8 @@ var require_multistream = __commonJS({
         const { streams } = this;
         let recordedLevel = 0;
         let stream;
-        for (let i = initLoopVar(streams.length, opts.dedupe); checkLoopVar(i, streams.length, opts.dedupe); i = adjustLoopVar(i, opts.dedupe)) {
-          dest = streams[i];
+        for (let i2 = initLoopVar(streams.length, opts.dedupe); checkLoopVar(i2, streams.length, opts.dedupe); i2 = adjustLoopVar(i2, opts.dedupe)) {
+          dest = streams[i2];
           if (dest.level <= level) {
             if (recordedLevel !== 0 && recordedLevel !== dest.level) {
               break;
@@ -32957,10 +32957,10 @@ var require_multistream = __commonJS({
       }
       function clone(level) {
         const streams = new Array(this.streams.length);
-        for (let i = 0; i < streams.length; i++) {
-          streams[i] = {
+        for (let i2 = 0; i2 < streams.length; i2++) {
+          streams[i2] = {
             level,
-            stream: this.streams[i].stream
+            stream: this.streams[i2].stream
           };
         }
         return {
@@ -32982,11 +32982,11 @@ var require_multistream = __commonJS({
     function initLoopVar(length, dedupe) {
       return dedupe ? length - 1 : 0;
     }
-    function adjustLoopVar(i, dedupe) {
-      return dedupe ? i - 1 : i + 1;
+    function adjustLoopVar(i2, dedupe) {
+      return dedupe ? i2 - 1 : i2 + 1;
     }
-    function checkLoopVar(i, length, dedupe) {
-      return dedupe ? i >= 0 : i < length;
+    function checkLoopVar(i2, length, dedupe) {
+      return dedupe ? i2 >= 0 : i2 < length;
     }
     module.exports = multistream;
   }
@@ -32996,7 +32996,7 @@ var require_multistream = __commonJS({
 var require_pino = __commonJS({
   "node_modules/pino/pino.js"(exports, module) {
     "use strict";
-    var os4 = __require("os");
+    var os6 = __require("os");
     var stdSerializers = require_pino_std_serializers();
     var caller = require_caller();
     var redaction = require_redaction();
@@ -33043,7 +33043,7 @@ var require_pino = __commonJS({
     } = symbols;
     var { epochTime, nullTime } = time;
     var { pid } = process;
-    var hostname = os4.hostname();
+    var hostname = os6.hostname();
     var defaultErrorSerializer = stdSerializers.err;
     var defaultOptions = {
       level: "info",
@@ -33279,34 +33279,34 @@ var require_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    function visit_(key, node, visitor, path4) {
-      const ctrl = callVisitor(key, node, visitor, path4);
+    function visit_(key, node, visitor, path6) {
+      const ctrl = callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path4, ctrl);
-        return visit_(key, ctrl, visitor, path4);
+        replaceNode(key, path6, ctrl);
+        return visit_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path4 = Object.freeze(path4.concat(node));
-          for (let i = 0; i < node.items.length; ++i) {
-            const ci = visit_(i, node.items[i], visitor, path4);
+          path6 = Object.freeze(path6.concat(node));
+          for (let i2 = 0; i2 < node.items.length; ++i2) {
+            const ci = visit_(i2, node.items[i2], visitor, path6);
             if (typeof ci === "number")
-              i = ci - 1;
+              i2 = ci - 1;
             else if (ci === BREAK)
               return BREAK;
             else if (ci === REMOVE) {
-              node.items.splice(i, 1);
-              i -= 1;
+              node.items.splice(i2, 1);
+              i2 -= 1;
             }
           }
         } else if (identity.isPair(node)) {
-          path4 = Object.freeze(path4.concat(node));
-          const ck = visit_("key", node.key, visitor, path4);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = visit_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = visit_("value", node.value, visitor, path4);
+          const cv = visit_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -33327,34 +33327,34 @@ var require_visit = __commonJS({
     visitAsync.BREAK = BREAK;
     visitAsync.SKIP = SKIP;
     visitAsync.REMOVE = REMOVE;
-    async function visitAsync_(key, node, visitor, path4) {
-      const ctrl = await callVisitor(key, node, visitor, path4);
+    async function visitAsync_(key, node, visitor, path6) {
+      const ctrl = await callVisitor(key, node, visitor, path6);
       if (identity.isNode(ctrl) || identity.isPair(ctrl)) {
-        replaceNode(key, path4, ctrl);
-        return visitAsync_(key, ctrl, visitor, path4);
+        replaceNode(key, path6, ctrl);
+        return visitAsync_(key, ctrl, visitor, path6);
       }
       if (typeof ctrl !== "symbol") {
         if (identity.isCollection(node)) {
-          path4 = Object.freeze(path4.concat(node));
-          for (let i = 0; i < node.items.length; ++i) {
-            const ci = await visitAsync_(i, node.items[i], visitor, path4);
+          path6 = Object.freeze(path6.concat(node));
+          for (let i2 = 0; i2 < node.items.length; ++i2) {
+            const ci = await visitAsync_(i2, node.items[i2], visitor, path6);
             if (typeof ci === "number")
-              i = ci - 1;
+              i2 = ci - 1;
             else if (ci === BREAK)
               return BREAK;
             else if (ci === REMOVE) {
-              node.items.splice(i, 1);
-              i -= 1;
+              node.items.splice(i2, 1);
+              i2 -= 1;
             }
           }
         } else if (identity.isPair(node)) {
-          path4 = Object.freeze(path4.concat(node));
-          const ck = await visitAsync_("key", node.key, visitor, path4);
+          path6 = Object.freeze(path6.concat(node));
+          const ck = await visitAsync_("key", node.key, visitor, path6);
           if (ck === BREAK)
             return BREAK;
           else if (ck === REMOVE)
             node.key = null;
-          const cv = await visitAsync_("value", node.value, visitor, path4);
+          const cv = await visitAsync_("value", node.value, visitor, path6);
           if (cv === BREAK)
             return BREAK;
           else if (cv === REMOVE)
@@ -33381,23 +33381,23 @@ var require_visit = __commonJS({
       }
       return visitor;
     }
-    function callVisitor(key, node, visitor, path4) {
+    function callVisitor(key, node, visitor, path6) {
       if (typeof visitor === "function")
-        return visitor(key, node, path4);
+        return visitor(key, node, path6);
       if (identity.isMap(node))
-        return visitor.Map?.(key, node, path4);
+        return visitor.Map?.(key, node, path6);
       if (identity.isSeq(node))
-        return visitor.Seq?.(key, node, path4);
+        return visitor.Seq?.(key, node, path6);
       if (identity.isPair(node))
-        return visitor.Pair?.(key, node, path4);
+        return visitor.Pair?.(key, node, path6);
       if (identity.isScalar(node))
-        return visitor.Scalar?.(key, node, path4);
+        return visitor.Scalar?.(key, node, path6);
       if (identity.isAlias(node))
-        return visitor.Alias?.(key, node, path4);
+        return visitor.Alias?.(key, node, path6);
       return void 0;
     }
-    function replaceNode(key, path4, node) {
-      const parent = path4[path4.length - 1];
+    function replaceNode(key, path6, node) {
+      const parent = path6[path6.length - 1];
       if (identity.isCollection(parent)) {
         parent.items[key] = node;
       } else if (identity.isPair(parent)) {
@@ -33613,8 +33613,8 @@ var require_anchors = __commonJS({
       return anchors;
     }
     function findNewAnchor(prefix, exclude) {
-      for (let i = 1; true; ++i) {
-        const name = `${prefix}${i}`;
+      for (let i2 = 1; true; ++i2) {
+        const name = `${prefix}${i2}`;
         if (!exclude.has(name))
           return name;
       }
@@ -33665,13 +33665,13 @@ var require_applyReviver = __commonJS({
     function applyReviver(reviver, obj, key, val) {
       if (val && typeof val === "object") {
         if (Array.isArray(val)) {
-          for (let i = 0, len = val.length; i < len; ++i) {
-            const v0 = val[i];
-            const v1 = applyReviver(reviver, val, String(i), v0);
+          for (let i2 = 0, len = val.length; i2 < len; ++i2) {
+            const v0 = val[i2];
+            const v1 = applyReviver(reviver, val, String(i2), v0);
             if (v1 === void 0)
-              delete val[i];
+              delete val[i2];
             else if (v1 !== v0)
-              val[i] = v1;
+              val[i2] = v1;
           }
         } else if (val instanceof Map) {
           for (const k of Array.from(val.keys())) {
@@ -33715,7 +33715,7 @@ var require_toJS = __commonJS({
     var identity = require_identity();
     function toJS(value, arg, ctx) {
       if (Array.isArray(value))
-        return value.map((v, i) => toJS(v, String(i), ctx));
+        return value.map((v, i2) => toJS(v, String(i2), ctx));
       if (value && typeof value.toJSON === "function") {
         if (!ctx || !identity.hasAnchor(value))
           return value.toJSON(arg, ctx);
@@ -34005,10 +34005,10 @@ var require_Collection = __commonJS({
     var createNode2 = require_createNode();
     var identity = require_identity();
     var Node = require_Node();
-    function collectionFromPath(schema, path4, value) {
+    function collectionFromPath(schema, path6, value) {
       let v = value;
-      for (let i = path4.length - 1; i >= 0; --i) {
-        const k = path4[i];
+      for (let i2 = path6.length - 1; i2 >= 0; --i2) {
+        const k = path6[i2];
         if (typeof k === "number" && Number.isInteger(k) && k >= 0) {
           const a = [];
           a[k] = v;
@@ -34027,7 +34027,7 @@ var require_Collection = __commonJS({
         sourceObjects: /* @__PURE__ */ new Map()
       });
     }
-    var isEmptyPath = (path4) => path4 == null || typeof path4 === "object" && !!path4[Symbol.iterator]().next().done;
+    var isEmptyPath = (path6) => path6 == null || typeof path6 === "object" && !!path6[Symbol.iterator]().next().done;
     var Collection = class extends Node.NodeBase {
       constructor(type, schema) {
         super(type);
@@ -34057,11 +34057,11 @@ var require_Collection = __commonJS({
        * be a Pair instance or a `{ key, value }` object, which may not have a key
        * that already exists in the map.
        */
-      addIn(path4, value) {
-        if (isEmptyPath(path4))
+      addIn(path6, value) {
+        if (isEmptyPath(path6))
           this.add(value);
         else {
-          const [key, ...rest] = path4;
+          const [key, ...rest] = path6;
           const node = this.get(key, true);
           if (identity.isCollection(node))
             node.addIn(rest, value);
@@ -34075,8 +34075,8 @@ var require_Collection = __commonJS({
        * Removes a value from the collection.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path4) {
-        const [key, ...rest] = path4;
+      deleteIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.delete(key);
         const node = this.get(key, true);
@@ -34090,8 +34090,8 @@ var require_Collection = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path4, keepScalar) {
-        const [key, ...rest] = path4;
+      getIn(path6, keepScalar) {
+        const [key, ...rest] = path6;
         const node = this.get(key, true);
         if (rest.length === 0)
           return !keepScalar && identity.isScalar(node) ? node.value : node;
@@ -34109,8 +34109,8 @@ var require_Collection = __commonJS({
       /**
        * Checks if the collection includes a value with the key `key`.
        */
-      hasIn(path4) {
-        const [key, ...rest] = path4;
+      hasIn(path6) {
+        const [key, ...rest] = path6;
         if (rest.length === 0)
           return this.has(key);
         const node = this.get(key, true);
@@ -34120,8 +34120,8 @@ var require_Collection = __commonJS({
        * Sets a value in this collection. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path4, value) {
-        const [key, ...rest] = path4;
+      setIn(path6, value) {
+        const [key, ...rest] = path6;
         if (rest.length === 0) {
           this.set(key, value);
         } else {
@@ -34185,44 +34185,44 @@ var require_foldFlowLines = __commonJS({
       let split = void 0;
       let prev = void 0;
       let overflow = false;
-      let i = -1;
+      let i2 = -1;
       let escStart = -1;
       let escEnd = -1;
       if (mode === FOLD_BLOCK) {
-        i = consumeMoreIndentedLines(text, i, indent.length);
-        if (i !== -1)
-          end = i + endStep;
+        i2 = consumeMoreIndentedLines(text, i2, indent.length);
+        if (i2 !== -1)
+          end = i2 + endStep;
       }
-      for (let ch; ch = text[i += 1]; ) {
+      for (let ch; ch = text[i2 += 1]; ) {
         if (mode === FOLD_QUOTED && ch === "\\") {
-          escStart = i;
-          switch (text[i + 1]) {
+          escStart = i2;
+          switch (text[i2 + 1]) {
             case "x":
-              i += 3;
+              i2 += 3;
               break;
             case "u":
-              i += 5;
+              i2 += 5;
               break;
             case "U":
-              i += 9;
+              i2 += 9;
               break;
             default:
-              i += 1;
+              i2 += 1;
           }
-          escEnd = i;
+          escEnd = i2;
         }
         if (ch === "\n") {
           if (mode === FOLD_BLOCK)
-            i = consumeMoreIndentedLines(text, i, indent.length);
-          end = i + indent.length + endStep;
+            i2 = consumeMoreIndentedLines(text, i2, indent.length);
+          end = i2 + indent.length + endStep;
           split = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
+            const next = text[i2 + 1];
             if (next && next !== " " && next !== "\n" && next !== "	")
-              split = i;
+              split = i2;
           }
-          if (i >= end) {
+          if (i2 >= end) {
             if (split) {
               folds.push(split);
               end = split + endStep;
@@ -34230,10 +34230,10 @@ var require_foldFlowLines = __commonJS({
             } else if (mode === FOLD_QUOTED) {
               while (prev === " " || prev === "	") {
                 prev = ch;
-                ch = text[i += 1];
+                ch = text[i2 += 1];
                 overflow = true;
               }
-              const j = i > escEnd + 1 ? i - 2 : escStart - 1;
+              const j = i2 > escEnd + 1 ? i2 - 2 : escStart - 1;
               if (escapedFolds[j])
                 return text;
               folds.push(j);
@@ -34254,9 +34254,9 @@ var require_foldFlowLines = __commonJS({
       if (onFold)
         onFold();
       let res = text.slice(0, folds[0]);
-      for (let i2 = 0; i2 < folds.length; ++i2) {
-        const fold = folds[i2];
-        const end2 = folds[i2 + 1] || text.length;
+      for (let i3 = 0; i3 < folds.length; ++i3) {
+        const fold = folds[i3];
+        const end2 = folds[i3 + 1] || text.length;
         if (fold === 0)
           res = `
 ${indent}${text.slice(0, end2)}`;
@@ -34269,19 +34269,19 @@ ${indent}${text.slice(fold + 1, end2)}`;
       }
       return res;
     }
-    function consumeMoreIndentedLines(text, i, indent) {
-      let end = i;
-      let start = i + 1;
+    function consumeMoreIndentedLines(text, i2, indent) {
+      let end = i2;
+      let start = i2 + 1;
       let ch = text[start];
       while (ch === " " || ch === "	") {
-        if (i < start + indent) {
-          ch = text[++i];
+        if (i2 < start + indent) {
+          ch = text[++i2];
         } else {
           do {
-            ch = text[++i];
+            ch = text[++i2];
           } while (ch && ch !== "\n");
-          end = i;
-          start = i + 1;
+          end = i2;
+          start = i2 + 1;
           ch = text[start];
         }
       }
@@ -34313,11 +34313,11 @@ var require_stringifyString = __commonJS({
       const strLen = str.length;
       if (strLen <= limit)
         return false;
-      for (let i = 0, start = 0; i < strLen; ++i) {
-        if (str[i] === "\n") {
-          if (i - start > limit)
+      for (let i2 = 0, start = 0; i2 < strLen; ++i2) {
+        if (str[i2] === "\n") {
+          if (i2 - start > limit)
             return true;
-          start = i + 1;
+          start = i2 + 1;
           if (strLen - start <= limit)
             return false;
         }
@@ -34325,27 +34325,27 @@ var require_stringifyString = __commonJS({
       return true;
     }
     function doubleQuotedString(value, ctx) {
-      const json = JSON.stringify(value);
+      const json2 = JSON.stringify(value);
       if (ctx.options.doubleQuotedAsJSON)
-        return json;
+        return json2;
       const { implicitKey } = ctx;
       const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
       const indent = ctx.indent || (containsDocumentMarker(value) ? "  " : "");
       let str = "";
       let start = 0;
-      for (let i = 0, ch = json[i]; ch; ch = json[++i]) {
-        if (ch === " " && json[i + 1] === "\\" && json[i + 2] === "n") {
-          str += json.slice(start, i) + "\\ ";
-          i += 1;
-          start = i;
+      for (let i2 = 0, ch = json2[i2]; ch; ch = json2[++i2]) {
+        if (ch === " " && json2[i2 + 1] === "\\" && json2[i2 + 2] === "n") {
+          str += json2.slice(start, i2) + "\\ ";
+          i2 += 1;
+          start = i2;
           ch = "\\";
         }
         if (ch === "\\")
-          switch (json[i + 1]) {
+          switch (json2[i2 + 1]) {
             case "u":
               {
-                str += json.slice(start, i);
-                const code = json.substr(i + 2, 4);
+                str += json2.slice(start, i2);
+                const code = json2.substr(i2 + 2, 4);
                 switch (code) {
                   case "0000":
                     str += "\\0";
@@ -34375,33 +34375,33 @@ var require_stringifyString = __commonJS({
                     if (code.substr(0, 2) === "00")
                       str += "\\x" + code.substr(2);
                     else
-                      str += json.substr(i, 6);
+                      str += json2.substr(i2, 6);
                 }
-                i += 5;
-                start = i + 1;
+                i2 += 5;
+                start = i2 + 1;
               }
               break;
             case "n":
-              if (implicitKey || json[i + 2] === '"' || json.length < minMultiLineLength) {
-                i += 1;
+              if (implicitKey || json2[i2 + 2] === '"' || json2.length < minMultiLineLength) {
+                i2 += 1;
               } else {
-                str += json.slice(start, i) + "\n\n";
-                while (json[i + 2] === "\\" && json[i + 3] === "n" && json[i + 4] !== '"') {
+                str += json2.slice(start, i2) + "\n\n";
+                while (json2[i2 + 2] === "\\" && json2[i2 + 3] === "n" && json2[i2 + 4] !== '"') {
                   str += "\n";
-                  i += 2;
+                  i2 += 2;
                 }
                 str += indent;
-                if (json[i + 2] === " ")
+                if (json2[i2 + 2] === " ")
                   str += "\\";
-                i += 1;
-                start = i + 1;
+                i2 += 1;
+                start = i2 + 1;
               }
               break;
             default:
-              i += 1;
+              i2 += 1;
           }
       }
-      str = start ? str + json.slice(start) : json;
+      str = start ? str + json2.slice(start) : json2;
       return implicitKey ? str : foldFlowLines.foldFlowLines(str, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
     }
     function singleQuotedString(value, ctx) {
@@ -35034,8 +35034,8 @@ var require_stringifyCollection = __commonJS({
       const itemCtx = Object.assign({}, ctx, { indent: itemIndent, type: null });
       let chompKeep = false;
       const lines = [];
-      for (let i = 0; i < items.length; ++i) {
-        const item = items[i];
+      for (let i2 = 0; i2 < items.length; ++i2) {
+        const item = items[i2];
         let comment2 = null;
         if (identity.isNode(item)) {
           if (!chompKeep && item.spaceBefore)
@@ -35064,8 +35064,8 @@ var require_stringifyCollection = __commonJS({
         str = flowChars.start + flowChars.end;
       } else {
         str = lines[0];
-        for (let i = 1; i < lines.length; ++i) {
-          const line = lines[i];
+        for (let i2 = 1; i2 < lines.length; ++i2) {
+          const line = lines[i2];
           str += line ? `
 ${indent}${line}` : "\n";
         }
@@ -35089,8 +35089,8 @@ ${indent}${line}` : "\n";
       let reqNewline = false;
       let linesAtValue = 0;
       const lines = [];
-      for (let i = 0; i < items.length; ++i) {
-        const item = items[i];
+      for (let i2 = 0; i2 < items.length; ++i2) {
+        const item = items[i2];
         let comment = null;
         if (identity.isNode(item)) {
           if (item.spaceBefore)
@@ -35121,7 +35121,7 @@ ${indent}${line}` : "\n";
           reqNewline = true;
         let str = stringify.stringify(item, itemCtx, () => comment = null);
         reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
-        if (i < items.length - 1) {
+        if (i2 < items.length - 1) {
           str += ",";
         } else if (ctx.options.trailingComma) {
           if (ctx.options.lineWidth > 0) {
@@ -35249,11 +35249,11 @@ var require_YAMLMap = __commonJS({
           else
             prev.value = _pair.value;
         } else if (sortEntries) {
-          const i = this.items.findIndex((item) => sortEntries(_pair, item) < 0);
-          if (i === -1)
+          const i2 = this.items.findIndex((item) => sortEntries(_pair, item) < 0);
+          if (i2 === -1)
             this.items.push(_pair);
           else
-            this.items.splice(i, 0, _pair);
+            this.items.splice(i2, 0, _pair);
         } else {
           this.items.push(_pair);
         }
@@ -35408,9 +35408,9 @@ var require_YAMLSeq = __commonJS({
         const seq = [];
         if (ctx?.onCreate)
           ctx.onCreate(seq);
-        let i = 0;
+        let i2 = 0;
         for (const item of this.items)
-          seq.push(toJS.toJS(item, String(i++), ctx));
+          seq.push(toJS.toJS(item, String(i2++), ctx));
         return seq;
       }
       toString(ctx, onComment, onChompKeep) {
@@ -35428,10 +35428,10 @@ var require_YAMLSeq = __commonJS({
         const { replacer } = ctx;
         const seq = new this(schema);
         if (obj && Symbol.iterator in Object(obj)) {
-          let i = 0;
+          let i2 = 0;
           for (let it of obj) {
             if (typeof replacer === "function") {
-              const key = obj instanceof Set ? it : String(i++);
+              const key = obj instanceof Set ? it : String(i2++);
               it = replacer.call(obj, key, it);
             }
             seq.items.push(createNode2.createNode(it, void 0, ctx));
@@ -35545,12 +35545,12 @@ var require_stringifyNumber = __commonJS({
         return isNaN(num) ? ".nan" : num < 0 ? "-.inf" : ".inf";
       let n = Object.is(value, -0) ? "-0" : JSON.stringify(value);
       if (!format && minFractionDigits && (!tag2 || tag2 === "tag:yaml.org,2002:float") && /^\d/.test(n)) {
-        let i = n.indexOf(".");
-        if (i < 0) {
-          i = n.length;
+        let i2 = n.indexOf(".");
+        if (i2 < 0) {
+          i2 = n.length;
           n += ".";
         }
-        let d = minFractionDigits - (n.length - i - 1);
+        let d = minFractionDigits - (n.length - i2 - 1);
         while (d-- > 0)
           n += "0";
       }
@@ -35772,8 +35772,8 @@ var require_binary = __commonJS({
         } else if (typeof atob === "function") {
           const str = atob(src.replace(/[\n\r]/g, ""));
           const buffer = new Uint8Array(str.length);
-          for (let i = 0; i < str.length; ++i)
-            buffer[i] = str.charCodeAt(i);
+          for (let i2 = 0; i2 < str.length; ++i2)
+            buffer[i2] = str.charCodeAt(i2);
           return buffer;
         } else {
           onError("This environment does not support reading binary tags; either Buffer or atob is required");
@@ -35789,8 +35789,8 @@ var require_binary = __commonJS({
           str = buf instanceof node_buffer.Buffer ? buf.toString("base64") : node_buffer.Buffer.from(buf.buffer).toString("base64");
         } else if (typeof btoa === "function") {
           let s = "";
-          for (let i = 0; i < buf.length; ++i)
-            s += String.fromCharCode(buf[i]);
+          for (let i2 = 0; i2 < buf.length; ++i2)
+            s += String.fromCharCode(buf[i2]);
           str = btoa(s);
         } else {
           throw new Error("This environment does not support writing binary tags; either Buffer or btoa is required");
@@ -35800,8 +35800,8 @@ var require_binary = __commonJS({
           const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
           const n = Math.ceil(str.length / lineWidth);
           const lines = new Array(n);
-          for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
-            lines[i] = str.substr(o, lineWidth);
+          for (let i2 = 0, o = 0; i2 < n; ++i2, o += lineWidth) {
+            lines[i2] = str.substr(o, lineWidth);
           }
           str = lines.join(type === Scalar.Scalar.BLOCK_LITERAL ? "\n" : " ");
         }
@@ -35822,8 +35822,8 @@ var require_pairs = __commonJS({
     var YAMLSeq = require_YAMLSeq();
     function resolvePairs(seq, onError) {
       if (identity.isSeq(seq)) {
-        for (let i = 0; i < seq.items.length; ++i) {
-          let item = seq.items[i];
+        for (let i2 = 0; i2 < seq.items.length; ++i2) {
+          let item = seq.items[i2];
           if (identity.isPair(item))
             continue;
           else if (identity.isMap(item)) {
@@ -35840,7 +35840,7 @@ ${cn.comment}` : item.comment;
             }
             item = pair;
           }
-          seq.items[i] = identity.isPair(item) ? item : new Pair.Pair(item);
+          seq.items[i2] = identity.isPair(item) ? item : new Pair.Pair(item);
         }
       } else
         onError("Expected a sequence for this tag");
@@ -35850,11 +35850,11 @@ ${cn.comment}` : item.comment;
       const { replacer } = ctx;
       const pairs2 = new YAMLSeq.YAMLSeq(schema);
       pairs2.tag = "tag:yaml.org,2002:pairs";
-      let i = 0;
+      let i2 = 0;
       if (iterable && Symbol.iterator in Object(iterable))
         for (let it of iterable) {
           if (typeof replacer === "function")
-            it = replacer.call(iterable, String(i++), it);
+            it = replacer.call(iterable, String(i2++), it);
           let key, value;
           if (Array.isArray(it)) {
             if (it.length === 2) {
@@ -36633,9 +36633,9 @@ var require_Document = __commonJS({
           this.contents.add(value);
       }
       /** Adds a value to the document. */
-      addIn(path4, value) {
+      addIn(path6, value) {
         if (assertCollection(this.contents))
-          this.contents.addIn(path4, value);
+          this.contents.addIn(path6, value);
       }
       /**
        * Create a new `Alias` node, ensuring that the target `node` has the required anchor.
@@ -36710,14 +36710,14 @@ var require_Document = __commonJS({
        * Removes a value from the document.
        * @returns `true` if the item was found and removed.
        */
-      deleteIn(path4) {
-        if (Collection.isEmptyPath(path4)) {
+      deleteIn(path6) {
+        if (Collection.isEmptyPath(path6)) {
           if (this.contents == null)
             return false;
           this.contents = null;
           return true;
         }
-        return assertCollection(this.contents) ? this.contents.deleteIn(path4) : false;
+        return assertCollection(this.contents) ? this.contents.deleteIn(path6) : false;
       }
       /**
        * Returns item at `key`, or `undefined` if not found. By default unwraps
@@ -36732,10 +36732,10 @@ var require_Document = __commonJS({
        * scalar values from their surrounding node; to disable set `keepScalar` to
        * `true` (collections are always returned intact).
        */
-      getIn(path4, keepScalar) {
-        if (Collection.isEmptyPath(path4))
+      getIn(path6, keepScalar) {
+        if (Collection.isEmptyPath(path6))
           return !keepScalar && identity.isScalar(this.contents) ? this.contents.value : this.contents;
-        return identity.isCollection(this.contents) ? this.contents.getIn(path4, keepScalar) : void 0;
+        return identity.isCollection(this.contents) ? this.contents.getIn(path6, keepScalar) : void 0;
       }
       /**
        * Checks if the document includes a value with the key `key`.
@@ -36746,10 +36746,10 @@ var require_Document = __commonJS({
       /**
        * Checks if the document includes a value at `path`.
        */
-      hasIn(path4) {
-        if (Collection.isEmptyPath(path4))
+      hasIn(path6) {
+        if (Collection.isEmptyPath(path6))
           return this.contents !== void 0;
-        return identity.isCollection(this.contents) ? this.contents.hasIn(path4) : false;
+        return identity.isCollection(this.contents) ? this.contents.hasIn(path6) : false;
       }
       /**
        * Sets a value in this document. For `!!set`, `value` needs to be a
@@ -36766,13 +36766,13 @@ var require_Document = __commonJS({
        * Sets a value in this document. For `!!set`, `value` needs to be a
        * boolean to add/remove the item from the set.
        */
-      setIn(path4, value) {
-        if (Collection.isEmptyPath(path4)) {
+      setIn(path6, value) {
+        if (Collection.isEmptyPath(path6)) {
           this.contents = value;
         } else if (this.contents == null) {
-          this.contents = Collection.collectionFromPath(this.schema, Array.from(path4), value);
+          this.contents = Collection.collectionFromPath(this.schema, Array.from(path6), value);
         } else if (assertCollection(this.contents)) {
-          this.contents.setIn(path4, value);
+          this.contents.setIn(path6, value);
         }
       }
       /**
@@ -36820,11 +36820,11 @@ var require_Document = __commonJS({
           throw new Error(`With a null YAML version, the { schema: Schema } option is required`);
       }
       // json & jsonArg are only used from toJSON()
-      toJS({ json, jsonArg, mapAsMap, maxAliasCount, onAnchor, reviver } = {}) {
+      toJS({ json: json2, jsonArg, mapAsMap, maxAliasCount, onAnchor, reviver } = {}) {
         const ctx = {
           anchors: /* @__PURE__ */ new Map(),
           doc: this,
-          keep: !json,
+          keep: !json2,
           mapAsMap: mapAsMap === true,
           mapKeyWarned: false,
           maxAliasCount: typeof maxAliasCount === "number" ? maxAliasCount : 100
@@ -37367,8 +37367,8 @@ var require_resolve_flow_collection = __commonJS({
       if (ctx.atKey)
         ctx.atKey = false;
       let offset = fc.offset + fc.start.source.length;
-      for (let i = 0; i < fc.items.length; ++i) {
-        const collItem = fc.items[i];
+      for (let i2 = 0; i2 < fc.items.length; ++i2) {
+        const collItem = fc.items[i2];
         const { start, key, sep, value } = collItem;
         const props = resolveProps.resolveProps(start, {
           flow: fcName,
@@ -37381,9 +37381,9 @@ var require_resolve_flow_collection = __commonJS({
         });
         if (!props.found) {
           if (!props.anchor && !props.tag && !sep && !value) {
-            if (i === 0 && props.comma)
+            if (i2 === 0 && props.comma)
               onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
-            else if (i < fc.items.length - 1)
+            else if (i2 < fc.items.length - 1)
               onError(props.start, "UNEXPECTED_TOKEN", `Unexpected empty item in ${fcName}`);
             if (props.comment) {
               if (coll.comment)
@@ -37402,7 +37402,7 @@ var require_resolve_flow_collection = __commonJS({
               "Implicit keys of flow sequence pairs need to be on a single line"
             );
         }
-        if (i === 0) {
+        if (i2 === 0) {
           if (props.comma)
             onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
         } else {
@@ -37613,10 +37613,10 @@ var require_resolve_block_scalar = __commonJS({
       const type = header.mode === ">" ? Scalar.Scalar.BLOCK_FOLDED : Scalar.Scalar.BLOCK_LITERAL;
       const lines = scalar.source ? splitLines(scalar.source) : [];
       let chompStart = lines.length;
-      for (let i = lines.length - 1; i >= 0; --i) {
-        const content = lines[i][1];
+      for (let i2 = lines.length - 1; i2 >= 0; --i2) {
+        const content = lines[i2][1];
         if (content === "" || content === "\r")
-          chompStart = i;
+          chompStart = i2;
         else
           break;
       }
@@ -37630,8 +37630,8 @@ var require_resolve_block_scalar = __commonJS({
       let trimIndent = scalar.indent + header.indent;
       let offset = scalar.offset + header.length;
       let contentStart = 0;
-      for (let i = 0; i < chompStart; ++i) {
-        const [indent, content] = lines[i];
+      for (let i2 = 0; i2 < chompStart; ++i2) {
+        const [indent, content] = lines[i2];
         if (content === "" || content === "\r") {
           if (header.indent === 0 && indent.length > trimIndent)
             trimIndent = indent.length;
@@ -37642,7 +37642,7 @@ var require_resolve_block_scalar = __commonJS({
           }
           if (header.indent === 0)
             trimIndent = indent.length;
-          contentStart = i;
+          contentStart = i2;
           if (trimIndent === 0 && !ctx.atRoot) {
             const message = "Block scalar values in collections must be indented";
             onError(offset, "BAD_INDENT", message);
@@ -37651,17 +37651,17 @@ var require_resolve_block_scalar = __commonJS({
         }
         offset += indent.length + content.length + 1;
       }
-      for (let i = lines.length - 1; i >= chompStart; --i) {
-        if (lines[i][0].length > trimIndent)
-          chompStart = i + 1;
+      for (let i2 = lines.length - 1; i2 >= chompStart; --i2) {
+        if (lines[i2][0].length > trimIndent)
+          chompStart = i2 + 1;
       }
       let value = "";
       let sep = "";
       let prevMoreIndented = false;
-      for (let i = 0; i < contentStart; ++i)
-        value += lines[i][0].slice(trimIndent) + "\n";
-      for (let i = contentStart; i < chompStart; ++i) {
-        let [indent, content] = lines[i];
+      for (let i2 = 0; i2 < contentStart; ++i2)
+        value += lines[i2][0].slice(trimIndent) + "\n";
+      for (let i2 = contentStart; i2 < chompStart; ++i2) {
+        let [indent, content] = lines[i2];
         offset += indent.length + content.length + 1;
         const crlf = content[content.length - 1] === "\r";
         if (crlf)
@@ -37698,8 +37698,8 @@ var require_resolve_block_scalar = __commonJS({
         case "-":
           break;
         case "+":
-          for (let i = chompStart; i < lines.length; ++i)
-            value += "\n" + lines[i][0].slice(trimIndent);
+          for (let i2 = chompStart; i2 < lines.length; ++i2)
+            value += "\n" + lines[i2][0].slice(trimIndent);
           if (value[value.length - 1] !== "\n")
             value += "\n";
           break;
@@ -37719,8 +37719,8 @@ var require_resolve_block_scalar = __commonJS({
       let indent = 0;
       let chomp = "";
       let error = -1;
-      for (let i = 1; i < source.length; ++i) {
-        const ch = source[i];
+      for (let i2 = 1; i2 < source.length; ++i2) {
+        const ch = source[i2];
         if (!chomp && (ch === "-" || ch === "+"))
           chomp = ch;
         else {
@@ -37728,7 +37728,7 @@ var require_resolve_block_scalar = __commonJS({
           if (!indent && n)
             indent = n;
           else if (error === -1)
-            error = offset + i;
+            error = offset + i2;
         }
       }
       if (error !== -1)
@@ -37736,8 +37736,8 @@ var require_resolve_block_scalar = __commonJS({
       let hasSpace = false;
       let comment = "";
       let length = source.length;
-      for (let i = 1; i < props.length; ++i) {
-        const token = props[i];
+      for (let i2 = 1; i2 < props.length; ++i2) {
+        const token = props[i2];
         switch (token.type) {
           case "space":
             hasSpace = true;
@@ -37775,8 +37775,8 @@ var require_resolve_block_scalar = __commonJS({
       const m = first.match(/^( *)/);
       const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
       const lines = [line0];
-      for (let i = 1; i < split.length; i += 2)
-        lines.push([split[i], split[i + 1]]);
+      for (let i2 = 1; i2 < split.length; i2 += 2)
+        lines.push([split[i2], split[i2 + 1]]);
       return lines;
     }
     exports.resolveBlockScalar = resolveBlockScalar;
@@ -37894,43 +37894,43 @@ var require_resolve_flow_scalar = __commonJS({
     }
     function doubleQuotedValue(source, onError) {
       let res = "";
-      for (let i = 1; i < source.length - 1; ++i) {
-        const ch = source[i];
-        if (ch === "\r" && source[i + 1] === "\n")
+      for (let i2 = 1; i2 < source.length - 1; ++i2) {
+        const ch = source[i2];
+        if (ch === "\r" && source[i2 + 1] === "\n")
           continue;
         if (ch === "\n") {
-          const { fold, offset } = foldNewline(source, i);
+          const { fold, offset } = foldNewline(source, i2);
           res += fold;
-          i = offset;
+          i2 = offset;
         } else if (ch === "\\") {
-          let next = source[++i];
+          let next = source[++i2];
           const cc = escapeCodes[next];
           if (cc)
             res += cc;
           else if (next === "\n") {
-            next = source[i + 1];
+            next = source[i2 + 1];
             while (next === " " || next === "	")
-              next = source[++i + 1];
-          } else if (next === "\r" && source[i + 1] === "\n") {
-            next = source[++i + 1];
+              next = source[++i2 + 1];
+          } else if (next === "\r" && source[i2 + 1] === "\n") {
+            next = source[++i2 + 1];
             while (next === " " || next === "	")
-              next = source[++i + 1];
+              next = source[++i2 + 1];
           } else if (next === "x" || next === "u" || next === "U") {
             const length = { x: 2, u: 4, U: 8 }[next];
-            res += parseCharCode(source, i + 1, length, onError);
-            i += length;
+            res += parseCharCode(source, i2 + 1, length, onError);
+            i2 += length;
           } else {
-            const raw = source.substr(i - 1, 2);
-            onError(i - 1, "BAD_DQ_ESCAPE", `Invalid escape sequence ${raw}`);
+            const raw = source.substr(i2 - 1, 2);
+            onError(i2 - 1, "BAD_DQ_ESCAPE", `Invalid escape sequence ${raw}`);
             res += raw;
           }
         } else if (ch === " " || ch === "	") {
-          const wsStart = i;
-          let next = source[i + 1];
+          const wsStart = i2;
+          let next = source[i2 + 1];
           while (next === " " || next === "	")
-            next = source[++i + 1];
-          if (next !== "\n" && !(next === "\r" && source[i + 2] === "\n"))
-            res += i > wsStart ? source.slice(wsStart, i + 1) : ch;
+            next = source[++i2 + 1];
+          if (next !== "\n" && !(next === "\r" && source[i2 + 2] === "\n"))
+            res += i2 > wsStart ? source.slice(wsStart, i2 + 1) : ch;
         } else {
           res += ch;
         }
@@ -38090,8 +38090,8 @@ var require_util_empty_scalar_position = __commonJS({
     function emptyScalarPosition(offset, before, pos) {
       if (before) {
         pos ?? (pos = before.length);
-        for (let i = pos - 1; i >= 0; --i) {
-          let st = before[i];
+        for (let i2 = pos - 1; i2 >= 0; --i2) {
+          let st = before[i2];
           switch (st.type) {
             case "space":
             case "comment":
@@ -38099,10 +38099,10 @@ var require_util_empty_scalar_position = __commonJS({
               offset -= st.source.length;
               continue;
           }
-          st = before[++i];
+          st = before[++i2];
           while (st?.type === "space") {
             offset += st.source.length;
-            st = before[++i];
+            st = before[++i2];
           }
           break;
         }
@@ -38285,8 +38285,8 @@ var require_composer = __commonJS({
       let comment = "";
       let atComment = false;
       let afterEmptyLine = false;
-      for (let i = 0; i < prelude.length; ++i) {
-        const source = prelude[i];
+      for (let i2 = 0; i2 < prelude.length; ++i2) {
+        const source = prelude[i2];
         switch (source[0]) {
           case "#":
             comment += (comment === "" ? "" : afterEmptyLine ? "\n\n" : "\n") + (source.substring(1) || " ");
@@ -38294,8 +38294,8 @@ var require_composer = __commonJS({
             afterEmptyLine = false;
             break;
           case "%":
-            if (prelude[i + 1]?.[0] !== "#")
-              i += 1;
+            if (prelude[i2 + 1]?.[0] !== "#")
+              i2 += 1;
             atComment = false;
             break;
           default:
@@ -38729,9 +38729,9 @@ var require_cst_visit = __commonJS({
     visit.BREAK = BREAK;
     visit.SKIP = SKIP;
     visit.REMOVE = REMOVE;
-    visit.itemAtPath = (cst, path4) => {
+    visit.itemAtPath = (cst, path6) => {
       let item = cst;
-      for (const [field, index] of path4) {
+      for (const [field, index] of path6) {
         const tok = item?.[field];
         if (tok && "items" in tok) {
           item = tok.items[index];
@@ -38740,37 +38740,37 @@ var require_cst_visit = __commonJS({
       }
       return item;
     };
-    visit.parentCollection = (cst, path4) => {
-      const parent = visit.itemAtPath(cst, path4.slice(0, -1));
-      const field = path4[path4.length - 1][0];
+    visit.parentCollection = (cst, path6) => {
+      const parent = visit.itemAtPath(cst, path6.slice(0, -1));
+      const field = path6[path6.length - 1][0];
       const coll = parent?.[field];
       if (coll && "items" in coll)
         return coll;
       throw new Error("Parent collection not found");
     };
-    function _visit(path4, item, visitor) {
-      let ctrl = visitor(item, path4);
+    function _visit(path6, item, visitor) {
+      let ctrl = visitor(item, path6);
       if (typeof ctrl === "symbol")
         return ctrl;
       for (const field of ["key", "value"]) {
         const token = item[field];
         if (token && "items" in token) {
-          for (let i = 0; i < token.items.length; ++i) {
-            const ci = _visit(Object.freeze(path4.concat([[field, i]])), token.items[i], visitor);
+          for (let i2 = 0; i2 < token.items.length; ++i2) {
+            const ci = _visit(Object.freeze(path6.concat([[field, i2]])), token.items[i2], visitor);
             if (typeof ci === "number")
-              i = ci - 1;
+              i2 = ci - 1;
             else if (ci === BREAK)
               return BREAK;
             else if (ci === REMOVE) {
-              token.items.splice(i, 1);
-              i -= 1;
+              token.items.splice(i2, 1);
+              i2 -= 1;
             }
           }
           if (typeof ctrl === "function" && field === "key")
-            ctrl = ctrl(item, path4);
+            ctrl = ctrl(item, path6);
         }
       }
-      return typeof ctrl === "function" ? ctrl(item, path4) : ctrl;
+      return typeof ctrl === "function" ? ctrl(item, path6) : ctrl;
     }
     exports.visit = visit;
   }
@@ -38933,14 +38933,14 @@ var require_lexer = __commonJS({
           next = yield* this.parseNext(next);
       }
       atLineEnd() {
-        let i = this.pos;
-        let ch = this.buffer[i];
+        let i2 = this.pos;
+        let ch = this.buffer[i2];
         while (ch === " " || ch === "	")
-          ch = this.buffer[++i];
+          ch = this.buffer[++i2];
         if (!ch || ch === "#" || ch === "\n")
           return true;
         if (ch === "\r")
-          return this.buffer[i + 1] === "\n";
+          return this.buffer[i2 + 1] === "\n";
         return false;
       }
       charAt(n) {
@@ -39235,9 +39235,9 @@ var require_lexer = __commonJS({
       *parseBlockScalarHeader() {
         this.blockScalarIndent = -1;
         this.blockScalarKeep = false;
-        let i = this.pos;
+        let i2 = this.pos;
         while (true) {
-          const ch = this.buffer[++i];
+          const ch = this.buffer[++i2];
           if (ch === "+")
             this.blockScalarKeep = true;
           else if (ch > "0" && ch <= "9")
@@ -39251,17 +39251,17 @@ var require_lexer = __commonJS({
         let nl = this.pos - 1;
         let indent = 0;
         let ch;
-        loop: for (let i2 = this.pos; ch = this.buffer[i2]; ++i2) {
+        loop: for (let i3 = this.pos; ch = this.buffer[i3]; ++i3) {
           switch (ch) {
             case " ":
               indent += 1;
               break;
             case "\n":
-              nl = i2;
+              nl = i3;
               indent = 0;
               break;
             case "\r": {
-              const next = this.buffer[i2 + 1];
+              const next = this.buffer[i3 + 1];
               if (!next && !this.atEnd)
                 return this.setNext("block-scalar");
               if (next === "\n")
@@ -39292,25 +39292,25 @@ var require_lexer = __commonJS({
             nl = this.buffer.length;
           }
         }
-        let i = nl + 1;
-        ch = this.buffer[i];
+        let i2 = nl + 1;
+        ch = this.buffer[i2];
         while (ch === " ")
-          ch = this.buffer[++i];
+          ch = this.buffer[++i2];
         if (ch === "	") {
           while (ch === "	" || ch === " " || ch === "\r" || ch === "\n")
-            ch = this.buffer[++i];
-          nl = i - 1;
+            ch = this.buffer[++i2];
+          nl = i2 - 1;
         } else if (!this.blockScalarKeep) {
           do {
-            let i2 = nl - 1;
-            let ch2 = this.buffer[i2];
+            let i3 = nl - 1;
+            let ch2 = this.buffer[i3];
             if (ch2 === "\r")
-              ch2 = this.buffer[--i2];
-            const lastChar = i2;
+              ch2 = this.buffer[--i3];
+            const lastChar = i3;
             while (ch2 === " ")
-              ch2 = this.buffer[--i2];
-            if (ch2 === "\n" && i2 >= this.pos && i2 + 1 + indent > lastChar)
-              nl = i2;
+              ch2 = this.buffer[--i3];
+            if (ch2 === "\n" && i3 >= this.pos && i3 + 1 + indent > lastChar)
+              nl = i3;
             else
               break;
           } while (true);
@@ -39322,36 +39322,36 @@ var require_lexer = __commonJS({
       *parsePlainScalar() {
         const inFlow = this.flowLevel > 0;
         let end = this.pos - 1;
-        let i = this.pos - 1;
+        let i2 = this.pos - 1;
         let ch;
-        while (ch = this.buffer[++i]) {
+        while (ch = this.buffer[++i2]) {
           if (ch === ":") {
-            const next = this.buffer[i + 1];
+            const next = this.buffer[i2 + 1];
             if (isEmpty(next) || inFlow && flowIndicatorChars.has(next))
               break;
-            end = i;
+            end = i2;
           } else if (isEmpty(ch)) {
-            let next = this.buffer[i + 1];
+            let next = this.buffer[i2 + 1];
             if (ch === "\r") {
               if (next === "\n") {
-                i += 1;
+                i2 += 1;
                 ch = "\n";
-                next = this.buffer[i + 1];
+                next = this.buffer[i2 + 1];
               } else
-                end = i;
+                end = i2;
             }
             if (next === "#" || inFlow && flowIndicatorChars.has(next))
               break;
             if (ch === "\n") {
-              const cs = this.continueScalar(i + 1);
+              const cs = this.continueScalar(i2 + 1);
               if (cs === -1)
                 break;
-              i = Math.max(i, cs - 2);
+              i2 = Math.max(i2, cs - 2);
             }
           } else {
             if (inFlow && flowIndicatorChars.has(ch))
               break;
-            end = i;
+            end = i2;
           }
         }
         if (!ch && !this.atEnd)
@@ -39368,8 +39368,8 @@ var require_lexer = __commonJS({
         }
         return 0;
       }
-      *pushToIndex(i, allowEmpty) {
-        const s = this.buffer.slice(this.pos, i);
+      *pushToIndex(i2, allowEmpty) {
+        const s = this.buffer.slice(this.pos, i2);
         if (s) {
           yield s;
           this.pos += s.length;
@@ -39404,23 +39404,23 @@ var require_lexer = __commonJS({
       }
       *pushTag() {
         if (this.charAt(1) === "<") {
-          let i = this.pos + 2;
-          let ch = this.buffer[i];
+          let i2 = this.pos + 2;
+          let ch = this.buffer[i2];
           while (!isEmpty(ch) && ch !== ">")
-            ch = this.buffer[++i];
-          return yield* this.pushToIndex(ch === ">" ? i + 1 : i, false);
+            ch = this.buffer[++i2];
+          return yield* this.pushToIndex(ch === ">" ? i2 + 1 : i2, false);
         } else {
-          let i = this.pos + 1;
-          let ch = this.buffer[i];
+          let i2 = this.pos + 1;
+          let ch = this.buffer[i2];
           while (ch) {
             if (tagChars.has(ch))
-              ch = this.buffer[++i];
-            else if (ch === "%" && hexDigits.has(this.buffer[i + 1]) && hexDigits.has(this.buffer[i + 2])) {
-              ch = this.buffer[i += 3];
+              ch = this.buffer[++i2];
+            else if (ch === "%" && hexDigits.has(this.buffer[i2 + 1]) && hexDigits.has(this.buffer[i2 + 2])) {
+              ch = this.buffer[i2 += 3];
             } else
               break;
           }
-          return yield* this.pushToIndex(i, false);
+          return yield* this.pushToIndex(i2, false);
         }
       }
       *pushNewline() {
@@ -39433,24 +39433,24 @@ var require_lexer = __commonJS({
           return 0;
       }
       *pushSpaces(allowTabs) {
-        let i = this.pos - 1;
+        let i2 = this.pos - 1;
         let ch;
         do {
-          ch = this.buffer[++i];
+          ch = this.buffer[++i2];
         } while (ch === " " || allowTabs && ch === "	");
-        const n = i - this.pos;
+        const n = i2 - this.pos;
         if (n > 0) {
           yield this.buffer.substr(this.pos, n);
-          this.pos = i;
+          this.pos = i2;
         }
         return n;
       }
       *pushUntil(test) {
-        let i = this.pos;
-        let ch = this.buffer[i];
+        let i2 = this.pos;
+        let ch = this.buffer[i2];
         while (!test(ch))
-          ch = this.buffer[++i];
-        return yield* this.pushToIndex(i, false);
+          ch = this.buffer[++i2];
+        return yield* this.pushToIndex(i2, false);
       }
     };
     exports.Lexer = Lexer;
@@ -39496,20 +39496,20 @@ var require_parser = __commonJS({
     var cst = require_cst();
     var lexer2 = require_lexer();
     function includesToken(list2, type) {
-      for (let i = 0; i < list2.length; ++i)
-        if (list2[i].type === type)
+      for (let i2 = 0; i2 < list2.length; ++i2)
+        if (list2[i2].type === type)
           return true;
       return false;
     }
     function findNonEmptyIndex(list2) {
-      for (let i = 0; i < list2.length; ++i) {
-        switch (list2[i].type) {
+      for (let i2 = 0; i2 < list2.length; ++i2) {
+        switch (list2[i2].type) {
           case "space":
           case "comment":
           case "newline":
             break;
           default:
-            return i;
+            return i2;
         }
       }
       return -1;
@@ -39544,9 +39544,9 @@ var require_parser = __commonJS({
     function getFirstKeyStartProps(prev) {
       if (prev.length === 0)
         return [];
-      let i = prev.length;
-      loop: while (--i >= 0) {
-        switch (prev[i].type) {
+      let i2 = prev.length;
+      loop: while (--i2 >= 0) {
+        switch (prev[i2].type) {
           case "doc-start":
           case "explicit-key-ind":
           case "map-value-ind":
@@ -39555,9 +39555,9 @@ var require_parser = __commonJS({
             break loop;
         }
       }
-      while (prev[++i]?.type === "space") {
+      while (prev[++i2]?.type === "space") {
       }
-      return prev.splice(i, prev.length);
+      return prev.splice(i2, prev.length);
     }
     function fixFlowSeqItems(fc) {
       if (fc.start.type === "flow-seq-start") {
@@ -39943,11 +39943,11 @@ var require_parser = __commonJS({
           let start = [];
           if (atNextItem && it.sep && !it.value) {
             const nl = [];
-            for (let i = 0; i < it.sep.length; ++i) {
-              const st = it.sep[i];
+            for (let i2 = 0; i2 < it.sep.length; ++i2) {
+              const st = it.sep[i2];
               switch (st.type) {
                 case "newline":
-                  nl.push(i);
+                  nl.push(i2);
                   break;
                 case "space":
                   break;
@@ -40055,14 +40055,14 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs4 = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start, key: fs3, sep: [] });
+                map.items.push({ start, key: fs4, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
-                this.stack.push(fs3);
+                this.stack.push(fs4);
               } else {
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs4, sep: [] });
                 this.onKeyLine = true;
               }
               return;
@@ -40190,13 +40190,13 @@ var require_parser = __commonJS({
             case "scalar":
             case "single-quoted-scalar":
             case "double-quoted-scalar": {
-              const fs3 = this.flowScalar(this.type);
+              const fs4 = this.flowScalar(this.type);
               if (!it || it.value)
-                fc.items.push({ start: [], key: fs3, sep: [] });
+                fc.items.push({ start: [], key: fs4, sep: [] });
               else if (it.sep)
-                this.stack.push(fs3);
+                this.stack.push(fs4);
               else
-                Object.assign(it, { key: fs3, sep: [] });
+                Object.assign(it, { key: fs4, sep: [] });
               return;
             }
             case "flow-map-end":
@@ -40504,6 +40504,1393 @@ var require_dist = __commonJS({
   }
 });
 
+// node_modules/graceful-fs/polyfills.js
+var require_polyfills = __commonJS({
+  "node_modules/graceful-fs/polyfills.js"(exports, module) {
+    "use strict";
+    var constants2 = __require("constants");
+    var origCwd = process.cwd;
+    var cwd2 = null;
+    var platform2 = process.env.GRACEFUL_FS_PLATFORM || process.platform;
+    process.cwd = function() {
+      if (!cwd2)
+        cwd2 = origCwd.call(process);
+      return cwd2;
+    };
+    try {
+      process.cwd();
+    } catch (er) {
+    }
+    if (typeof process.chdir === "function") {
+      chdir = process.chdir;
+      process.chdir = function(d) {
+        cwd2 = null;
+        chdir.call(process, d);
+      };
+      if (Object.setPrototypeOf) Object.setPrototypeOf(process.chdir, chdir);
+    }
+    var chdir;
+    module.exports = patch;
+    function patch(fs4) {
+      if (constants2.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
+        patchLchmod(fs4);
+      }
+      if (!fs4.lutimes) {
+        patchLutimes(fs4);
+      }
+      fs4.chown = chownFix(fs4.chown);
+      fs4.fchown = chownFix(fs4.fchown);
+      fs4.lchown = chownFix(fs4.lchown);
+      fs4.chmod = chmodFix(fs4.chmod);
+      fs4.fchmod = chmodFix(fs4.fchmod);
+      fs4.lchmod = chmodFix(fs4.lchmod);
+      fs4.chownSync = chownFixSync(fs4.chownSync);
+      fs4.fchownSync = chownFixSync(fs4.fchownSync);
+      fs4.lchownSync = chownFixSync(fs4.lchownSync);
+      fs4.chmodSync = chmodFixSync(fs4.chmodSync);
+      fs4.fchmodSync = chmodFixSync(fs4.fchmodSync);
+      fs4.lchmodSync = chmodFixSync(fs4.lchmodSync);
+      fs4.stat = statFix(fs4.stat);
+      fs4.fstat = statFix(fs4.fstat);
+      fs4.lstat = statFix(fs4.lstat);
+      fs4.statSync = statFixSync(fs4.statSync);
+      fs4.fstatSync = statFixSync(fs4.fstatSync);
+      fs4.lstatSync = statFixSync(fs4.lstatSync);
+      if (fs4.chmod && !fs4.lchmod) {
+        fs4.lchmod = function(path6, mode, cb) {
+          if (cb) process.nextTick(cb);
+        };
+        fs4.lchmodSync = function() {
+        };
+      }
+      if (fs4.chown && !fs4.lchown) {
+        fs4.lchown = function(path6, uid, gid, cb) {
+          if (cb) process.nextTick(cb);
+        };
+        fs4.lchownSync = function() {
+        };
+      }
+      if (platform2 === "win32") {
+        fs4.rename = typeof fs4.rename !== "function" ? fs4.rename : (function(fs$rename) {
+          function rename(from, to, cb) {
+            var start = Date.now();
+            var backoff = 0;
+            fs$rename(from, to, function CB(er) {
+              if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
+                setTimeout(function() {
+                  fs4.stat(to, function(stater, st) {
+                    if (stater && stater.code === "ENOENT")
+                      fs$rename(from, to, CB);
+                    else
+                      cb(er);
+                  });
+                }, backoff);
+                if (backoff < 100)
+                  backoff += 10;
+                return;
+              }
+              if (cb) cb(er);
+            });
+          }
+          if (Object.setPrototypeOf) Object.setPrototypeOf(rename, fs$rename);
+          return rename;
+        })(fs4.rename);
+      }
+      fs4.read = typeof fs4.read !== "function" ? fs4.read : (function(fs$read) {
+        function read(fd2, buffer, offset, length, position, callback_) {
+          var callback;
+          if (callback_ && typeof callback_ === "function") {
+            var eagCounter = 0;
+            callback = function(er, _, __) {
+              if (er && er.code === "EAGAIN" && eagCounter < 10) {
+                eagCounter++;
+                return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
+              }
+              callback_.apply(this, arguments);
+            };
+          }
+          return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
+        }
+        if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
+        return read;
+      })(fs4.read);
+      fs4.readSync = typeof fs4.readSync !== "function" ? fs4.readSync : /* @__PURE__ */ (function(fs$readSync) {
+        return function(fd2, buffer, offset, length, position) {
+          var eagCounter = 0;
+          while (true) {
+            try {
+              return fs$readSync.call(fs4, fd2, buffer, offset, length, position);
+            } catch (er) {
+              if (er.code === "EAGAIN" && eagCounter < 10) {
+                eagCounter++;
+                continue;
+              }
+              throw er;
+            }
+          }
+        };
+      })(fs4.readSync);
+      function patchLchmod(fs5) {
+        fs5.lchmod = function(path6, mode, callback) {
+          fs5.open(
+            path6,
+            constants2.O_WRONLY | constants2.O_SYMLINK,
+            mode,
+            function(err2, fd2) {
+              if (err2) {
+                if (callback) callback(err2);
+                return;
+              }
+              fs5.fchmod(fd2, mode, function(err3) {
+                fs5.close(fd2, function(err22) {
+                  if (callback) callback(err3 || err22);
+                });
+              });
+            }
+          );
+        };
+        fs5.lchmodSync = function(path6, mode) {
+          var fd2 = fs5.openSync(path6, constants2.O_WRONLY | constants2.O_SYMLINK, mode);
+          var threw = true;
+          var ret;
+          try {
+            ret = fs5.fchmodSync(fd2, mode);
+            threw = false;
+          } finally {
+            if (threw) {
+              try {
+                fs5.closeSync(fd2);
+              } catch (er) {
+              }
+            } else {
+              fs5.closeSync(fd2);
+            }
+          }
+          return ret;
+        };
+      }
+      function patchLutimes(fs5) {
+        if (constants2.hasOwnProperty("O_SYMLINK") && fs5.futimes) {
+          fs5.lutimes = function(path6, at, mt, cb) {
+            fs5.open(path6, constants2.O_SYMLINK, function(er, fd2) {
+              if (er) {
+                if (cb) cb(er);
+                return;
+              }
+              fs5.futimes(fd2, at, mt, function(er2) {
+                fs5.close(fd2, function(er22) {
+                  if (cb) cb(er2 || er22);
+                });
+              });
+            });
+          };
+          fs5.lutimesSync = function(path6, at, mt) {
+            var fd2 = fs5.openSync(path6, constants2.O_SYMLINK);
+            var ret;
+            var threw = true;
+            try {
+              ret = fs5.futimesSync(fd2, at, mt);
+              threw = false;
+            } finally {
+              if (threw) {
+                try {
+                  fs5.closeSync(fd2);
+                } catch (er) {
+                }
+              } else {
+                fs5.closeSync(fd2);
+              }
+            }
+            return ret;
+          };
+        } else if (fs5.futimes) {
+          fs5.lutimes = function(_a2, _b2, _c, cb) {
+            if (cb) process.nextTick(cb);
+          };
+          fs5.lutimesSync = function() {
+          };
+        }
+      }
+      function chmodFix(orig) {
+        if (!orig) return orig;
+        return function(target, mode, cb) {
+          return orig.call(fs4, target, mode, function(er) {
+            if (chownErOk(er)) er = null;
+            if (cb) cb.apply(this, arguments);
+          });
+        };
+      }
+      function chmodFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, mode) {
+          try {
+            return orig.call(fs4, target, mode);
+          } catch (er) {
+            if (!chownErOk(er)) throw er;
+          }
+        };
+      }
+      function chownFix(orig) {
+        if (!orig) return orig;
+        return function(target, uid, gid, cb) {
+          return orig.call(fs4, target, uid, gid, function(er) {
+            if (chownErOk(er)) er = null;
+            if (cb) cb.apply(this, arguments);
+          });
+        };
+      }
+      function chownFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, uid, gid) {
+          try {
+            return orig.call(fs4, target, uid, gid);
+          } catch (er) {
+            if (!chownErOk(er)) throw er;
+          }
+        };
+      }
+      function statFix(orig) {
+        if (!orig) return orig;
+        return function(target, options2, cb) {
+          if (typeof options2 === "function") {
+            cb = options2;
+            options2 = null;
+          }
+          function callback(er, stats) {
+            if (stats) {
+              if (stats.uid < 0) stats.uid += 4294967296;
+              if (stats.gid < 0) stats.gid += 4294967296;
+            }
+            if (cb) cb.apply(this, arguments);
+          }
+          return options2 ? orig.call(fs4, target, options2, callback) : orig.call(fs4, target, callback);
+        };
+      }
+      function statFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, options2) {
+          var stats = options2 ? orig.call(fs4, target, options2) : orig.call(fs4, target);
+          if (stats) {
+            if (stats.uid < 0) stats.uid += 4294967296;
+            if (stats.gid < 0) stats.gid += 4294967296;
+          }
+          return stats;
+        };
+      }
+      function chownErOk(er) {
+        if (!er)
+          return true;
+        if (er.code === "ENOSYS")
+          return true;
+        var nonroot = !process.getuid || process.getuid() !== 0;
+        if (nonroot) {
+          if (er.code === "EINVAL" || er.code === "EPERM")
+            return true;
+        }
+        return false;
+      }
+    }
+  }
+});
+
+// node_modules/graceful-fs/legacy-streams.js
+var require_legacy_streams = __commonJS({
+  "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
+    "use strict";
+    var Stream2 = __require("stream").Stream;
+    module.exports = legacy;
+    function legacy(fs4) {
+      return {
+        ReadStream,
+        WriteStream
+      };
+      function ReadStream(path6, options2) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path6, options2);
+        Stream2.call(this);
+        var self = this;
+        this.path = path6;
+        this.fd = null;
+        this.readable = true;
+        this.paused = false;
+        this.flags = "r";
+        this.mode = 438;
+        this.bufferSize = 64 * 1024;
+        options2 = options2 || {};
+        var keys = Object.keys(options2);
+        for (var index = 0, length = keys.length; index < length; index++) {
+          var key = keys[index];
+          this[key] = options2[key];
+        }
+        if (this.encoding) this.setEncoding(this.encoding);
+        if (this.start !== void 0) {
+          if ("number" !== typeof this.start) {
+            throw TypeError("start must be a Number");
+          }
+          if (this.end === void 0) {
+            this.end = Infinity;
+          } else if ("number" !== typeof this.end) {
+            throw TypeError("end must be a Number");
+          }
+          if (this.start > this.end) {
+            throw new Error("start must be <= end");
+          }
+          this.pos = this.start;
+        }
+        if (this.fd !== null) {
+          process.nextTick(function() {
+            self._read();
+          });
+          return;
+        }
+        fs4.open(this.path, this.flags, this.mode, function(err2, fd2) {
+          if (err2) {
+            self.emit("error", err2);
+            self.readable = false;
+            return;
+          }
+          self.fd = fd2;
+          self.emit("open", fd2);
+          self._read();
+        });
+      }
+      function WriteStream(path6, options2) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path6, options2);
+        Stream2.call(this);
+        this.path = path6;
+        this.fd = null;
+        this.writable = true;
+        this.flags = "w";
+        this.encoding = "binary";
+        this.mode = 438;
+        this.bytesWritten = 0;
+        options2 = options2 || {};
+        var keys = Object.keys(options2);
+        for (var index = 0, length = keys.length; index < length; index++) {
+          var key = keys[index];
+          this[key] = options2[key];
+        }
+        if (this.start !== void 0) {
+          if ("number" !== typeof this.start) {
+            throw TypeError("start must be a Number");
+          }
+          if (this.start < 0) {
+            throw new Error("start must be >= zero");
+          }
+          this.pos = this.start;
+        }
+        this.busy = false;
+        this._queue = [];
+        if (this.fd === null) {
+          this._open = fs4.open;
+          this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
+          this.flush();
+        }
+      }
+    }
+  }
+});
+
+// node_modules/graceful-fs/clone.js
+var require_clone = __commonJS({
+  "node_modules/graceful-fs/clone.js"(exports, module) {
+    "use strict";
+    module.exports = clone;
+    var getPrototypeOf = Object.getPrototypeOf || function(obj) {
+      return obj.__proto__;
+    };
+    function clone(obj) {
+      if (obj === null || typeof obj !== "object")
+        return obj;
+      if (obj instanceof Object)
+        var copy = { __proto__: getPrototypeOf(obj) };
+      else
+        var copy = /* @__PURE__ */ Object.create(null);
+      Object.getOwnPropertyNames(obj).forEach(function(key) {
+        Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor(obj, key));
+      });
+      return copy;
+    }
+  }
+});
+
+// node_modules/graceful-fs/graceful-fs.js
+var require_graceful_fs = __commonJS({
+  "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
+    "use strict";
+    var fs4 = __require("fs");
+    var polyfills = require_polyfills();
+    var legacy = require_legacy_streams();
+    var clone = require_clone();
+    var util = __require("util");
+    var gracefulQueue;
+    var previousSymbol;
+    if (typeof Symbol === "function" && typeof Symbol.for === "function") {
+      gracefulQueue = /* @__PURE__ */ Symbol.for("graceful-fs.queue");
+      previousSymbol = /* @__PURE__ */ Symbol.for("graceful-fs.previous");
+    } else {
+      gracefulQueue = "___graceful-fs.queue";
+      previousSymbol = "___graceful-fs.previous";
+    }
+    function noop2() {
+    }
+    function publishQueue(context, queue2) {
+      Object.defineProperty(context, gracefulQueue, {
+        get: function() {
+          return queue2;
+        }
+      });
+    }
+    var debug = noop2;
+    if (util.debuglog)
+      debug = util.debuglog("gfs4");
+    else if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || ""))
+      debug = function() {
+        var m = util.format.apply(util, arguments);
+        m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
+        console.error(m);
+      };
+    if (!fs4[gracefulQueue]) {
+      queue = global[gracefulQueue] || [];
+      publishQueue(fs4, queue);
+      fs4.close = (function(fs$close) {
+        function close(fd2, cb) {
+          return fs$close.call(fs4, fd2, function(err2) {
+            if (!err2) {
+              resetQueue();
+            }
+            if (typeof cb === "function")
+              cb.apply(this, arguments);
+          });
+        }
+        Object.defineProperty(close, previousSymbol, {
+          value: fs$close
+        });
+        return close;
+      })(fs4.close);
+      fs4.closeSync = (function(fs$closeSync) {
+        function closeSync(fd2) {
+          fs$closeSync.apply(fs4, arguments);
+          resetQueue();
+        }
+        Object.defineProperty(closeSync, previousSymbol, {
+          value: fs$closeSync
+        });
+        return closeSync;
+      })(fs4.closeSync);
+      if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
+        process.on("exit", function() {
+          debug(fs4[gracefulQueue]);
+          __require("assert").equal(fs4[gracefulQueue].length, 0);
+        });
+      }
+    }
+    var queue;
+    if (!global[gracefulQueue]) {
+      publishQueue(global, fs4[gracefulQueue]);
+    }
+    module.exports = patch(clone(fs4));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs4.__patched) {
+      module.exports = patch(fs4);
+      fs4.__patched = true;
+    }
+    function patch(fs5) {
+      polyfills(fs5);
+      fs5.gracefulify = patch;
+      fs5.createReadStream = createReadStream;
+      fs5.createWriteStream = createWriteStream;
+      var fs$readFile = fs5.readFile;
+      fs5.readFile = readFile;
+      function readFile(path6, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$readFile(path6, options2, cb);
+        function go$readFile(path7, options3, cb2, startTime) {
+          return fs$readFile(path7, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$readFile, [path7, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$writeFile = fs5.writeFile;
+      fs5.writeFile = writeFile;
+      function writeFile(path6, data, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$writeFile(path6, data, options2, cb);
+        function go$writeFile(path7, data2, options3, cb2, startTime) {
+          return fs$writeFile(path7, data2, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$writeFile, [path7, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$appendFile = fs5.appendFile;
+      if (fs$appendFile)
+        fs5.appendFile = appendFile;
+      function appendFile(path6, data, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$appendFile(path6, data, options2, cb);
+        function go$appendFile(path7, data2, options3, cb2, startTime) {
+          return fs$appendFile(path7, data2, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$appendFile, [path7, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$copyFile = fs5.copyFile;
+      if (fs$copyFile)
+        fs5.copyFile = copyFile;
+      function copyFile(src, dest, flags, cb) {
+        if (typeof flags === "function") {
+          cb = flags;
+          flags = 0;
+        }
+        return go$copyFile(src, dest, flags, cb);
+        function go$copyFile(src2, dest2, flags2, cb2, startTime) {
+          return fs$copyFile(src2, dest2, flags2, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$copyFile, [src2, dest2, flags2, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$readdir = fs5.readdir;
+      fs5.readdir = readdir;
+      var noReaddirOptionVersions = /^v[0-5]\./;
+      function readdir(path6, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path7, options3, cb2, startTime) {
+          return fs$readdir(path7, fs$readdirCallback(
+            path7,
+            options3,
+            cb2,
+            startTime
+          ));
+        } : function go$readdir2(path7, options3, cb2, startTime) {
+          return fs$readdir(path7, options3, fs$readdirCallback(
+            path7,
+            options3,
+            cb2,
+            startTime
+          ));
+        };
+        return go$readdir(path6, options2, cb);
+        function fs$readdirCallback(path7, options3, cb2, startTime) {
+          return function(err2, files) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([
+                go$readdir,
+                [path7, options3, cb2],
+                err2,
+                startTime || Date.now(),
+                Date.now()
+              ]);
+            else {
+              if (files && files.sort)
+                files.sort();
+              if (typeof cb2 === "function")
+                cb2.call(this, err2, files);
+            }
+          };
+        }
+      }
+      if (process.version.substr(0, 4) === "v0.8") {
+        var legStreams = legacy(fs5);
+        ReadStream = legStreams.ReadStream;
+        WriteStream = legStreams.WriteStream;
+      }
+      var fs$ReadStream = fs5.ReadStream;
+      if (fs$ReadStream) {
+        ReadStream.prototype = Object.create(fs$ReadStream.prototype);
+        ReadStream.prototype.open = ReadStream$open;
+      }
+      var fs$WriteStream = fs5.WriteStream;
+      if (fs$WriteStream) {
+        WriteStream.prototype = Object.create(fs$WriteStream.prototype);
+        WriteStream.prototype.open = WriteStream$open;
+      }
+      Object.defineProperty(fs5, "ReadStream", {
+        get: function() {
+          return ReadStream;
+        },
+        set: function(val) {
+          ReadStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      Object.defineProperty(fs5, "WriteStream", {
+        get: function() {
+          return WriteStream;
+        },
+        set: function(val) {
+          WriteStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      var FileReadStream = ReadStream;
+      Object.defineProperty(fs5, "FileReadStream", {
+        get: function() {
+          return FileReadStream;
+        },
+        set: function(val) {
+          FileReadStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      var FileWriteStream = WriteStream;
+      Object.defineProperty(fs5, "FileWriteStream", {
+        get: function() {
+          return FileWriteStream;
+        },
+        set: function(val) {
+          FileWriteStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      function ReadStream(path6, options2) {
+        if (this instanceof ReadStream)
+          return fs$ReadStream.apply(this, arguments), this;
+        else
+          return ReadStream.apply(Object.create(ReadStream.prototype), arguments);
+      }
+      function ReadStream$open() {
+        var that = this;
+        open(that.path, that.flags, that.mode, function(err2, fd2) {
+          if (err2) {
+            if (that.autoClose)
+              that.destroy();
+            that.emit("error", err2);
+          } else {
+            that.fd = fd2;
+            that.emit("open", fd2);
+            that.read();
+          }
+        });
+      }
+      function WriteStream(path6, options2) {
+        if (this instanceof WriteStream)
+          return fs$WriteStream.apply(this, arguments), this;
+        else
+          return WriteStream.apply(Object.create(WriteStream.prototype), arguments);
+      }
+      function WriteStream$open() {
+        var that = this;
+        open(that.path, that.flags, that.mode, function(err2, fd2) {
+          if (err2) {
+            that.destroy();
+            that.emit("error", err2);
+          } else {
+            that.fd = fd2;
+            that.emit("open", fd2);
+          }
+        });
+      }
+      function createReadStream(path6, options2) {
+        return new fs5.ReadStream(path6, options2);
+      }
+      function createWriteStream(path6, options2) {
+        return new fs5.WriteStream(path6, options2);
+      }
+      var fs$open = fs5.open;
+      fs5.open = open;
+      function open(path6, flags, mode, cb) {
+        if (typeof mode === "function")
+          cb = mode, mode = null;
+        return go$open(path6, flags, mode, cb);
+        function go$open(path7, flags2, mode2, cb2, startTime) {
+          return fs$open(path7, flags2, mode2, function(err2, fd2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$open, [path7, flags2, mode2, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      return fs5;
+    }
+    function enqueue(elem) {
+      debug("ENQUEUE", elem[0].name, elem[1]);
+      fs4[gracefulQueue].push(elem);
+      retry();
+    }
+    var retryTimer;
+    function resetQueue() {
+      var now = Date.now();
+      for (var i2 = 0; i2 < fs4[gracefulQueue].length; ++i2) {
+        if (fs4[gracefulQueue][i2].length > 2) {
+          fs4[gracefulQueue][i2][3] = now;
+          fs4[gracefulQueue][i2][4] = now;
+        }
+      }
+      retry();
+    }
+    function retry() {
+      clearTimeout(retryTimer);
+      retryTimer = void 0;
+      if (fs4[gracefulQueue].length === 0)
+        return;
+      var elem = fs4[gracefulQueue].shift();
+      var fn = elem[0];
+      var args = elem[1];
+      var err2 = elem[2];
+      var startTime = elem[3];
+      var lastTime = elem[4];
+      if (startTime === void 0) {
+        debug("RETRY", fn.name, args);
+        fn.apply(null, args);
+      } else if (Date.now() - startTime >= 6e4) {
+        debug("TIMEOUT", fn.name, args);
+        var cb = args.pop();
+        if (typeof cb === "function")
+          cb.call(null, err2);
+      } else {
+        var sinceAttempt = Date.now() - lastTime;
+        var sinceStart = Math.max(lastTime - startTime, 1);
+        var desiredDelay = Math.min(sinceStart * 1.2, 100);
+        if (sinceAttempt >= desiredDelay) {
+          debug("RETRY", fn.name, args);
+          fn.apply(null, args.concat([startTime]));
+        } else {
+          fs4[gracefulQueue].push(elem);
+        }
+      }
+      if (retryTimer === void 0) {
+        retryTimer = setTimeout(retry, 0);
+      }
+    }
+  }
+});
+
+// node_modules/retry/lib/retry_operation.js
+var require_retry_operation = __commonJS({
+  "node_modules/retry/lib/retry_operation.js"(exports, module) {
+    "use strict";
+    function RetryOperation(timeouts, options2) {
+      if (typeof options2 === "boolean") {
+        options2 = { forever: options2 };
+      }
+      this._originalTimeouts = JSON.parse(JSON.stringify(timeouts));
+      this._timeouts = timeouts;
+      this._options = options2 || {};
+      this._maxRetryTime = options2 && options2.maxRetryTime || Infinity;
+      this._fn = null;
+      this._errors = [];
+      this._attempts = 1;
+      this._operationTimeout = null;
+      this._operationTimeoutCb = null;
+      this._timeout = null;
+      this._operationStart = null;
+      if (this._options.forever) {
+        this._cachedTimeouts = this._timeouts.slice(0);
+      }
+    }
+    module.exports = RetryOperation;
+    RetryOperation.prototype.reset = function() {
+      this._attempts = 1;
+      this._timeouts = this._originalTimeouts;
+    };
+    RetryOperation.prototype.stop = function() {
+      if (this._timeout) {
+        clearTimeout(this._timeout);
+      }
+      this._timeouts = [];
+      this._cachedTimeouts = null;
+    };
+    RetryOperation.prototype.retry = function(err2) {
+      if (this._timeout) {
+        clearTimeout(this._timeout);
+      }
+      if (!err2) {
+        return false;
+      }
+      var currentTime = (/* @__PURE__ */ new Date()).getTime();
+      if (err2 && currentTime - this._operationStart >= this._maxRetryTime) {
+        this._errors.unshift(new Error("RetryOperation timeout occurred"));
+        return false;
+      }
+      this._errors.push(err2);
+      var timeout = this._timeouts.shift();
+      if (timeout === void 0) {
+        if (this._cachedTimeouts) {
+          this._errors.splice(this._errors.length - 1, this._errors.length);
+          this._timeouts = this._cachedTimeouts.slice(0);
+          timeout = this._timeouts.shift();
+        } else {
+          return false;
+        }
+      }
+      var self = this;
+      var timer = setTimeout(function() {
+        self._attempts++;
+        if (self._operationTimeoutCb) {
+          self._timeout = setTimeout(function() {
+            self._operationTimeoutCb(self._attempts);
+          }, self._operationTimeout);
+          if (self._options.unref) {
+            self._timeout.unref();
+          }
+        }
+        self._fn(self._attempts);
+      }, timeout);
+      if (this._options.unref) {
+        timer.unref();
+      }
+      return true;
+    };
+    RetryOperation.prototype.attempt = function(fn, timeoutOps) {
+      this._fn = fn;
+      if (timeoutOps) {
+        if (timeoutOps.timeout) {
+          this._operationTimeout = timeoutOps.timeout;
+        }
+        if (timeoutOps.cb) {
+          this._operationTimeoutCb = timeoutOps.cb;
+        }
+      }
+      var self = this;
+      if (this._operationTimeoutCb) {
+        this._timeout = setTimeout(function() {
+          self._operationTimeoutCb();
+        }, self._operationTimeout);
+      }
+      this._operationStart = (/* @__PURE__ */ new Date()).getTime();
+      this._fn(this._attempts);
+    };
+    RetryOperation.prototype.try = function(fn) {
+      console.log("Using RetryOperation.try() is deprecated");
+      this.attempt(fn);
+    };
+    RetryOperation.prototype.start = function(fn) {
+      console.log("Using RetryOperation.start() is deprecated");
+      this.attempt(fn);
+    };
+    RetryOperation.prototype.start = RetryOperation.prototype.try;
+    RetryOperation.prototype.errors = function() {
+      return this._errors;
+    };
+    RetryOperation.prototype.attempts = function() {
+      return this._attempts;
+    };
+    RetryOperation.prototype.mainError = function() {
+      if (this._errors.length === 0) {
+        return null;
+      }
+      var counts = {};
+      var mainError = null;
+      var mainErrorCount = 0;
+      for (var i2 = 0; i2 < this._errors.length; i2++) {
+        var error = this._errors[i2];
+        var message = error.message;
+        var count = (counts[message] || 0) + 1;
+        counts[message] = count;
+        if (count >= mainErrorCount) {
+          mainError = error;
+          mainErrorCount = count;
+        }
+      }
+      return mainError;
+    };
+  }
+});
+
+// node_modules/retry/lib/retry.js
+var require_retry = __commonJS({
+  "node_modules/retry/lib/retry.js"(exports) {
+    "use strict";
+    var RetryOperation = require_retry_operation();
+    exports.operation = function(options2) {
+      var timeouts = exports.timeouts(options2);
+      return new RetryOperation(timeouts, {
+        forever: options2 && options2.forever,
+        unref: options2 && options2.unref,
+        maxRetryTime: options2 && options2.maxRetryTime
+      });
+    };
+    exports.timeouts = function(options2) {
+      if (options2 instanceof Array) {
+        return [].concat(options2);
+      }
+      var opts = {
+        retries: 10,
+        factor: 2,
+        minTimeout: 1 * 1e3,
+        maxTimeout: Infinity,
+        randomize: false
+      };
+      for (var key in options2) {
+        opts[key] = options2[key];
+      }
+      if (opts.minTimeout > opts.maxTimeout) {
+        throw new Error("minTimeout is greater than maxTimeout");
+      }
+      var timeouts = [];
+      for (var i2 = 0; i2 < opts.retries; i2++) {
+        timeouts.push(this.createTimeout(i2, opts));
+      }
+      if (options2 && options2.forever && !timeouts.length) {
+        timeouts.push(this.createTimeout(i2, opts));
+      }
+      timeouts.sort(function(a, b) {
+        return a - b;
+      });
+      return timeouts;
+    };
+    exports.createTimeout = function(attempt, opts) {
+      var random = opts.randomize ? Math.random() + 1 : 1;
+      var timeout = Math.round(random * opts.minTimeout * Math.pow(opts.factor, attempt));
+      timeout = Math.min(timeout, opts.maxTimeout);
+      return timeout;
+    };
+    exports.wrap = function(obj, options2, methods) {
+      if (options2 instanceof Array) {
+        methods = options2;
+        options2 = null;
+      }
+      if (!methods) {
+        methods = [];
+        for (var key in obj) {
+          if (typeof obj[key] === "function") {
+            methods.push(key);
+          }
+        }
+      }
+      for (var i2 = 0; i2 < methods.length; i2++) {
+        var method = methods[i2];
+        var original = obj[method];
+        obj[method] = function retryWrapper(original2) {
+          var op = exports.operation(options2);
+          var args = Array.prototype.slice.call(arguments, 1);
+          var callback = args.pop();
+          args.push(function(err2) {
+            if (op.retry(err2)) {
+              return;
+            }
+            if (err2) {
+              arguments[0] = op.mainError();
+            }
+            callback.apply(this, arguments);
+          });
+          op.attempt(function() {
+            original2.apply(obj, args);
+          });
+        }.bind(obj, original);
+        obj[method].options = options2;
+      }
+    };
+  }
+});
+
+// node_modules/retry/index.js
+var require_retry2 = __commonJS({
+  "node_modules/retry/index.js"(exports, module) {
+    "use strict";
+    module.exports = require_retry();
+  }
+});
+
+// node_modules/proper-lockfile/lib/mtime-precision.js
+var require_mtime_precision = __commonJS({
+  "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
+    "use strict";
+    var cacheSymbol = /* @__PURE__ */ Symbol();
+    function probe(file, fs4, callback) {
+      const cachedPrecision = fs4[cacheSymbol];
+      if (cachedPrecision) {
+        return fs4.stat(file, (err2, stat2) => {
+          if (err2) {
+            return callback(err2);
+          }
+          callback(null, stat2.mtime, cachedPrecision);
+        });
+      }
+      const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
+      fs4.utimes(file, mtime, mtime, (err2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        fs4.stat(file, (err3, stat2) => {
+          if (err3) {
+            return callback(err3);
+          }
+          const precision = stat2.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
+          Object.defineProperty(fs4, cacheSymbol, { value: precision });
+          callback(null, stat2.mtime, precision);
+        });
+      });
+    }
+    function getMtime(precision) {
+      let now = Date.now();
+      if (precision === "s") {
+        now = Math.ceil(now / 1e3) * 1e3;
+      }
+      return new Date(now);
+    }
+    module.exports.probe = probe;
+    module.exports.getMtime = getMtime;
+  }
+});
+
+// node_modules/proper-lockfile/lib/lockfile.js
+var require_lockfile = __commonJS({
+  "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
+    "use strict";
+    var path6 = __require("path");
+    var fs4 = require_graceful_fs();
+    var retry = require_retry2();
+    var onExit = require_signal_exit();
+    var mtimePrecision = require_mtime_precision();
+    var locks = {};
+    function getLockFile(file, options2) {
+      return options2.lockfilePath || `${file}.lock`;
+    }
+    function resolveCanonicalPath(file, options2, callback) {
+      if (!options2.realpath) {
+        return callback(null, path6.resolve(file));
+      }
+      options2.fs.realpath(file, callback);
+    }
+    function acquireLock(file, options2, callback) {
+      const lockfilePath = getLockFile(file, options2);
+      options2.fs.mkdir(lockfilePath, (err2) => {
+        if (!err2) {
+          return mtimePrecision.probe(lockfilePath, options2.fs, (err3, mtime, mtimePrecision2) => {
+            if (err3) {
+              options2.fs.rmdir(lockfilePath, () => {
+              });
+              return callback(err3);
+            }
+            callback(null, mtime, mtimePrecision2);
+          });
+        }
+        if (err2.code !== "EEXIST") {
+          return callback(err2);
+        }
+        if (options2.stale <= 0) {
+          return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
+        }
+        options2.fs.stat(lockfilePath, (err3, stat2) => {
+          if (err3) {
+            if (err3.code === "ENOENT") {
+              return acquireLock(file, { ...options2, stale: 0 }, callback);
+            }
+            return callback(err3);
+          }
+          if (!isLockStale(stat2, options2)) {
+            return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
+          }
+          removeLock(file, options2, (err4) => {
+            if (err4) {
+              return callback(err4);
+            }
+            acquireLock(file, { ...options2, stale: 0 }, callback);
+          });
+        });
+      });
+    }
+    function isLockStale(stat2, options2) {
+      return stat2.mtime.getTime() < Date.now() - options2.stale;
+    }
+    function removeLock(file, options2, callback) {
+      options2.fs.rmdir(getLockFile(file, options2), (err2) => {
+        if (err2 && err2.code !== "ENOENT") {
+          return callback(err2);
+        }
+        callback();
+      });
+    }
+    function updateLock(file, options2) {
+      const lock2 = locks[file];
+      if (lock2.updateTimeout) {
+        return;
+      }
+      lock2.updateDelay = lock2.updateDelay || options2.update;
+      lock2.updateTimeout = setTimeout(() => {
+        lock2.updateTimeout = null;
+        options2.fs.stat(lock2.lockfilePath, (err2, stat2) => {
+          const isOverThreshold = lock2.lastUpdate + options2.stale < Date.now();
+          if (err2) {
+            if (err2.code === "ENOENT" || isOverThreshold) {
+              return setLockAsCompromised(file, lock2, Object.assign(err2, { code: "ECOMPROMISED" }));
+            }
+            lock2.updateDelay = 1e3;
+            return updateLock(file, options2);
+          }
+          const isMtimeOurs = lock2.mtime.getTime() === stat2.mtime.getTime();
+          if (!isMtimeOurs) {
+            return setLockAsCompromised(
+              file,
+              lock2,
+              Object.assign(
+                new Error("Unable to update lock within the stale threshold"),
+                { code: "ECOMPROMISED" }
+              )
+            );
+          }
+          const mtime = mtimePrecision.getMtime(lock2.mtimePrecision);
+          options2.fs.utimes(lock2.lockfilePath, mtime, mtime, (err3) => {
+            const isOverThreshold2 = lock2.lastUpdate + options2.stale < Date.now();
+            if (lock2.released) {
+              return;
+            }
+            if (err3) {
+              if (err3.code === "ENOENT" || isOverThreshold2) {
+                return setLockAsCompromised(file, lock2, Object.assign(err3, { code: "ECOMPROMISED" }));
+              }
+              lock2.updateDelay = 1e3;
+              return updateLock(file, options2);
+            }
+            lock2.mtime = mtime;
+            lock2.lastUpdate = Date.now();
+            lock2.updateDelay = null;
+            updateLock(file, options2);
+          });
+        });
+      }, lock2.updateDelay);
+      if (lock2.updateTimeout.unref) {
+        lock2.updateTimeout.unref();
+      }
+    }
+    function setLockAsCompromised(file, lock2, err2) {
+      lock2.released = true;
+      if (lock2.updateTimeout) {
+        clearTimeout(lock2.updateTimeout);
+      }
+      if (locks[file] === lock2) {
+        delete locks[file];
+      }
+      lock2.options.onCompromised(err2);
+    }
+    function lock(file, options2, callback) {
+      options2 = {
+        stale: 1e4,
+        update: null,
+        realpath: true,
+        retries: 0,
+        fs: fs4,
+        onCompromised: (err2) => {
+          throw err2;
+        },
+        ...options2
+      };
+      options2.retries = options2.retries || 0;
+      options2.retries = typeof options2.retries === "number" ? { retries: options2.retries } : options2.retries;
+      options2.stale = Math.max(options2.stale || 0, 2e3);
+      options2.update = options2.update == null ? options2.stale / 2 : options2.update || 0;
+      options2.update = Math.max(Math.min(options2.update, options2.stale / 2), 1e3);
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        const operation = retry.operation(options2.retries);
+        operation.attempt(() => {
+          acquireLock(file2, options2, (err3, mtime, mtimePrecision2) => {
+            if (operation.retry(err3)) {
+              return;
+            }
+            if (err3) {
+              return callback(operation.mainError());
+            }
+            const lock2 = locks[file2] = {
+              lockfilePath: getLockFile(file2, options2),
+              mtime,
+              mtimePrecision: mtimePrecision2,
+              options: options2,
+              lastUpdate: Date.now()
+            };
+            updateLock(file2, options2);
+            callback(null, (releasedCallback) => {
+              if (lock2.released) {
+                return releasedCallback && releasedCallback(Object.assign(new Error("Lock is already released"), { code: "ERELEASED" }));
+              }
+              unlock(file2, { ...options2, realpath: false }, releasedCallback);
+            });
+          });
+        });
+      });
+    }
+    function unlock(file, options2, callback) {
+      options2 = {
+        fs: fs4,
+        realpath: true,
+        ...options2
+      };
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        const lock2 = locks[file2];
+        if (!lock2) {
+          return callback(Object.assign(new Error("Lock is not acquired/owned by you"), { code: "ENOTACQUIRED" }));
+        }
+        lock2.updateTimeout && clearTimeout(lock2.updateTimeout);
+        lock2.released = true;
+        delete locks[file2];
+        removeLock(file2, options2, callback);
+      });
+    }
+    function check2(file, options2, callback) {
+      options2 = {
+        stale: 1e4,
+        realpath: true,
+        fs: fs4,
+        ...options2
+      };
+      options2.stale = Math.max(options2.stale || 0, 2e3);
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        options2.fs.stat(getLockFile(file2, options2), (err3, stat2) => {
+          if (err3) {
+            return err3.code === "ENOENT" ? callback(null, false) : callback(err3);
+          }
+          return callback(null, !isLockStale(stat2, options2));
+        });
+      });
+    }
+    function getLocks() {
+      return locks;
+    }
+    onExit(() => {
+      for (const file in locks) {
+        const options2 = locks[file].options;
+        try {
+          options2.fs.rmdirSync(getLockFile(file, options2));
+        } catch (e) {
+        }
+      }
+    });
+    module.exports.lock = lock;
+    module.exports.unlock = unlock;
+    module.exports.check = check2;
+    module.exports.getLocks = getLocks;
+  }
+});
+
+// node_modules/proper-lockfile/lib/adapter.js
+var require_adapter = __commonJS({
+  "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
+    "use strict";
+    var fs4 = require_graceful_fs();
+    function createSyncFs(fs5) {
+      const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
+      const newFs = { ...fs5 };
+      methods.forEach((method) => {
+        newFs[method] = (...args) => {
+          const callback = args.pop();
+          let ret;
+          try {
+            ret = fs5[`${method}Sync`](...args);
+          } catch (err2) {
+            return callback(err2);
+          }
+          callback(null, ret);
+        };
+      });
+      return newFs;
+    }
+    function toPromise(method) {
+      return (...args) => new Promise((resolve3, reject) => {
+        args.push((err2, result) => {
+          if (err2) {
+            reject(err2);
+          } else {
+            resolve3(result);
+          }
+        });
+        method(...args);
+      });
+    }
+    function toSync(method) {
+      return (...args) => {
+        let err2;
+        let result;
+        args.push((_err, _result) => {
+          err2 = _err;
+          result = _result;
+        });
+        method(...args);
+        if (err2) {
+          throw err2;
+        }
+        return result;
+      };
+    }
+    function toSyncOptions(options2) {
+      options2 = { ...options2 };
+      options2.fs = createSyncFs(options2.fs || fs4);
+      if (typeof options2.retries === "number" && options2.retries > 0 || options2.retries && typeof options2.retries.retries === "number" && options2.retries.retries > 0) {
+        throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
+      }
+      return options2;
+    }
+    module.exports = {
+      toPromise,
+      toSync,
+      toSyncOptions
+    };
+  }
+});
+
+// node_modules/proper-lockfile/index.js
+var require_proper_lockfile = __commonJS({
+  "node_modules/proper-lockfile/index.js"(exports, module) {
+    "use strict";
+    var lockfile2 = require_lockfile();
+    var { toPromise, toSync, toSyncOptions } = require_adapter();
+    async function lock(file, options2) {
+      const release = await toPromise(lockfile2.lock)(file, options2);
+      return toPromise(release);
+    }
+    function lockSync(file, options2) {
+      const release = toSync(lockfile2.lock)(file, toSyncOptions(options2));
+      return toSync(release);
+    }
+    function unlock(file, options2) {
+      return toPromise(lockfile2.unlock)(file, options2);
+    }
+    function unlockSync(file, options2) {
+      return toSync(lockfile2.unlock)(file, toSyncOptions(options2));
+    }
+    function check2(file, options2) {
+      return toPromise(lockfile2.check)(file, options2);
+    }
+    function checkSync(file, options2) {
+      return toSync(lockfile2.check)(file, toSyncOptions(options2));
+    }
+    module.exports = lock;
+    module.exports.lock = lock;
+    module.exports.unlock = unlock;
+    module.exports.lockSync = lockSync;
+    module.exports.unlockSync = unlockSync;
+    module.exports.check = check2;
+    module.exports.checkSync = checkSync;
+  }
+});
+
 // node_modules/ink/build/render.js
 import { Stream } from "stream";
 import process13 from "process";
@@ -40707,24 +42094,24 @@ var wrapOsc = (sequence) => {
   }
   return sequence;
 };
-var cursorTo = (x, y) => {
-  if (typeof x !== "number") {
+var cursorTo = (x2, y) => {
+  if (typeof x2 !== "number") {
     throw new TypeError("The `x` argument is required");
   }
   if (typeof y !== "number") {
-    return ESC + (x + 1) + "G";
+    return ESC + (x2 + 1) + "G";
   }
-  return ESC + (y + 1) + SEP + (x + 1) + "H";
+  return ESC + (y + 1) + SEP + (x2 + 1) + "H";
 };
-var cursorMove = (x, y) => {
-  if (typeof x !== "number") {
+var cursorMove = (x2, y) => {
+  if (typeof x2 !== "number") {
     throw new TypeError("The `x` argument is required");
   }
   let returnValue = "";
-  if (x < 0) {
-    returnValue += ESC + -x + "D";
-  } else if (x > 0) {
-    returnValue += ESC + x + "C";
+  if (x2 < 0) {
+    returnValue += ESC + -x2 + "D";
+  } else if (x2 > 0) {
+    returnValue += ESC + x2 + "C";
   }
   if (y < 0) {
     returnValue += ESC + -y + "A";
@@ -40747,8 +42134,8 @@ var cursorHide = ESC + "?25l";
 var cursorShow = ESC + "?25h";
 var eraseLines = (count) => {
   let clear = "";
-  for (let i = 0; i < count; i++) {
-    clear += eraseLine + (i < count - 1 ? cursorUp() : "");
+  for (let i2 = 0; i2 < count; i2++) {
+    clear += eraseLine + (i2 < count - 1 ? cursorUp() : "");
   }
   if (count) {
     clear += cursorLeft;
@@ -40943,7 +42330,7 @@ var loadYoga = (() => {
     var w;
     h.wasmBinary && (w = h.wasmBinary);
     var noExitRuntime = h.noExitRuntime || true;
-    "object" != typeof WebAssembly && x("no native wasm support detected");
+    "object" != typeof WebAssembly && x2("no native wasm support detected");
     var fa, ha = false;
     function z(a, b, c) {
       c = b + c;
@@ -40981,7 +42368,7 @@ var loadYoga = (() => {
       pa.unshift(a);
     }
     var F = 0, ta = null, G = null;
-    function x(a) {
+    function x2(a) {
       if (h.onAbort) h.onAbort(a);
       a = "Aborted(" + a + ")";
       v(a);
@@ -41015,7 +42402,7 @@ var loadYoga = (() => {
         if (e) return e;
         throw "both async and sync fetching of the wasm failed";
       } catch (f) {
-        x(f);
+        x2(f);
       }
     }
     function ya() {
@@ -41595,7 +42982,7 @@ var loadYoga = (() => {
       return b;
     }, Jb = {
       l: function(a, b, c, d) {
-        x("Assertion failed: " + (a ? z(A, a) : "") + ", at: " + [b ? b ? z(A, b) : "" : "unknown filename", c, d ? d ? z(A, d) : "" : "unknown function"]);
+        x2("Assertion failed: " + (a ? z(A, a) : "") + ", at: " + [b ? b ? z(A, b) : "" : "unknown filename", c, d ? d ? z(A, d) : "" : "unknown function"]);
       },
       q: function(a, b, c) {
         a = N(a);
@@ -41748,7 +43135,7 @@ var loadYoga = (() => {
         });
       },
       p: function(a, b, c, d, e, f) {
-        0 < b || x();
+        0 < b || x2();
         var g = pb(
           b,
           c
@@ -42004,7 +43391,7 @@ var loadYoga = (() => {
         qb(a);
       },
       c: function() {
-        x("");
+        x2("");
       },
       x: function(a, b, c) {
         A.copyWithin(a, b, b + c);
@@ -42074,7 +43461,7 @@ var loadYoga = (() => {
           return f;
         }).then(e, function(f) {
           v("failed to asynchronously prepare wasm: " + f);
-          x(f);
+          x2(f);
         });
       }
       var d = { a: Jb };
@@ -42494,10 +43881,10 @@ var isInRange = (ranges, codePoint) => {
   let high = Math.floor(ranges.length / 2) - 1;
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    const i = mid * 2;
-    if (codePoint < ranges[i]) {
+    const i2 = mid * 2;
+    if (codePoint < ranges[i2]) {
       high = mid - 1;
-    } else if (codePoint > ranges[i + 1]) {
+    } else if (codePoint > ranges[i2 + 1]) {
       low = mid + 1;
     } else {
       return true;
@@ -45137,8 +46524,8 @@ var cleanupYogaNode = (node) => {
 var currentUpdatePriority = import_constants.NoEventPriority;
 var currentRootNode;
 async function loadPackageJson() {
-  const fs3 = await import("fs");
-  const content = fs3.readFileSync(new URL("../package.json", import.meta.url), "utf8");
+  const fs4 = await import("fs");
+  const content = fs4.readFileSync(new URL("../package.json", import.meta.url), "utf8");
   return JSON.parse(content);
 }
 var packageJson = isDev() ? await loadPackageJson() : { name: void 0, version: void 0 };
@@ -45926,7 +47313,7 @@ var colorize = (str, color, type) => {
 var colorize_default = colorize;
 
 // node_modules/ink/build/render-border.js
-var renderBorder = (x, y, node, output) => {
+var renderBorder = (x2, y, node, output) => {
   if (node.style.borderStyle) {
     const width = node.yogaNode.getComputedWidth();
     const height = node.yogaNode.getComputedHeight();
@@ -45969,25 +47356,25 @@ var renderBorder = (x, y, node, output) => {
     }
     const offsetY = showTopBorder ? 1 : 0;
     if (topBorder) {
-      output.write(x, y, topBorder, { transformers: [] });
+      output.write(x2, y, topBorder, { transformers: [] });
     }
     if (showLeftBorder) {
-      output.write(x, y + offsetY, leftBorder, { transformers: [] });
+      output.write(x2, y + offsetY, leftBorder, { transformers: [] });
     }
     if (showRightBorder) {
-      output.write(x + width - 1, y + offsetY, rightBorder, {
+      output.write(x2 + width - 1, y + offsetY, rightBorder, {
         transformers: []
       });
     }
     if (bottomBorder) {
-      output.write(x, y + height - 1, bottomBorder, { transformers: [] });
+      output.write(x2, y + height - 1, bottomBorder, { transformers: [] });
     }
   }
 };
 var render_border_default = renderBorder;
 
 // node_modules/ink/build/render-background.js
-var renderBackground = (x, y, node, output) => {
+var renderBackground = (x2, y, node, output) => {
   if (!node.style.backgroundColor) {
     return;
   }
@@ -46004,7 +47391,7 @@ var renderBackground = (x, y, node, output) => {
   }
   const backgroundLine = colorize_default(" ".repeat(contentWidth), node.style.backgroundColor, "background");
   for (let row = 0; row < contentHeight; row++) {
-    output.write(x + leftBorderWidth, y + topBorderHeight + row, backgroundLine, { transformers: [] });
+    output.write(x2 + leftBorderWidth, y + topBorderHeight + row, backgroundLine, { transformers: [] });
   }
 };
 var render_background_default = renderBackground;
@@ -46065,7 +47452,7 @@ var renderNodeToOutput = (node, output, options2) => {
     if (yogaNode.getDisplay() === src_default.DISPLAY_NONE) {
       return;
     }
-    const x = offsetX + yogaNode.getComputedLeft();
+    const x2 = offsetX + yogaNode.getComputedLeft();
     const y = offsetY + yogaNode.getComputedTop();
     let newTransformers = transformers;
     if (typeof node.internal_transform === "function") {
@@ -46081,29 +47468,29 @@ var renderNodeToOutput = (node, output, options2) => {
           text = wrap_text_default(text, maxWidth, textWrap);
         }
         text = applyPaddingToText(node, text);
-        output.write(x, y, text, { transformers: newTransformers });
+        output.write(x2, y, text, { transformers: newTransformers });
       }
       return;
     }
     let clipped = false;
     if (node.nodeName === "ink-box") {
-      render_background_default(x, y, node, output);
-      render_border_default(x, y, node, output);
+      render_background_default(x2, y, node, output);
+      render_border_default(x2, y, node, output);
       const clipHorizontally = node.style.overflowX === "hidden" || node.style.overflow === "hidden";
       const clipVertically = node.style.overflowY === "hidden" || node.style.overflow === "hidden";
       if (clipHorizontally || clipVertically) {
-        const x1 = clipHorizontally ? x + yogaNode.getComputedBorder(src_default.EDGE_LEFT) : void 0;
-        const x2 = clipHorizontally ? x + yogaNode.getComputedWidth() - yogaNode.getComputedBorder(src_default.EDGE_RIGHT) : void 0;
+        const x1 = clipHorizontally ? x2 + yogaNode.getComputedBorder(src_default.EDGE_LEFT) : void 0;
+        const x22 = clipHorizontally ? x2 + yogaNode.getComputedWidth() - yogaNode.getComputedBorder(src_default.EDGE_RIGHT) : void 0;
         const y1 = clipVertically ? y + yogaNode.getComputedBorder(src_default.EDGE_TOP) : void 0;
         const y2 = clipVertically ? y + yogaNode.getComputedHeight() - yogaNode.getComputedBorder(src_default.EDGE_BOTTOM) : void 0;
-        output.clip({ x1, x2, y1, y2 });
+        output.clip({ x1, x2: x22, y1, y2 });
         clipped = true;
       }
     }
     if (node.nodeName === "ink-root" || node.nodeName === "ink-box") {
       for (const childNode of node.childNodes) {
         renderNodeToOutput(childNode, output, {
-          offsetX: x,
+          offsetX: x2,
           offsetY: y,
           transformers: newTransformers,
           skipStaticElements
@@ -46416,15 +47803,15 @@ function styledCharsFromTokens(tokens) {
 }
 function styledCharsToString(chars) {
   let ret = "";
-  for (let i = 0; i < chars.length; i++) {
-    const char = chars[i];
-    if (i === 0) {
+  for (let i2 = 0; i2 < chars.length; i2++) {
+    const char = chars[i2];
+    if (i2 === 0) {
       ret += ansiCodesToString(char.styles);
     } else {
-      ret += ansiCodesToString(diffAnsiCodes(chars[i - 1].styles, char.styles));
+      ret += ansiCodesToString(diffAnsiCodes(chars[i2 - 1].styles, char.styles));
     }
     ret += char.value;
-    if (i === chars.length - 1) {
+    if (i2 === chars.length - 1) {
       ret += ansiCodesToString(diffAnsiCodes(char.styles, []));
     }
   }
@@ -46487,16 +47874,16 @@ function splitCompoundSGRSequences(code) {
   }
   const codeParts = code.slice(2, -1).split(";");
   const ret = [];
-  for (let i = 0; i < codeParts.length; i++) {
-    const rawCode = codeParts[i];
+  for (let i2 = 0; i2 < codeParts.length; i2++) {
+    const rawCode = codeParts[i2];
     if (rawCode === "38" || rawCode === "48") {
-      if (i + 2 < codeParts.length && codeParts[i + 1] === "5") {
-        ret.push(codeParts.slice(i, i + 3).join(";"));
-        i += 2;
+      if (i2 + 2 < codeParts.length && codeParts[i2 + 1] === "5") {
+        ret.push(codeParts.slice(i2, i2 + 3).join(";"));
+        i2 += 2;
         continue;
-      } else if (i + 4 < codeParts.length && codeParts[i + 1] === "2") {
-        ret.push(codeParts.slice(i, i + 5).join(";"));
-        i += 4;
+      } else if (i2 + 4 < codeParts.length && codeParts[i2 + 1] === "2") {
+        ret.push(codeParts.slice(i2, i2 + 5).join(";"));
+        i2 += 4;
         continue;
       }
     }
@@ -46600,14 +47987,14 @@ var Output = class {
     this.width = width;
     this.height = height;
   }
-  write(x, y, text, options2) {
+  write(x2, y, text, options2) {
     const { transformers } = options2;
     if (!text) {
       return;
     }
     this.operations.push({
       type: "write",
-      x,
+      x: x2,
       y,
       text,
       transformers
@@ -46628,7 +48015,7 @@ var Output = class {
     const output = [];
     for (let y = 0; y < this.height; y++) {
       const row = [];
-      for (let x = 0; x < this.width; x++) {
+      for (let x2 = 0; x2 < this.width; x2++) {
         row.push({
           type: "char",
           value: " ",
@@ -46648,7 +48035,7 @@ var Output = class {
       }
       if (operation.type === "write") {
         const { text, transformers } = operation;
-        let { x, y } = operation;
+        let { x: x2, y } = operation;
         let lines = text.split("\n");
         const clip = clips.at(-1);
         if (clip) {
@@ -46656,7 +48043,7 @@ var Output = class {
           const clipVertically = typeof clip?.y1 === "number" && typeof clip?.y2 === "number";
           if (clipHorizontally) {
             const width = this.caches.getWidestLine(text);
-            if (x + width < clip.x1 || x > clip.x2) {
+            if (x2 + width < clip.x1 || x2 > clip.x2) {
               continue;
             }
           }
@@ -46668,13 +48055,13 @@ var Output = class {
           }
           if (clipHorizontally) {
             lines = lines.map((line) => {
-              const from = x < clip.x1 ? clip.x1 - x : 0;
+              const from = x2 < clip.x1 ? clip.x1 - x2 : 0;
               const width = this.caches.getStringWidth(line);
-              const to = x + width > clip.x2 ? clip.x2 - x : width;
+              const to = x2 + width > clip.x2 ? clip.x2 - x2 : width;
               return sliceAnsi(line, from, to);
             });
-            if (x < clip.x1) {
-              x = clip.x1;
+            if (x2 < clip.x1) {
+              x2 = clip.x1;
             }
           }
           if (clipVertically) {
@@ -46697,7 +48084,7 @@ var Output = class {
             line = transformer(line, index);
           }
           const characters = this.caches.getStyledChars(line);
-          let offsetX = x;
+          let offsetX = x2;
           for (const character of characters) {
             currentLine[offsetX] = character;
             const characterWidth = Math.max(1, this.caches.getStringWidth(character.value));
@@ -47006,15 +48393,15 @@ var createIncremental = (stream, { showCursor = false } = {}) => {
     } else {
       buffer.push(base_exports.cursorUp(previousVisible - 1));
     }
-    for (let i = 0; i < visibleCount; i++) {
-      const isLastLine = i === visibleCount - 1;
-      if (nextLines[i] === previousLines[i]) {
+    for (let i2 = 0; i2 < visibleCount; i2++) {
+      const isLastLine = i2 === visibleCount - 1;
+      if (nextLines[i2] === previousLines[i2]) {
         if (!isLastLine || hasTrailingNewline) {
           buffer.push(base_exports.cursorNextLine);
         }
         continue;
       }
-      buffer.push(base_exports.cursorTo(0) + nextLines[i] + base_exports.eraseEndLine + // Don't append newline after the last line when the input
+      buffer.push(base_exports.cursorTo(0) + nextLines[i2] + base_exports.eraseEndLine + // Don't append newline after the last line when the input
       // has no trailing newline (fullscreen mode).
       (isLastLine && !hasTrailingNewline ? "" : "\n"));
     }
@@ -47349,14 +48736,14 @@ var dist_default2 = convertToSpaces;
 var generateLineNumbers = (line, around) => {
   const lineNumbers = [];
   const min = line - around;
-  const max = line + around;
-  for (let lineNumber = min; lineNumber <= max; lineNumber++) {
+  const max2 = line + around;
+  for (let lineNumber = min; lineNumber <= max2; lineNumber++) {
     lineNumbers.push(lineNumber);
   }
   return lineNumbers;
 };
 var codeExcerpt = (source, line, options2 = {}) => {
-  var _a;
+  var _a2;
   if (typeof source !== "string") {
     throw new TypeError("Source code is missing.");
   }
@@ -47367,7 +48754,7 @@ var codeExcerpt = (source, line, options2 = {}) => {
   if (line > lines.length) {
     return;
   }
-  return generateLineNumbers(line, (_a = options2.around) !== null && _a !== void 0 ? _a : 3).filter((line2) => lines[line2 - 1] !== void 0).map((line2) => ({ line: line2, value: lines[line2 - 1] }));
+  return generateLineNumbers(line, (_a2 = options2.around) !== null && _a2 !== void 0 ? _a2 : 3).filter((line2) => lines[line2 - 1] !== void 0).map((line2) => ({ line: line2, value: lines[line2 - 1] }));
 };
 var dist_default3 = codeExcerpt;
 
@@ -47456,8 +48843,8 @@ function Text({ color, backgroundColor, dimColor = false, bold = false, italic =
 }
 
 // node_modules/ink/build/components/ErrorOverview.js
-var cleanupPath = (path4) => {
-  return path4?.replace(`file://${cwd()}/`, "");
+var cleanupPath = (path6) => {
+  return path6?.replace(`file://${cwd()}/`, "");
 };
 var stackUtils = new import_stack_utils.default({
   cwd: cwd(),
@@ -49222,9 +50609,11 @@ var package_default = {
     "@a2a-js/sdk": "^1.0.0-alpha.0",
     "@napi-rs/keyring": "^1.2.0",
     "ansi-escapes": "^7.3.0",
+    fflate: "^0.8.3",
     ink: "^6.2.3",
     marked: "^15.0.12",
     pino: "^10.3.1",
+    "proper-lockfile": "^4.1.2",
     react: "^19.0.0",
     "string-width": "^8.2.2",
     uuid: "^11.1.0",
@@ -49236,6 +50625,7 @@ var package_default = {
     "@graphql-codegen/typescript-operations": "6.1.9",
     "@types/ink-testing-library": "^1.0.4",
     "@types/node": "^22.13.10",
+    "@types/proper-lockfile": "^4.1.4",
     "@types/react": "^19.0.10",
     graphql: "16.14.2",
     "ink-testing-library": "^4.0.0",
@@ -49284,9 +50674,11 @@ function getPackageInfo() {
 // src/args.ts
 var HELP_TEXT = `
 Usage:
-  aio [options]
+  aio chat [options]
   aio run [options] [message]
   aio login
+  aio skills install <skill> [options]
+  aio skills update [skill] [options]
   aion-chat [options]
   aion-chat run [options] [message]
 
@@ -49637,6 +51029,10 @@ function parseRunArgs(argv) {
   };
 }
 function parseCliArgs(argv) {
+  if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+  if (argv.length === 0 || argv[0] === "--help") {
+    return { kind: "help" };
+  }
   const normalized = [];
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -49672,7 +51068,7 @@ function parseCliArgs(argv) {
   }
   return {
     kind: "chat",
-    options: parseArgs(argv)
+    options: parseArgs(argv[0] === "chat" ? argv.slice(1) : argv)
   };
 }
 
@@ -51221,8 +52617,8 @@ var DefaultAgentCardResolver = class {
    * 2) path from options
    * 3) .well-known/agent-card.json
    */
-  async resolve(baseUrl, path4) {
-    const agentCardUrl = new URL(path4 ?? this.options?.path ?? AGENT_CARD_PATH, baseUrl);
+  async resolve(baseUrl, path6) {
+    const agentCardUrl = new URL(path6 ?? this.options?.path ?? AGENT_CARD_PATH, baseUrl);
     const response = await this.fetchImpl(agentCardUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch Agent Card from ${agentCardUrl}: ${response.status}`);
@@ -51840,11 +53236,11 @@ var JsonRpcTransport = class _JsonRpcTransport {
         );
       }
     }
-    const json = await httpResponse.json();
-    if ("error" in json) {
-      throw _JsonRpcTransport.mapToError(json);
+    const json2 = await httpResponse.json();
+    if ("error" in json2) {
+      throw _JsonRpcTransport.mapToError(json2);
     }
-    const rpcResponse = json;
+    const rpcResponse = json2;
     if (rpcResponse.id !== requestId) {
       throw new Error(
         `JSON-RPC response ID mismatch for method ${method}. Expected ${requestId}, got ${rpcResponse.id}.`
@@ -51930,9 +53326,9 @@ var JsonRpcTransport = class _JsonRpcTransport {
       );
     }
     if ("error" in a2aStreamResponse) {
-      const err = a2aStreamResponse.error;
+      const err2 = a2aStreamResponse.error;
       throw new Error(
-        `SSE event contained an error: ${err.message} (Code: ${err.code}) Data: ${JSON.stringify(err.data || {})}`,
+        `SSE event contained an error: ${err2.message} (Code: ${err2.code}) Data: ${JSON.stringify(err2.data || {})}`,
         { cause: _JsonRpcTransport.mapToError(a2aStreamResponse) }
       );
     }
@@ -52003,8 +53399,8 @@ var RestTransport = class _RestTransport {
     this.endpoint = options2.endpoint.replace(/\/+$/, "");
     this.customFetchImpl = options2.fetchImpl;
   }
-  _buildPath(path4, tenant) {
-    return tenant ? "/" + encodeURIComponent(tenant) + path4 : path4;
+  _buildPath(path6, tenant) {
+    return tenant ? "/" + encodeURIComponent(tenant) + path6 : path6;
   }
   get protocolName() {
     return PROTOCOL_NAME2;
@@ -52013,10 +53409,10 @@ var RestTransport = class _RestTransport {
     return A2A_PROTOCOL_VERSION;
   }
   async getExtendedAgentCard(params, options2) {
-    const path4 = this._buildPath("/extendedAgentCard", params.tenant);
+    const path6 = this._buildPath("/extendedAgentCard", params.tenant);
     const response = await this._sendRequest(
       "GET",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52026,10 +53422,10 @@ var RestTransport = class _RestTransport {
   }
   async sendMessage(params, options2) {
     const requestBody = params;
-    const path4 = this._buildPath("/message:send", params.tenant);
+    const path6 = this._buildPath("/message:send", params.tenant);
     const response = await this._sendRequest(
       "POST",
-      path4,
+      path6,
       requestBody,
       options2,
       SendMessageRequest,
@@ -52039,19 +53435,19 @@ var RestTransport = class _RestTransport {
   }
   async *sendMessageStream(params, options2) {
     const requestBody = SendMessageRequest.toJSON(params);
-    const path4 = this._buildPath("/message:stream", params.tenant);
-    yield* this._sendStreamingRequest(path4, requestBody, options2);
+    const path6 = this._buildPath("/message:stream", params.tenant);
+    yield* this._sendStreamingRequest(path6, requestBody, options2);
   }
   async createTaskPushNotificationConfig(params, options2) {
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.taskId)}/pushNotificationConfigs`,
       params.tenant
     );
-    const response = await this._sendRequest("POST", path4, params, options2, TaskPushNotificationConfig, TaskPushNotificationConfig);
+    const response = await this._sendRequest("POST", path6, params, options2, TaskPushNotificationConfig, TaskPushNotificationConfig);
     return response;
   }
   async getTaskPushNotificationConfig(params, options2) {
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.taskId)}/pushNotificationConfigs/${encodeURIComponent(
         params.id
       )}`,
@@ -52059,7 +53455,7 @@ var RestTransport = class _RestTransport {
     );
     const response = await this._sendRequest(
       "GET",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52068,13 +53464,13 @@ var RestTransport = class _RestTransport {
     return response;
   }
   async listTaskPushNotificationConfig(params, options2) {
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.taskId)}/pushNotificationConfigs`,
       params.tenant
     );
     const response = await this._sendRequest(
       "GET",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52083,13 +53479,13 @@ var RestTransport = class _RestTransport {
     return response;
   }
   async deleteTaskPushNotificationConfig(params, options2) {
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.taskId)}/pushNotificationConfigs/${encodeURIComponent(
         params.id
       )}`,
       params.tenant
     );
-    await this._sendRequest("DELETE", path4, void 0, options2, void 0, void 0);
+    await this._sendRequest("DELETE", path6, void 0, options2, void 0, void 0);
   }
   async getTask(params, options2) {
     const queryParams = new URLSearchParams();
@@ -52097,13 +53493,13 @@ var RestTransport = class _RestTransport {
       queryParams.set("historyLength", params.historyLength.toString());
     }
     const queryString = queryParams.toString();
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.id)}${queryString ? `?${queryString}` : ""}`,
       params.tenant
     );
     const response = await this._sendRequest(
       "GET",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52112,10 +53508,10 @@ var RestTransport = class _RestTransport {
     return response;
   }
   async cancelTask(params, options2) {
-    const path4 = this._buildPath(`/tasks/${encodeURIComponent(params.id)}:cancel`, params.tenant);
+    const path6 = this._buildPath(`/tasks/${encodeURIComponent(params.id)}:cancel`, params.tenant);
     const response = await this._sendRequest(
       "POST",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52138,10 +53534,10 @@ var RestTransport = class _RestTransport {
     if (params.includeArtifacts !== void 0)
       queryParams.set("includeArtifacts", String(params.includeArtifacts));
     const queryString = queryParams.toString();
-    const path4 = this._buildPath(`/tasks${queryString ? `?${queryString}` : ""}`, params.tenant);
+    const path6 = this._buildPath(`/tasks${queryString ? `?${queryString}` : ""}`, params.tenant);
     const response = await this._sendRequest(
       "GET",
-      path4,
+      path6,
       void 0,
       options2,
       void 0,
@@ -52150,11 +53546,11 @@ var RestTransport = class _RestTransport {
     return response;
   }
   async *resubscribeTask(params, options2) {
-    const path4 = this._buildPath(
+    const path6 = this._buildPath(
       `/tasks/${encodeURIComponent(params.id)}:subscribe`,
       params.tenant
     );
-    yield* this._sendStreamingRequest(path4, void 0, options2);
+    yield* this._sendStreamingRequest(path6, void 0, options2);
   }
   _fetch(...args) {
     if (this.customFetchImpl) {
@@ -52174,8 +53570,8 @@ var RestTransport = class _RestTransport {
       Accept: acceptHeader
     };
   }
-  async _sendRequest(method, path4, body, options2, requestType, responseType) {
-    const url = `${this.endpoint}${path4}`;
+  async _sendRequest(method, path6, body, options2, requestType, responseType) {
+    const url = `${this.endpoint}${path6}`;
     const requestInit = {
       method,
       headers: this._buildHeaders(options2),
@@ -52184,14 +53580,14 @@ var RestTransport = class _RestTransport {
     if (body !== void 0 && method !== "GET") {
       if (!requestType) {
         throw new Error(
-          `Bug: Request body provided for ${method} ${path4} but no toJson serializer provided.`
+          `Bug: Request body provided for ${method} ${path6} but no toJson serializer provided.`
         );
       }
       requestInit.body = JSON.stringify(requestType.toJSON(body));
     }
     const response = await this._fetch(url, requestInit);
     if (!response.ok) {
-      await this._handleErrorResponse(response, path4);
+      await this._handleErrorResponse(response, path6);
     }
     if (response.status === 204 || !responseType) {
       return void 0;
@@ -52199,7 +53595,7 @@ var RestTransport = class _RestTransport {
     const result = await response.json();
     return responseType.fromJSON(result);
   }
-  async _handleErrorResponse(response, path4) {
+  async _handleErrorResponse(response, path6) {
     let errorBodyText = "(empty or non-JSON response)";
     let errorStatus;
     try {
@@ -52216,11 +53612,11 @@ var RestTransport = class _RestTransport {
       throw _RestTransport.mapToError(errorStatus);
     }
     throw new Error(
-      `HTTP error for ${path4}! Status: ${response.status} ${response.statusText}. Response: ${errorBodyText}`
+      `HTTP error for ${path6}! Status: ${response.status} ${response.statusText}. Response: ${errorBodyText}`
     );
   }
-  async *_sendStreamingRequest(path4, body, options2) {
-    const url = `${this.endpoint}${path4}`;
+  async *_sendStreamingRequest(path6, body, options2) {
+    const url = `${this.endpoint}${path6}`;
     const requestInit = {
       method: "POST",
       headers: this._buildHeaders(options2, "text/event-stream"),
@@ -52231,7 +53627,7 @@ var RestTransport = class _RestTransport {
     }
     const response = await this._fetch(url, requestInit);
     if (!response.ok) {
-      await this._handleErrorResponse(response, path4);
+      await this._handleErrorResponse(response, path6);
     }
     const contentType = response.headers.get("Content-Type");
     if (!contentType?.startsWith("text/event-stream")) {
@@ -52367,7 +53763,7 @@ var ClientFactory = class {
     }
     const transportsByPreference = [
       ...this.options.preferredTransports ?? [],
-      ...interfaces.map((i) => i.protocolBinding)
+      ...interfaces.map((i2) => i2.protocolBinding)
     ];
     for (const transportName of transportsByPreference) {
       const selectedInterface = bestInterfacePerProtocol.get(transportName);
@@ -52396,8 +53792,8 @@ var ClientFactory = class {
    * const client3 = await factory.createFromUrl('https://example.com/my-agent-card.json', ''); // specify full URL and set path to empty
    * ```
    */
-  async createFromUrl(baseUrl, path4) {
-    const agentCard = await this.agentCardResolver.resolve(baseUrl, path4);
+  async createFromUrl(baseUrl, path6) {
+    const agentCard = await this.agentCardResolver.resolve(baseUrl, path6);
     return this.createFromAgentCard(agentCard);
   }
 };
@@ -52560,8 +53956,8 @@ function buildDirectEndpoints(url) {
     rpcUrl: `${normalized}/`
   };
 }
-function formatProxyPath(agentId, path4 = "") {
-  const cleanPath = path4.replace(/^\/+/, "");
+function formatProxyPath(agentId, path6 = "") {
+  const cleanPath = path6.replace(/^\/+/, "");
   return `/agents/${agentId}/${cleanPath}`;
 }
 function buildEndpointConfig(options2) {
@@ -53017,18 +54413,18 @@ function measureCursorPosition(anchor) {
     return void 0;
   }
   let current = anchor;
-  let x = 0;
+  let x2 = 0;
   let y = 0;
   while (current?.parentNode) {
     if (!current.yogaNode) {
       return void 0;
     }
-    x += current.yogaNode.getComputedLeft();
+    x2 += current.yogaNode.getComputedLeft();
     y += current.yogaNode.getComputedTop();
     current = current.parentNode;
   }
   return {
-    x: x + anchor.yogaNode.getComputedWidth(),
+    x: x2 + anchor.yogaNode.getComputedWidth(),
     y
   };
 }
@@ -53322,10 +54718,10 @@ function clearActiveStreamTranscriptSection(state, taskId, artifactId) {
     state.lastSectionByTaskId.delete(taskId);
   }
 }
-function upsertTranscriptEntry(entries, entryId, role, body, isFinalized = true) {
-  const existingIndex = entries.findIndex((item) => item.id === entryId);
+function upsertTranscriptEntry(entries, entryId2, role, body, isFinalized = true) {
+  const existingIndex = entries.findIndex((item) => item.id === entryId2);
   if (existingIndex === -1) {
-    return [...entries, { id: entryId, role, body, isFinalized }];
+    return [...entries, { id: entryId2, role, body, isFinalized }];
   }
   const next = [...entries];
   next[existingIndex] = {
@@ -53510,16 +54906,16 @@ function reconcileResponseTranscript(entries, answer, body, responseEntryIds) {
     const taskId = id.slice("artifact:".length, id.lastIndexOf(":aion:stream-delta:"));
     return `artifact-divider:${taskId}:${id.split(":").at(-1)}`;
   }));
-  const canonical = { id: answer.entryId, role: "agent", body, isFinalized: false };
+  const canonical2 = { id: answer.entryId, role: "agent", body, isFinalized: false };
   let inserted = false;
   const result = entries.flatMap((entry) => {
     if (removedDividers.has(entry.id)) return [];
     if (!replaced.has(entry.id) && !streamEntryIds.has(entry.id)) return [entry];
     if (inserted || !body.trim()) return [];
     inserted = true;
-    return [canonical];
+    return [canonical2];
   });
-  return inserted || !body.trim() ? result : [...result, canonical];
+  return inserted || !body.trim() ? result : [...result, canonical2];
 }
 
 // src/components/HomeScreen.tsx
@@ -54196,7 +55592,7 @@ function splitCells(tableRow, count) {
       return " |";
     }
   }), cells = row.split(other.splitPipe);
-  let i = 0;
+  let i2 = 0;
   if (!cells[0].trim()) {
     cells.shift();
   }
@@ -54210,8 +55606,8 @@ function splitCells(tableRow, count) {
       while (cells.length < count) cells.push("");
     }
   }
-  for (; i < cells.length; i++) {
-    cells[i] = cells[i].trim().replace(other.slashPipe, "|");
+  for (; i2 < cells.length; i2++) {
+    cells[i2] = cells[i2].trim().replace(other.slashPipe, "|");
   }
   return cells;
 }
@@ -54238,15 +55634,15 @@ function findClosingBracket(str, b) {
     return -1;
   }
   let level = 0;
-  for (let i = 0; i < str.length; i++) {
-    if (str[i] === "\\") {
-      i++;
-    } else if (str[i] === b[0]) {
+  for (let i2 = 0; i2 < str.length; i2++) {
+    if (str[i2] === "\\") {
+      i2++;
+    } else if (str[i2] === b[0]) {
       level++;
-    } else if (str[i] === b[1]) {
+    } else if (str[i2] === b[1]) {
       level--;
       if (level < 0) {
-        return i;
+        return i2;
       }
     }
   }
@@ -54372,18 +55768,18 @@ var _Tokenizer = class {
       while (lines.length > 0) {
         let inBlockquote = false;
         const currentLines = [];
-        let i;
-        for (i = 0; i < lines.length; i++) {
-          if (this.rules.other.blockquoteStart.test(lines[i])) {
-            currentLines.push(lines[i]);
+        let i2;
+        for (i2 = 0; i2 < lines.length; i2++) {
+          if (this.rules.other.blockquoteStart.test(lines[i2])) {
+            currentLines.push(lines[i2]);
             inBlockquote = true;
           } else if (!inBlockquote) {
-            currentLines.push(lines[i]);
+            currentLines.push(lines[i2]);
           } else {
             break;
           }
         }
-        lines = lines.slice(i);
+        lines = lines.slice(i2);
         const currentRaw = currentLines.join("\n");
         const currentText = currentRaw.replace(this.rules.other.blockquoteSetextReplace, "\n    $1").replace(this.rules.other.blockquoteSetextReplace2, "");
         raw = raw ? `${raw}
@@ -54572,18 +55968,18 @@ ${currentText}` : currentText;
         return;
       }
       list2.raw = list2.raw.trimEnd();
-      for (let i = 0; i < list2.items.length; i++) {
+      for (let i2 = 0; i2 < list2.items.length; i2++) {
         this.lexer.state.top = false;
-        list2.items[i].tokens = this.lexer.blockTokens(list2.items[i].text, []);
+        list2.items[i2].tokens = this.lexer.blockTokens(list2.items[i2].text, []);
         if (!list2.loose) {
-          const spacers = list2.items[i].tokens.filter((t) => t.type === "space");
+          const spacers = list2.items[i2].tokens.filter((t) => t.type === "space");
           const hasMultipleLineBreaks = spacers.length > 0 && spacers.some((t) => this.rules.other.anyLine.test(t.raw));
           list2.loose = hasMultipleLineBreaks;
         }
       }
       if (list2.loose) {
-        for (let i = 0; i < list2.items.length; i++) {
-          list2.items[i].loose = true;
+        for (let i2 = 0; i2 < list2.items.length; i2++) {
+          list2.items[i2].loose = true;
         }
       }
       return list2;
@@ -54649,21 +56045,21 @@ ${currentText}` : currentText;
         item.align.push(null);
       }
     }
-    for (let i = 0; i < headers.length; i++) {
+    for (let i2 = 0; i2 < headers.length; i2++) {
       item.header.push({
-        text: headers[i],
-        tokens: this.lexer.inline(headers[i]),
+        text: headers[i2],
+        tokens: this.lexer.inline(headers[i2]),
         header: true,
-        align: item.align[i]
+        align: item.align[i2]
       });
     }
     for (const row of rows) {
-      item.rows.push(splitCells(row, item.header.length).map((cell, i) => {
+      item.rows.push(splitCells(row, item.header.length).map((cell, i2) => {
         return {
           text: cell,
           tokens: this.lexer.inline(cell),
           header: false,
-          align: item.align[i]
+          align: item.align[i2]
         };
       }));
     }
@@ -55028,8 +56424,8 @@ var _Lexer = class __Lexer {
   lex(src) {
     src = src.replace(other.carriageReturn, "\n");
     this.blockTokens(src, this.tokens);
-    for (let i = 0; i < this.inlineQueue.length; i++) {
-      const next = this.inlineQueue[i];
+    for (let i2 = 0; i2 < this.inlineQueue.length; i2++) {
+      const next = this.inlineQueue[i2];
       this.inlineTokens(next.src, next.tokens);
     }
     this.inlineQueue = [];
@@ -55550,8 +56946,8 @@ var _Parser = class __Parser {
    */
   parse(tokens, top = true) {
     let out = "";
-    for (let i = 0; i < tokens.length; i++) {
-      const anyToken = tokens[i];
+    for (let i2 = 0; i2 < tokens.length; i2++) {
+      const anyToken = tokens[i2];
       if (this.options.extensions?.renderers?.[anyToken.type]) {
         const genericToken = anyToken;
         const ret = this.options.extensions.renderers[genericToken.type].call({ parser: this }, genericToken);
@@ -55601,8 +56997,8 @@ var _Parser = class __Parser {
         case "text": {
           let textToken = token;
           let body = this.renderer.text(textToken);
-          while (i + 1 < tokens.length && tokens[i + 1].type === "text") {
-            textToken = tokens[++i];
+          while (i2 + 1 < tokens.length && tokens[i2 + 1].type === "text") {
+            textToken = tokens[++i2];
             body += "\n" + this.renderer.text(textToken);
           }
           if (top) {
@@ -55635,8 +57031,8 @@ var _Parser = class __Parser {
    */
   parseInline(tokens, renderer2 = this.renderer) {
     let out = "";
-    for (let i = 0; i < tokens.length; i++) {
-      const anyToken = tokens[i];
+    for (let i2 = 0; i2 < tokens.length; i2++) {
+      const anyToken = tokens[i2];
       if (this.options.extensions?.renderers?.[anyToken.type]) {
         const ret = this.options.extensions.renderers[anyToken.type].call({ parser: this }, anyToken);
         if (ret !== false || !["escape", "html", "link", "image", "strong", "em", "codespan", "br", "del", "text"].includes(anyToken.type)) {
@@ -57538,8 +58934,8 @@ var MIME_TYPES = {
 };
 function isBinary(buffer) {
   const limit = Math.min(buffer.length, 512);
-  for (let i = 0; i < limit; i++) {
-    if (buffer[i] === 0) return true;
+  for (let i2 = 0; i2 < limit; i2++) {
+    if (buffer[i2] === 0) return true;
   }
   return false;
 }
@@ -57568,8 +58964,8 @@ var filePathExtractor = {
   },
   async parse(span) {
     try {
-      const stat = statSync(span.raw);
-      if (stat.size > MAX_FILE_SIZE) return null;
+      const stat2 = statSync(span.raw);
+      if (stat2.size > MAX_FILE_SIZE) return null;
       const buffer = readFileSync3(span.raw);
       if (isBinary(buffer)) return null;
       return makeRawFilePart({
@@ -58388,14 +59784,14 @@ async function fetchJson(url, fetchImpl, logOptions) {
     throw error;
   }
 }
-function createDiscoveredAgent(source, agentId, path4, agentCardUrl, connectionUrl, connectionAgentId, now, agentCard) {
+function createDiscoveredAgent(source, agentId, path6, agentCardUrl, connectionUrl, connectionAgentId, now, agentCard) {
   const identifier = agentId ?? agentCard?.name ?? agentCardUrl;
   const agentKey = createAgentKey(source.sourceKey, identifier);
   return {
     agentKey,
     ...agentId ? { agentId } : {},
     id: agentId ?? agentCard?.name ?? agentKey,
-    path: path4,
+    path: path6,
     sourceKey: source.sourceKey,
     source,
     agentCardUrl,
@@ -59424,17 +60820,17 @@ function requestTerminalClear({
 function isObject3(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
-function readString(value, key, path4) {
+function readString(value, key, path6) {
   const next = value[key];
   if (typeof next !== "string" || !next.trim()) {
-    throw new Error(`Invalid CLI auth config: missing ${path4}`);
+    throw new Error(`Invalid CLI auth config: missing ${path6}`);
   }
   return next;
 }
-function readBoolean(value, key, path4) {
+function readBoolean(value, key, path6) {
   const next = value[key];
   if (typeof next !== "boolean") {
-    throw new Error(`Invalid CLI auth config: missing ${path4}`);
+    throw new Error(`Invalid CLI auth config: missing ${path6}`);
   }
   return next;
 }
@@ -60515,13 +61911,13 @@ function ChatApp({ options: options2 }) {
     appendEntry("status", body);
   };
   const appendProtocol = (payload) => {
-    const json = formatProtocolPayloadAsJson(payload);
+    const json2 = formatProtocolPayloadAsJson(payload);
     lastCopyableResponseRef.current = {
       kind: "protocol",
-      content: json
+      content: json2
     };
     chatSessionLogger.debug("a2a.protocol_payload.rendered", {
-      payload: json
+      payload: json2
     });
     appendEntry("protocol", formatProtocolPayload(payload));
   };
@@ -61091,9 +62487,9 @@ ${JSON.stringify(
     selectedAgent && isTransientAgentSource(selectedAgent.source),
     selectedEnvironment
   ]);
-  const rememberResponseEntry = (answer, entryId) => {
+  const rememberResponseEntry = (answer, entryId2) => {
     const entryIds = responseEntriesRef.current.get(answer) ?? /* @__PURE__ */ new Set();
-    entryIds.add(entryId);
+    entryIds.add(entryId2);
     responseEntriesRef.current.set(answer, entryIds);
   };
   const renderCanonicalResponse = (answer) => {
@@ -62835,6 +64231,1067 @@ async function runHeadless(options2, dependencies = {}) {
   }
 }
 
+// src/skills/commands.ts
+import { existsSync as existsSync3 } from "fs";
+import os5 from "os";
+import path5 from "path";
+import { parseArgs as parseArgs2, stripVTControlCharacters as stripVTControlCharacters2 } from "util";
+import { createInterface as createInterface2 } from "readline/promises";
+
+// src/skills/catalog.ts
+import { createHash as createHash2 } from "crypto";
+
+// node_modules/fflate/esm/index.mjs
+import { createRequire } from "module";
+var require2 = createRequire("/");
+var _a;
+var Worker;
+var isMarkedAsUntransferable;
+try {
+  _a = require2("worker_threads"), Worker = _a.Worker, isMarkedAsUntransferable = _a.isMarkedAsUntransferable;
+} catch (e) {
+}
+var u8 = Uint8Array;
+var u16 = Uint16Array;
+var i32 = Int32Array;
+var fleb = new u8([
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  2,
+  3,
+  3,
+  3,
+  3,
+  4,
+  4,
+  4,
+  4,
+  5,
+  5,
+  5,
+  5,
+  0,
+  /* unused */
+  0,
+  0,
+  /* impossible */
+  0
+]);
+var fdeb = new u8([
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3,
+  4,
+  4,
+  5,
+  5,
+  6,
+  6,
+  7,
+  7,
+  8,
+  8,
+  9,
+  9,
+  10,
+  10,
+  11,
+  11,
+  12,
+  12,
+  13,
+  13,
+  /* unused */
+  0,
+  0
+]);
+var clim = new u8([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
+var freb = function(eb, start) {
+  var b = new u16(31);
+  for (var i2 = 0; i2 < 31; ++i2) {
+    b[i2] = start += 1 << eb[i2 - 1];
+  }
+  var r = new i32(b[30]);
+  for (var i2 = 1; i2 < 30; ++i2) {
+    for (var j = b[i2]; j < b[i2 + 1]; ++j) {
+      r[j] = j - b[i2] << 5 | i2;
+    }
+  }
+  return { b, r };
+};
+var _a = freb(fleb, 2);
+var fl = _a.b;
+var revfl = _a.r;
+fl[28] = 258, revfl[258] = 28;
+var _b = freb(fdeb, 0);
+var fd = _b.b;
+var revfd = _b.r;
+var rev = new u16(32768);
+for (i = 0; i < 32768; ++i) {
+  x = (i & 43690) >> 1 | (i & 21845) << 1;
+  x = (x & 52428) >> 2 | (x & 13107) << 2;
+  x = (x & 61680) >> 4 | (x & 3855) << 4;
+  rev[i] = ((x & 65280) >> 8 | (x & 255) << 8) >> 1;
+}
+var x;
+var i;
+var hMap = (function(cd, mb, r) {
+  var s = cd.length;
+  var i2 = 0;
+  var l = new u16(mb);
+  for (; i2 < s; ++i2) {
+    if (cd[i2])
+      ++l[cd[i2] - 1];
+  }
+  var le = new u16(mb);
+  for (i2 = 1; i2 < mb; ++i2) {
+    le[i2] = le[i2 - 1] + l[i2 - 1] << 1;
+  }
+  var co;
+  if (r) {
+    co = new u16(1 << mb);
+    var rvb = 15 - mb;
+    for (i2 = 0; i2 < s; ++i2) {
+      if (cd[i2]) {
+        var sv = i2 << 4 | cd[i2];
+        var r_1 = mb - cd[i2];
+        var v = le[cd[i2] - 1]++ << r_1;
+        for (var m = v | (1 << r_1) - 1; v <= m; ++v) {
+          co[rev[v] >> rvb] = sv;
+        }
+      }
+    }
+  } else {
+    co = new u16(s);
+    for (i2 = 0; i2 < s; ++i2) {
+      if (cd[i2]) {
+        co[i2] = rev[le[cd[i2] - 1]++] >> 15 - cd[i2];
+      }
+    }
+  }
+  return co;
+});
+var flt = new u8(288);
+for (i = 0; i < 144; ++i)
+  flt[i] = 8;
+var i;
+for (i = 144; i < 256; ++i)
+  flt[i] = 9;
+var i;
+for (i = 256; i < 280; ++i)
+  flt[i] = 7;
+var i;
+for (i = 280; i < 288; ++i)
+  flt[i] = 8;
+var i;
+var fdt = new u8(32);
+for (i = 0; i < 32; ++i)
+  fdt[i] = 5;
+var i;
+var flrm = /* @__PURE__ */ hMap(flt, 9, 1);
+var fdrm = /* @__PURE__ */ hMap(fdt, 5, 1);
+var max = function(a) {
+  var m = a[0];
+  for (var i2 = 1; i2 < a.length; ++i2) {
+    if (a[i2] > m)
+      m = a[i2];
+  }
+  return m;
+};
+var bits = function(d, p, m) {
+  var o = p / 8 | 0;
+  return (d[o] | d[o + 1] << 8) >> (p & 7) & m;
+};
+var bits16 = function(d, p) {
+  var o = p / 8 | 0;
+  return (d[o] | d[o + 1] << 8 | d[o + 2] << 16) >> (p & 7);
+};
+var shft = function(p) {
+  return (p + 7) / 8 | 0;
+};
+var slc = function(v, s, e) {
+  if (s == null || s < 0)
+    s = 0;
+  if (e == null || e > v.length)
+    e = v.length;
+  return new u8(v.subarray(s, e));
+};
+var ec = [
+  "unexpected EOF",
+  "invalid block type",
+  "invalid length/literal",
+  "invalid distance",
+  "stream finished",
+  "no stream handler",
+  ,
+  // determined by compression function
+  "no callback",
+  "invalid UTF-8 data",
+  "extra field too long",
+  "date not in range 1980-2099",
+  "filename too long",
+  "stream finishing",
+  "invalid zip data"
+  // determined by unknown compression method
+];
+var err = function(ind, msg, nt) {
+  var e = new Error(msg || ec[ind]);
+  e.code = ind;
+  if (Error.captureStackTrace)
+    Error.captureStackTrace(e, err);
+  if (!nt)
+    throw e;
+  return e;
+};
+var inflt = function(dat, st, buf, dict) {
+  var sl = dat.length, dl = dict ? dict.length : 0;
+  if (!sl || st.f && !st.l)
+    return buf || new u8(0);
+  var noBuf = !buf;
+  var resize2 = noBuf || st.i != 2;
+  var noSt = st.i;
+  if (noBuf)
+    buf = new u8(sl * 3);
+  var cbuf = function(l2) {
+    var bl = buf.length;
+    if (l2 > bl) {
+      var nbuf = new u8(Math.max(bl * 2, l2));
+      nbuf.set(buf);
+      buf = nbuf;
+    }
+  };
+  var final = st.f || 0, pos = st.p || 0, bt = st.b || 0, lm = st.l, dm = st.d, lbt = st.m, dbt = st.n;
+  var tbts = sl * 8;
+  do {
+    if (!lm) {
+      final = bits(dat, pos, 1);
+      var type = bits(dat, pos + 1, 3);
+      pos += 3;
+      if (!type) {
+        var s = shft(pos) + 4, l = dat[s - 4] | dat[s - 3] << 8, t = s + l;
+        if (t > sl) {
+          if (noSt)
+            err(0);
+          break;
+        }
+        if (resize2)
+          cbuf(bt + l);
+        buf.set(dat.subarray(s, t), bt);
+        st.b = bt += l, st.p = pos = t * 8, st.f = final;
+        continue;
+      } else if (type == 1)
+        lm = flrm, dm = fdrm, lbt = 9, dbt = 5;
+      else if (type == 2) {
+        var hLit = bits(dat, pos, 31) + 257, hcLen = bits(dat, pos + 10, 15) + 4;
+        var tl = hLit + bits(dat, pos + 5, 31) + 1;
+        pos += 14;
+        var ldt = new u8(tl);
+        var clt = new u8(19);
+        for (var i2 = 0; i2 < hcLen; ++i2) {
+          clt[clim[i2]] = bits(dat, pos + i2 * 3, 7);
+        }
+        pos += hcLen * 3;
+        var clb = max(clt), clbmsk = (1 << clb) - 1;
+        var clm = hMap(clt, clb, 1);
+        for (var i2 = 0; i2 < tl; ) {
+          var r = clm[bits(dat, pos, clbmsk)];
+          pos += r & 15;
+          var s = r >> 4;
+          if (s < 16) {
+            ldt[i2++] = s;
+          } else {
+            var c = 0, n = 0;
+            if (s == 16)
+              n = 3 + bits(dat, pos, 3), pos += 2, c = ldt[i2 - 1];
+            else if (s == 17)
+              n = 3 + bits(dat, pos, 7), pos += 3;
+            else if (s == 18)
+              n = 11 + bits(dat, pos, 127), pos += 7;
+            while (n--)
+              ldt[i2++] = c;
+          }
+        }
+        var lt = ldt.subarray(0, hLit), dt = ldt.subarray(hLit);
+        lbt = max(lt);
+        dbt = max(dt);
+        lm = hMap(lt, lbt, 1);
+        dm = hMap(dt, dbt, 1);
+      } else
+        err(1);
+      if (pos > tbts) {
+        if (noSt)
+          err(0);
+        break;
+      }
+    }
+    if (resize2)
+      cbuf(bt + 131072);
+    var lms = (1 << lbt) - 1, dms = (1 << dbt) - 1;
+    var lpos = pos;
+    for (; ; lpos = pos) {
+      var c = lm[bits16(dat, pos) & lms], sym = c >> 4;
+      pos += c & 15;
+      if (pos > tbts) {
+        if (noSt)
+          err(0);
+        break;
+      }
+      if (!c)
+        err(2);
+      if (sym < 256)
+        buf[bt++] = sym;
+      else if (sym == 256) {
+        lpos = pos, lm = null;
+        break;
+      } else {
+        var add = sym - 254;
+        if (sym > 264) {
+          var i2 = sym - 257, b = fleb[i2];
+          add = bits(dat, pos, (1 << b) - 1) + fl[i2];
+          pos += b;
+        }
+        var d = dm[bits16(dat, pos) & dms], dsym = d >> 4;
+        if (!d)
+          err(3);
+        pos += d & 15;
+        var dt = fd[dsym];
+        if (dsym > 3) {
+          var b = fdeb[dsym];
+          dt += bits16(dat, pos) & (1 << b) - 1, pos += b;
+        }
+        if (pos > tbts) {
+          if (noSt)
+            err(0);
+          break;
+        }
+        if (resize2)
+          cbuf(bt + 131072);
+        var end = bt + add;
+        if (bt < dt) {
+          var shift = dl - dt, dend = Math.min(dt, end);
+          if (shift + bt < 0)
+            err(3);
+          for (; bt < dend; ++bt)
+            buf[bt] = dict[shift + bt];
+        }
+        for (; bt < end; ++bt)
+          buf[bt] = buf[bt - dt];
+      }
+    }
+    st.l = lm, st.p = lpos, st.b = bt, st.f = final;
+    if (lm)
+      final = 1, st.m = lbt, st.d = dm, st.n = dbt;
+  } while (!final);
+  return bt != buf.length && noBuf ? slc(buf, 0, bt) : buf.subarray(0, bt);
+};
+var et = /* @__PURE__ */ new u8(0);
+var b2 = function(d, b) {
+  return d[b] | d[b + 1] << 8;
+};
+var b4 = function(d, b) {
+  return (d[b] | d[b + 1] << 8 | d[b + 2] << 16 | d[b + 3] << 24) >>> 0;
+};
+var b8 = function(d, b) {
+  return b4(d, b) + b4(d, b + 4) * 4294967296;
+};
+function inflateSync(data, opts) {
+  return inflt(data, { i: 2 }, opts && opts.out, opts && opts.dictionary);
+}
+var td = typeof TextDecoder != "undefined" && /* @__PURE__ */ new TextDecoder();
+var tds = 0;
+try {
+  td.decode(et, { stream: true });
+  tds = 1;
+} catch (e) {
+}
+var dutf8 = function(d) {
+  for (var r = "", i2 = 0; ; ) {
+    var c = d[i2++];
+    var eb = (c > 127) + (c > 223) + (c > 239);
+    if (i2 + eb > d.length)
+      return { s: r, r: slc(d, i2 - 1) };
+    if (!eb)
+      r += String.fromCharCode(c);
+    else if (eb == 3) {
+      c = ((c & 15) << 18 | (d[i2++] & 63) << 12 | (d[i2++] & 63) << 6 | d[i2++] & 63) - 65536, r += String.fromCharCode(55296 | c >> 10, 56320 | c & 1023);
+    } else if (eb & 1)
+      r += String.fromCharCode((c & 31) << 6 | d[i2++] & 63);
+    else
+      r += String.fromCharCode((c & 15) << 12 | (d[i2++] & 63) << 6 | d[i2++] & 63);
+  }
+};
+function strFromU8(dat, latin1) {
+  if (latin1) {
+    var r = "";
+    for (var i2 = 0; i2 < dat.length; i2 += 16384)
+      r += String.fromCharCode.apply(null, dat.subarray(i2, i2 + 16384));
+    return r;
+  } else if (td) {
+    return td.decode(dat);
+  } else {
+    var _a2 = dutf8(dat), s = _a2.s, r = _a2.r;
+    if (r.length)
+      err(8);
+    return s;
+  }
+}
+var slzh = function(d, b) {
+  return b + 30 + b2(d, b + 26) + b2(d, b + 28);
+};
+var zh = function(d, b, z) {
+  var fnl = b2(d, b + 28), efl = b2(d, b + 30), fn = strFromU8(d.subarray(b + 46, b + 46 + fnl), !(b2(d, b + 8) & 2048)), es = b + 46 + fnl;
+  var _a2 = z64hs(d, es, efl, z, b4(d, b + 20), b4(d, b + 24), b4(d, b + 42)), sc = _a2[0], su = _a2[1], off = _a2[2];
+  return [b2(d, b + 10), sc, su, fn, es + efl + b2(d, b + 32), off];
+};
+var z64hs = function(d, b, l, z, sc, su, off) {
+  var nsc = sc == 4294967295, nsu = su == 4294967295, noff = off == 4294967295, e = b + l;
+  var nf = nsc + nsu + noff;
+  if (z && nf) {
+    for (; b + 4 < e; b += 4 + b2(d, b + 2)) {
+      if (b2(d, b) == 1) {
+        return [
+          nsc ? b8(d, b + 4 + 8 * nsu) : sc,
+          nsu ? b8(d, b + 4) : su,
+          noff ? b8(d, b + 4 + 8 * (nsu + nsc)) : off,
+          1
+        ];
+      }
+    }
+    if (z < 2)
+      err(13);
+  }
+  return [sc, su, off, 0];
+};
+function unzipSync(data, opts) {
+  var files = {};
+  var e = data.length - 22;
+  for (; b4(data, e) != 101010256; --e) {
+    if (!e || data.length - e > 65558)
+      err(13);
+  }
+  ;
+  var c = b2(data, e + 8);
+  if (!c)
+    return {};
+  var o = b4(data, e + 16);
+  var z = b4(data, e - 20) == 117853008;
+  if (z) {
+    var ze = b4(data, e - 12);
+    z = b4(data, ze) == 101075792;
+    if (z) {
+      c = b4(data, ze + 32);
+      o = b4(data, ze + 48);
+    }
+  }
+  var fltr = opts && opts.filter;
+  for (var i2 = 0; i2 < c; ++i2) {
+    var _a2 = zh(data, o, z), c_2 = _a2[0], sc = _a2[1], su = _a2[2], fn = _a2[3], no = _a2[4], off = _a2[5], b = slzh(data, off);
+    o = no;
+    if (!fltr || fltr({
+      name: fn,
+      size: sc,
+      originalSize: su,
+      compression: c_2
+    })) {
+      if (!c_2)
+        files[fn] = slc(data, b, b + sc);
+      else if (c_2 == 8)
+        files[fn] = inflateSync(data.subarray(b, b + sc), { out: new u8(su) });
+      else
+        err(14, "unknown compression type " + c_2);
+    }
+  }
+  return files;
+}
+
+// src/skills/catalog.ts
+var uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+var canonical = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var maxArchive = 20 * 1024 * 1024;
+var maxExpanded = 64 * 1024 * 1024;
+var digest = (bytes) => createHash2("sha256").update(bytes).digest("hex");
+function validName(name) {
+  return typeof name === "string" && name.length <= 64 && canonical.test(name);
+}
+var CatalogRequestError = class extends Error {
+  constructor(status) {
+    super(`Skill catalog request failed (HTTP ${status}).`);
+    this.status = status;
+  }
+  status;
+};
+var SkillCatalog = class {
+  constructor(origin, workspace, reporter, token) {
+    this.origin = origin;
+    this.workspace = workspace;
+    this.reporter = reporter;
+    this.token = token;
+  }
+  origin;
+  workspace;
+  reporter;
+  token;
+  async request(path6, init = {}) {
+    const res = await fetch(`${this.origin}/skills/${this.workspace}/${path6}`, {
+      ...init,
+      redirect: "error",
+      signal: AbortSignal.timeout(6e4),
+      headers: { ...init.headers, Authorization: `Bearer ${this.token}` }
+    });
+    if (!res.ok) throw new CatalogRequestError(res.status);
+    return res;
+  }
+  async find(selector) {
+    if (uuid.test(selector)) {
+      const id = selector.toLowerCase();
+      const item = await (await this.request(id)).json();
+      if (item.id !== id) throw new Error("Unexpected catalog skill ID.");
+      return [item];
+    }
+    const found = /* @__PURE__ */ new Map();
+    for (let offset = 0; ; ) {
+      const query = new URLSearchParams({ name: selector, limit: "100", offset: String(offset) });
+      const page = await (await this.request(`resolve?${query}`)).json();
+      for (const skill of page.items) {
+        if ([skill.canonicalName, skill.displayName].some((n) => n.toLowerCase() === selector.toLowerCase())) {
+          found.set(skill.id, skill);
+        }
+      }
+      if (!page.hasMore || !page.items.length) break;
+      offset += page.items.length;
+    }
+    return [...found.values()].sort((a, b) => Number(b.organizationId === this.workspace) - Number(a.organizationId === this.workspace));
+  }
+  async download(skill, releaseId) {
+    if (!uuid.test(skill.id) || !uuid.test(releaseId) || !validName(skill.canonicalName)) {
+      throw new Error("Invalid catalog identifiers.");
+    }
+    const path6 = `${skill.id}/releases/${releaseId}`;
+    const manifest = await (await this.request(path6)).json();
+    if (manifest.skillId !== skill.id || manifest.id !== releaseId || manifest.name !== skill.canonicalName || !Number.isSafeInteger(manifest.archive.byteSize) || manifest.archive.byteSize < 1 || manifest.archive.byteSize > maxArchive) {
+      throw new Error("The catalog returned an invalid release manifest.");
+    }
+    const res = await this.request(path6 + "/archive");
+    const chunks = [];
+    let size = 0;
+    if (!res.body) throw new Error("The release archive is empty.");
+    for await (const chunk of res.body) {
+      size += chunk.length;
+      if (size > manifest.archive.byteSize) throw new Error("Archive exceeds its declared size.");
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    if (size !== manifest.archive.byteSize || digest(bytes) !== manifest.archive.sha256) {
+      throw new Error("Archive integrity check failed.");
+    }
+    return { members: unpack(bytes, manifest.members), sha256: manifest.archive.sha256 };
+  }
+};
+function unpack(bytes, pins) {
+  const paths = /* @__PURE__ */ new Set();
+  let expanded = 0;
+  const members = unzipSync(bytes, { filter(entry) {
+    const parts = entry.name.split("/");
+    if (parts.some((p) => !p || p === "." || p === ".." || /[\\:\u0000-\u001f]/.test(p)) || !Object.hasOwn(pins, entry.name) || paths.has(entry.name) || paths.size >= 1024 || entry.originalSize !== pins[entry.name].byteSize) {
+      throw new Error("Invalid archive member.");
+    }
+    paths.add(entry.name);
+    expanded += entry.originalSize;
+    if (expanded > maxExpanded) throw new Error("Expanded package is too large.");
+    return true;
+  } });
+  if (!paths.has("SKILL.md") || paths.size !== Object.keys(pins).length) {
+    throw new Error("Incomplete skill archive.");
+  }
+  return [...paths].map((path6) => {
+    const content = members[path6];
+    const pin = pins[path6];
+    if (!content || content.length !== pin.byteSize || digest(content) !== pin.sha256) {
+      throw new Error(`Member integrity check failed: ${path6}`);
+    }
+    return { path: path6, bytes: content, executable: pin.executable };
+  });
+}
+async function connectCatalog(selector) {
+  const { settings } = loadChatSettings();
+  const env3 = settings.selectedEnvironment;
+  const config = settings.environments[env3];
+  const origin = getControlPlaneApiBaseUrl(env3, config.controlPlaneOrigin);
+  const token = process.env.AION_USER_API_KEY || await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
+  if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
+  const apiKey = process.env.AION_USER_API_KEY;
+  const keyScope = apiKey && digest(Buffer.from(apiKey));
+  if (keyScope && selector && uuid.test(selector)) return new SkillCatalog(origin, selector, keyScope, token);
+  const account = await fetchRegistryAccount({
+    environmentId: env3,
+    accessToken: token,
+    graphQLUrl: getGraphQLHttpUrl(env3, config.controlPlaneOrigin)
+  });
+  const scope = registryAccountScope(env3, account.userId, config.controlPlaneOrigin);
+  const workspace = resolveWorkspace(account, { selector, savedWorkspaceId: config.registryAccounts?.[scope]?.workspaceId });
+  return new SkillCatalog(origin, workspace.id, keyScope || scope, token);
+}
+
+// src/skills/installations.ts
+var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
+import { randomUUID as randomUUID6 } from "crypto";
+import { promises as fs3, realpathSync } from "fs";
+import os4 from "os";
+import path4 from "path";
+var hosts = ["codex", "claude-code", "deepagents"];
+function missing(error) {
+  return error.code === "ENOENT";
+}
+async function stat(file) {
+  try {
+    return await fs3.lstat(file);
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+async function entryId(file) {
+  try {
+    const s = await fs3.lstat(file, { bigint: true });
+    return [s.dev, s.ino, s.birthtimeNs].join(":");
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+}
+async function json(file, fallback) {
+  try {
+    return JSON.parse(await fs3.readFile(file, "utf8"));
+  } catch (error) {
+    if (missing(error)) return fallback;
+    throw error;
+  }
+}
+async function save(file, data) {
+  const temp = file + "." + randomUUID6();
+  try {
+    await fs3.writeFile(temp, JSON.stringify(data, null, 2) + "\n", { mode: 384, flag: "wx" });
+    await fs3.rename(temp, file);
+  } finally {
+    await fs3.rm(temp, { force: true });
+  }
+}
+async function materialize(directory, members) {
+  await fs3.mkdir(directory);
+  for (const member of members) {
+    const file = path4.join(directory, member.path);
+    await fs3.mkdir(path4.dirname(file), { recursive: true });
+    await fs3.writeFile(file, member.bytes, { mode: member.executable ? 493 : 420, flag: "wx" });
+  }
+}
+function canonicalDirectory(directory) {
+  try {
+    return realpathSync(directory);
+  } catch (error) {
+    const parent = path4.dirname(directory);
+    if (!missing(error) || parent === directory) throw error;
+    return path4.join(canonicalDirectory(parent), path4.basename(directory));
+  }
+}
+function destinations(global2) {
+  const base = global2 ? os4.homedir() : process.cwd();
+  const shared = path4.join(base, ".agents", "skills");
+  const configured = (value, fallback) => canonicalDirectory(path4.resolve(value || fallback));
+  return {
+    codex: configured(
+      process.env.AION_CODEX_SKILLS_DIR,
+      global2 && process.env.CODEX_HOME ? path4.join(process.env.CODEX_HOME, "skills") : shared
+    ),
+    "claude-code": configured(
+      process.env.AION_CLAUDE_CODE_SKILLS_DIR,
+      global2 && process.env.CLAUDE_CONFIG_DIR ? path4.join(process.env.CLAUDE_CONFIG_DIR, "skills") : path4.join(base, ".claude", "skills")
+    ),
+    deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared)
+  };
+}
+var Installations = class {
+  stateDir;
+  dirs;
+  constructor(global2) {
+    this.stateDir = global2 ? path4.join(process.env.XDG_STATE_HOME || path4.join(os4.homedir(), ".local", "state"), "aion", "skills") : path4.join(process.cwd(), ".aion", "skills");
+    this.dirs = destinations(global2);
+  }
+  target(item) {
+    if (!hosts.includes(item.host) || !validName(item.name) || this.dirs[item.host] !== item.directory) {
+      throw new Error("The recorded host directory differs from its configuration. Restore the original directory first.");
+    }
+    return path4.join(item.directory, item.name);
+  }
+  /** Serialize local commands and recover interrupted swaps before reading records. */
+  async run(work) {
+    await fs3.mkdir(this.stateDir, { recursive: true, mode: 448 });
+    const release = await import_proper_lockfile.default.lock(this.stateDir, {
+      stale: 1e4,
+      retries: { retries: 20, minTimeout: 120, maxTimeout: 700 }
+    });
+    try {
+      const registry = await json(this.recordPath, { version: 1, locations: [] });
+      if (registry.version !== 1 || !Array.isArray(registry.locations)) throw new Error("Unknown skill installation record.");
+      const journal = await json(this.journalPath, null);
+      if (journal) {
+        if (!uuid.test(journal.id) || !Array.isArray(journal.swaps) || journal.swaps.some((swap) => !swap.entryId)) throw new Error("Invalid skill transaction record.");
+        const targets = journal.swaps.map((swap) => this.target(swap));
+        await this.withTargetLocks(targets, () => this.finishJournal(journal, registry));
+      }
+      for (const row of registry.locations) {
+        const directory = this.dirs[row.host];
+        if (row.directory !== directory && canonicalDirectory(row.directory) === directory && await entryId(path4.join(directory, row.name)) === row.entryId) row.directory = directory;
+      }
+      return await work(registry);
+    } finally {
+      await release();
+    }
+  }
+  /** Replay only the original account and workspace, with the original key and time. */
+  async report(catalog, registry) {
+    for (const item of [...registry.pending || []]) {
+      if (item.origin !== catalog.origin || item.workspace !== catalog.workspace || item.reporter !== catalog.reporter) continue;
+      if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
+      try {
+        await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
+        });
+      } catch (error) {
+        console.warn("Installation report pending. A later skills command in this workspace will retry.");
+        if (error instanceof CatalogRequestError && [400, 403, 404, 409, 410].includes(error.status)) continue;
+        break;
+      }
+      const next = { ...registry, pending: registry.pending.filter((r) => r.operationId !== item.operationId) };
+      await save(this.recordPath, next);
+      Object.assign(registry, next);
+    }
+  }
+  get recordPath() {
+    return path4.join(this.stateDir, "installations.json");
+  }
+  get journalPath() {
+    return path4.join(this.stateDir, "transaction.json");
+  }
+  tmp(target, id, suffix) {
+    return path4.join(path4.dirname(target), `.aion-${path4.basename(target)}-${id}.${suffix}`);
+  }
+  /** Finish under the destination locks. A newer occupant keeps ownership of its path. */
+  async finishJournal(journal, registry) {
+    const committed = registry.transaction === journal.id;
+    for (const swap of journal.swaps) {
+      const target = this.target(swap);
+      const stage = this.tmp(target, journal.id, "new");
+      const backup = this.tmp(target, journal.id, "old");
+      if (!committed) {
+        const current = await entryId(target);
+        if (current === swap.entryId)
+          await fs3.rm(target, { recursive: true, force: true });
+        if ((current === void 0 || current === swap.entryId) && await stat(backup))
+          await fs3.rename(backup, target);
+      }
+      await fs3.rm(stage, { recursive: true, force: true });
+      await fs3.rm(backup, { recursive: true, force: true });
+    }
+    if (!committed) await fs3.rm(path4.join(this.stateDir, "objects", journal.id), { recursive: true, force: true });
+    await fs3.rm(this.journalPath);
+  }
+  async install(catalog, skill, releaseId, chosen, registry, options2) {
+    if (!validName(skill.canonicalName) || !uuid.test(skill.id) || !uuid.test(releaseId)) throw new Error("Invalid skill identity.");
+    const byPath = /* @__PURE__ */ new Map();
+    for (const host of chosen) {
+      const target = path4.join(this.dirs[host], skill.canonicalName);
+      byPath.set(target, [...byPath.get(target) || [], host]);
+    }
+    await this.withTargetLocks([...byPath.keys()], () => this.replace(catalog, skill, releaseId, byPath, registry, options2));
+  }
+  /** Lock shared host paths in the same order for installs and interrupted transactions. */
+  async withTargetLocks(targets, work) {
+    const unlock = [];
+    try {
+      for (const target of [...new Set(targets)].sort()) {
+        const dir = path4.dirname(target);
+        await fs3.mkdir(dir, { recursive: true });
+        unlock.push(await import_proper_lockfile.default.lock(dir, {
+          lockfilePath: path4.join(dir, `.aion-${path4.basename(target)}.lock`),
+          stale: 1e4,
+          retries: { retries: 20, minTimeout: 120, maxTimeout: 700 }
+        }));
+      }
+      await work();
+    } finally {
+      for (const release of unlock.reverse()) await release();
+    }
+  }
+  async replace(catalog, skill, releaseId, byPath, registry, options2) {
+    const id = randomUUID6();
+    const swaps = [];
+    let newInstallation = false;
+    const locations = registry.locations.filter((row) => !byPath.has(path4.join(row.directory, row.name)));
+    for (const [target, requested] of byPath) {
+      const previous = registry.locations.filter((row) => path4.join(row.directory, row.name) === target);
+      const identity = await entryId(target);
+      const known = previous.find((row) => row.origin === catalog.origin && row.skillId === skill.id);
+      const ours = known?.entryId === identity ? known : void 0;
+      const exists = identity !== void 0;
+      newInstallation ||= !exists || ours?.releaseId !== releaseId;
+      if (exists && !ours && !options2.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
+      const members = /* @__PURE__ */ new Set([...requested, ...known ? previous.map((p) => p.host) : []]);
+      const copy = options2.copy || !!known?.copy;
+      for (const host of members) locations.push({
+        host,
+        directory: path4.dirname(target),
+        origin: catalog.origin,
+        skillId: skill.id,
+        name: skill.canonicalName,
+        releaseId,
+        archiveSha256: ours?.archiveSha256 || "",
+        entryId: identity || "",
+        pin: options2.pin ?? (options2.advancePin && known?.pin ? releaseId : void 0),
+        copy
+      });
+      if (options2.force || !exists || ours?.releaseId !== releaseId || options2.copy && !ours.copy) {
+        swaps.push({ host: requested[0], directory: path4.dirname(target), name: skill.canonicalName });
+      }
+    }
+    const next = { ...registry, transaction: id, locations };
+    const journal = { id, swaps: [] };
+    let journalWritten = false;
+    const objects = path4.join(this.stateDir, "objects");
+    const object = path4.join(objects, id);
+    try {
+      if (swaps.length) {
+        const content = await catalog.download(skill, releaseId);
+        await fs3.mkdir(objects, { recursive: true });
+        await materialize(object, content.members);
+        for (const location of locations) {
+          if (location.origin === catalog.origin && location.skillId === skill.id && byPath.has(path4.join(location.directory, location.name))) location.archiveSha256 = content.sha256;
+        }
+        for (const swap of swaps) {
+          const target = this.target(swap);
+          await fs3.mkdir(swap.directory, { recursive: true });
+          const stage = this.tmp(target, id, "new");
+          if (locations.find((l) => l.host === swap.host && l.skillId === skill.id && l.origin === catalog.origin)?.copy) {
+            await fs3.cp(object, stage, { recursive: true, errorOnExist: true, force: false });
+          } else await fs3.symlink(object, stage, "junction");
+          const identity = await entryId(stage);
+          if (!identity) throw new Error("The staged installation disappeared.");
+          journal.swaps.push({ ...swap, entryId: identity });
+          for (const row of locations) {
+            if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
+          }
+        }
+        await save(this.journalPath, journal);
+        journalWritten = true;
+        for (const swap of swaps) {
+          const target = this.target(swap), backup = this.tmp(target, id, "old");
+          const old = await stat(target);
+          if (old?.isSymbolicLink() && (await fs3.lstat(this.tmp(target, id, "new"))).isSymbolicLink()) {
+            try {
+              await fs3.link(target, backup);
+            } catch {
+              await fs3.rename(target, backup);
+            }
+          } else if (old) await fs3.rename(target, backup);
+          await fs3.rename(this.tmp(target, id, "new"), target);
+        }
+      }
+      if (newInstallation) {
+        next.pending = [...registry.pending || [], {
+          origin: catalog.origin,
+          workspace: catalog.workspace,
+          reporter: catalog.reporter,
+          skillId: skill.id,
+          releaseId,
+          operationId: id,
+          occurredAt: (/* @__PURE__ */ new Date()).toISOString()
+        }];
+      }
+      await save(this.recordPath, next);
+      Object.assign(registry, next);
+    } finally {
+      if (journalWritten) await this.finishJournal(journal, registry);
+      for (const swap of swaps) await fs3.rm(this.tmp(this.target(swap), id, "new"), { recursive: true, force: true });
+      await this.cleanObjects(registry);
+    }
+    for (const [target] of byPath) console.log(`${skill.canonicalName} ${releaseId} \u2192 ${target}`);
+  }
+  async cleanObjects(registry) {
+    const directory = path4.join(this.stateDir, "objects");
+    if (!await stat(directory)) return;
+    const used = /* @__PURE__ */ new Set();
+    for (const location of registry.locations) {
+      const target = path4.join(location.directory, location.name);
+      if ((await stat(target))?.isSymbolicLink()) used.add(path4.resolve(path4.dirname(target), await fs3.readlink(target)));
+    }
+    for (const id of await fs3.readdir(directory)) {
+      const object = path4.join(directory, id);
+      if (uuid.test(id) && !used.has(object)) await fs3.rm(object, { recursive: true, force: true });
+    }
+  }
+};
+
+// src/skills/commands.ts
+var help = `skills install <catalog-id-or-name> [options]
+skills update [installed-id-or-name] [options]
+
+  -a, --agent HOST    Repeat for codex, claude-code, deepagents, or select '*' for all.
+  -g, --global        Install to user directories. The default is the current project.
+  -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
+      --copy          Make independent copies in distinct directories.
+      --workspace ID  Select the Aion workspace by name or ID.
+      --release ID    Install and pin this exact release. Ordinary updates skip it.
+      --force         Replace occupied destinations. On update, advance a pin to the
+                      latest release and save that pin only after a successful update.
+`;
+async function ask(question) {
+  const io = createInterface2({ input: process.stdin, output: process.stdout });
+  try {
+    return (await io.question(question)).trim();
+  } finally {
+    io.close();
+  }
+}
+async function selectSkill(found, yes) {
+  if (found.length === 1) return found[0];
+  if (!found.length) throw new Error("No matching skill is available in this workspace.");
+  const choices = found.map((skill, index) => {
+    const handle = skill.publisher?.handle?.replace(/^@/, "");
+    const publisher = handle ? `@${handle}` : skill.publisher?.name || `Publisher ${skill.publisherId}`;
+    const workspace = skill.organizationName || skill.organizationId;
+    const labels = [skill.displayName, publisher, workspace, skill.sourcePath, skill.id];
+    const label = stripVTControlCharacters2(labels.filter(Boolean).join(" \xB7 ")).replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+    return `${index + 1}. ${label}`;
+  }).join("\n");
+  if (yes || !process.stdin.isTTY) throw new Error(`Multiple skills match. Choose a catalog ID:
+${choices}`);
+  console.log(choices);
+  const choice = Number(await ask("Choose a skill number: "));
+  if (!Number.isInteger(choice) || !found[choice - 1]) throw new Error("No skill selected.");
+  return found[choice - 1];
+}
+function parseHosts(raw) {
+  const selected = /* @__PURE__ */ new Set();
+  for (const value of raw) {
+    if (value === "*") hosts.forEach((h) => selected.add(h));
+    else if (hosts.includes(value)) selected.add(value);
+    else throw new Error(`Unknown host '${value}'. Choose ${hosts.join(", ")}.`);
+  }
+  return [...selected];
+}
+async function chooseHosts(local, yes) {
+  const detected = hosts.filter((h) => {
+    const marker = { codex: ".codex", "claude-code": ".claude", deepagents: ".deepagents" }[h];
+    return [local.dirs[h], path5.join(process.cwd(), marker), path5.join(os5.homedir(), marker)].some((p) => existsSync3(p));
+  });
+  if (yes || !process.stdin.isTTY) {
+    if (!detected.length) throw new Error("No host detected. Select one with --agent.");
+    return detected;
+  }
+  for (const h of hosts) console.log(`${h} \u2192 ${local.dirs[h]}${detected.includes(h) ? " (detected)" : ""}`);
+  const selected = await ask(`Select hosts separated by commas [${detected.join(",")}]: `);
+  const result = selected ? parseHosts(selected.split(",").map((s) => s.trim())) : detected;
+  if (!result.length) throw new Error("Select at least one host.");
+  return result;
+}
+async function runSkills(argv) {
+  const [action, ...rest] = argv;
+  if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+    console.log(help);
+    return;
+  }
+  if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+  const { values, positionals } = parseArgs2({ args: rest, allowPositionals: true, options: {
+    agent: { type: "string", short: "a", multiple: true },
+    global: { type: "boolean", short: "g" },
+    yes: { type: "boolean", short: "y" },
+    copy: { type: "boolean" },
+    force: { type: "boolean" },
+    release: { type: "string" },
+    workspace: { type: "string" }
+  } });
+  const selector = positionals[0]?.trim();
+  if (selector === "") throw new Error("The skill name or ID cannot be blank.");
+  if (positionals.length > 1 || action === "install" && selector === void 0) throw new Error(help);
+  const releaseId = values.release?.toLowerCase();
+  if (releaseId !== void 0 && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+  const local = new Installations(!!values.global);
+  const requested = parseHosts(values.agent || []);
+  const yes = !!values.yes;
+  const catalog = await connectCatalog(values.workspace);
+  await local.run(async (registry) => {
+    if (action === "install") {
+      const skill = await selectSkill(await catalog.find(selector), yes);
+      const chosen = requested.length ? requested : await chooseHosts(local, yes);
+      await local.install(
+        catalog,
+        skill,
+        releaseId ?? skill.releaseId,
+        chosen,
+        registry,
+        { force: !!values.force, copy: !!values.copy, pin: releaseId }
+      );
+      await local.report(catalog, registry);
+      return;
+    }
+    const installedSelector = selector?.toLowerCase();
+    const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
+    const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!installedSelector || row[field] === installedSelector) && (!requested.length || requested.includes(row.host)));
+    const ids = [...new Set(matches.map((r) => r.skillId))];
+    if (selector && !ids.length) throw new Error("No matching installation in this scope.");
+    if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
+    if (!ids.length) console.log("No skills installed in this scope.");
+    const unavailable = [];
+    for (const id of ids) {
+      const rows = matches.filter((r) => r.skillId === id);
+      const active = rows.filter((row) => {
+        if (row.pin && !values.force) {
+          console.log(`Skipped ${row.name} (${row.host}), pinned to ${row.pin}.`);
+          return false;
+        }
+        if (local.dirs[row.host] !== row.directory) throw new Error(`Restore the configured host directory ${row.directory} before update.`);
+        return true;
+      });
+      if (!active.length) continue;
+      try {
+        const skill = await selectSkill(await catalog.find(id), true);
+        await local.install(
+          catalog,
+          skill,
+          skill.releaseId,
+          active.map((r) => r.host),
+          registry,
+          { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
+        );
+      } catch (error) {
+        if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
+        unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+      }
+    }
+    await local.report(catalog, registry);
+    if (unavailable.length) throw new Error(`Could not update: ${unavailable.join(", ")}.`);
+  });
+}
+
 // src/cli.tsx
 var import_jsx_runtime12 = __toESM(require_jsx_runtime(), 1);
 async function runLoginCommand() {
@@ -62954,6 +65411,14 @@ async function main() {
   try {
     const command = parseCliArgs(process.argv.slice(2));
     parsedCommand = command;
+    if (command.kind === "skills") {
+      await runSkills(command.args);
+      return;
+    }
+    if (command.kind === "help") {
+      printHelp();
+      return;
+    }
     if (command.kind === "login") {
       await runLoginCommand();
       return;
