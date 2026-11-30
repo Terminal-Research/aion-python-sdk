@@ -18,7 +18,13 @@ from sqlalchemy import text
 
 from aion.adk.server.memory.postgres import MAX_SEARCH_RESULTS, AionADKMemoryService
 from aion.adk.server.plugin import ADKPlugin
-from aion.adk.server.tables import MEMORY_TABLE, MIGRATIONS, check_aion_tables, migrate_aion_tables
+from aion.adk.server.tables import (
+    MEMORY_DELETIONS_TABLE,
+    MEMORY_TABLE,
+    MIGRATIONS,
+    check_aion_tables,
+    migrate_aion_tables,
+)
 from aion.db.postgres.constants import ADK_SCHEMA
 from aion.db.postgres.migrations import SchemaState
 from tests.integration.server.tasks.postgres_support import POSTGRES_TEST_URL, prepared_database
@@ -42,7 +48,8 @@ async def agent(db):
         yield agent_id
     finally:
         async with db.get_engine().begin() as conn:
-            await conn.execute(text(f"DELETE FROM {ADK_SCHEMA}.{MEMORY_TABLE} WHERE app_name = :a"), {"a": agent_id})
+            for table in (MEMORY_TABLE, MEMORY_DELETIONS_TABLE):
+                await conn.execute(text(f"DELETE FROM {ADK_SCHEMA}.{table} WHERE app_name = :a"), {"a": agent_id})
 
 
 def _event(author: str, *parts: types.Part) -> Event:
@@ -157,3 +164,50 @@ async def test_an_entry_the_agent_writes_itself_is_kept_and_found(db, agent) -> 
 
     [found] = (await memory.search_memory(app_name=agent, user_id=ALICE, query="mornings")).memories
     assert (found.id, found.custom_metadata) == ("fact-1", {"source": "profile"})
+
+
+async def test_a_deleted_memory_stays_deleted_when_its_session_is_added_again(db, agent) -> None:
+    """``delete_memory`` with the id a search answered with, as ADK's ``Context.delete_memory`` calls it."""
+    memory = AionADKMemoryService(db.get_engine())
+    address = _event("user", types.Part(text="My address is 5 Green Street."))
+    colour = _event("user", types.Part(text="My favourite colour is green."))
+    session = _session(agent, ALICE, "ctx-1", address, colour)
+    await memory.add_session_to_memory(session)
+    await memory.add_events_to_memory(app_name=agent, user_id=ALICE, events=[address])
+    await memory.add_session_to_memory(_session(agent, BOB, "ctx-2", address))
+    kept = (await memory.search_memory(app_name=agent, user_id=ALICE, query="address")).memories
+    [memory_id] = {entry.id for entry in kept}
+    assert len(kept) == 2
+
+    await memory.delete_memory(app_name=agent, user_id=ALICE, memory_id=memory_id)
+    await memory.add_session_to_memory(session)
+    await memory.add_events_to_memory(app_name=agent, user_id=ALICE, session_id="ctx-1", events=[address])
+
+    assert _texts(await memory.search_memory(app_name=agent, user_id=ALICE, query="green")) == [
+        "My favourite colour is green."
+    ]
+    assert _texts(await memory.search_memory(app_name=agent, user_id=BOB, query="address")) == [
+        "My address is 5 Green Street."
+    ]
+
+
+async def test_an_entry_the_agent_writes_again_after_deleting_it_is_kept(db, agent) -> None:
+    memory = AionADKMemoryService(db.get_engine())
+
+    def fact(said: str) -> MemoryEntry:
+        return MemoryEntry(id="fact-1", author="agent", content=types.Content(role="model", parts=[types.Part(text=said)]))
+
+    await memory.add_memory(app_name=agent, user_id=ALICE, memories=[fact("Prefers mornings")])
+    await memory.delete_memory(app_name=agent, user_id=ALICE, memory_id="fact-1")
+    await memory.add_memory(app_name=agent, user_id=ALICE, memories=[fact("Prefers evenings")])
+
+    assert _texts(await memory.search_memory(app_name=agent, user_id=ALICE, query="prefers")) == ["Prefers evenings"]
+
+
+async def test_no_id_deletes_nothing(db, agent) -> None:
+    memory = AionADKMemoryService(db.get_engine())
+    await memory.add_session_to_memory(_session(agent, ALICE, "ctx-1", _event("user", types.Part(text="green"))))
+
+    await memory.delete_memory(app_name=agent, user_id=ALICE)
+
+    assert _texts(await memory.search_memory(app_name=agent, user_id=ALICE, query="green")) == ["green"]
