@@ -48,19 +48,10 @@ export function ChatSession({
 		[entries.length, scrollbackEntries]
 	);
 
-	if (entries.length === 0) {
-		return (
-			<HomeScreen
-				discoveredCount={discoveredCount}
-				sourceCount={sourceCount}
-				selectedAgentId={selectedAgentId}
-				requestMode={requestMode}
-				responseMode={responseMode}
-				terminalWidth={lineWidth}
-			/>
-		);
-	}
-
+	// <Static> stays mounted for as long as the session is, the empty
+	// conversation included. Ink 6 keeps the root's reference to a <Static>
+	// whose parent was removed and reads its freed layout on the next render,
+	// which can report a size so large that rendering never finishes.
 	return (
 		<Box flexDirection="column">
 			<Static items={scrollbackItems}>
@@ -83,14 +74,25 @@ export function ChatSession({
 					)
 				}
 			</Static>
-			{dynamicEntries.map((entry, index) => (
-				<Box
-					key={entry.id}
-					marginBottom={index < dynamicEntries.length - 1 ? 1 : 0}
-				>
-					<MessageBubble entry={entry} lineWidth={lineWidth} />
-				</Box>
-			))}
+			{entries.length === 0 ? (
+				<HomeScreen
+					discoveredCount={discoveredCount}
+					sourceCount={sourceCount}
+					selectedAgentId={selectedAgentId}
+					requestMode={requestMode}
+					responseMode={responseMode}
+					terminalWidth={lineWidth}
+				/>
+			) : (
+				dynamicEntries.map((entry, index) => (
+					<Box
+						key={entry.id}
+						marginBottom={index < dynamicEntries.length - 1 ? 1 : 0}
+					>
+						<MessageBubble entry={entry} lineWidth={lineWidth} />
+					</Box>
+				))
+			)}
 		</Box>
 	);
 }
