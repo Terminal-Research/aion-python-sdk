@@ -1,8 +1,9 @@
 """The tables the SDK keeps for ADK in the ADK schema, beside google-adk's own.
 
 google-adk creates and versions its session tables itself. What the SDK adds
-for an ADK agent - the memory the server gives it (``memory``), the version
-numbers its artifact service gives (``artifacts.versions``) - lies in the
+for an ADK agent - the memory the server gives it and the ids of the
+memories it deleted (``memory``), the version numbers its artifact service
+gives (``artifacts.versions``) - lies in the
 same schema, so a database without ADK installed has none of it, and comes
 from the migrations here: a list of statements that only add, applied in
 order and recorded one row per statement in ``aion_migrations``, as
@@ -23,12 +24,22 @@ from aion.db.postgres.constants import AION_SCHEMA
 from .artifacts.versions import ARTIFACT_VERSIONS_TABLE
 from .constants import AION_ADK_SCHEMA
 
-__all__ = ["AION_TABLES_NAME", "MEMORY_TABLE", "MIGRATIONS", "check_aion_tables", "migrate_aion_tables"]
+__all__ = [
+    "AION_TABLES_NAME",
+    "MEMORY_DELETIONS_TABLE",
+    "MEMORY_TABLE",
+    "MIGRATIONS",
+    "check_aion_tables",
+    "migrate_aion_tables",
+]
 
 AION_TABLES_NAME = "SDK tables for ADK"
 
 MEMORY_TABLE = "memory_entries"
 """One row per memory: the text of one event, or one entry an agent added, of one agent and owner."""
+
+MEMORY_DELETIONS_TABLE = "memory_deletions"
+"""One row per memory an agent deleted for an owner: its id alone, which keeps the event out of memory."""
 
 MIGRATIONS: tuple[str, ...] = (
     f"""
@@ -73,6 +84,15 @@ MIGRATIONS: tuple[str, ...] = (
         END IF;
     END
     $copy$
+    """,
+    f"""
+    CREATE TABLE IF NOT EXISTS {{schema}}.{MEMORY_DELETIONS_TABLE} (
+        app_name text NOT NULL,
+        user_id text NOT NULL,
+        entry_id text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+        PRIMARY KEY (app_name, user_id, entry_id)
+    )
     """,
 )
 """Every migration of the SDK's ADK tables, in order. Only ever appended to, and each one only adds."""
