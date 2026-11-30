@@ -13,9 +13,11 @@ from aion.adk.server.execution.pause import (
     DEFAULT_QUESTION,
     INPUT_CALL,
     PendingCall,
+    answered_call,
     paused_on,
     reply_content,
     waiting_call,
+    waiting_calls,
 )
 from aion.core.constants.a2a import (
     CARD_ACTION_EVENT_PAYLOAD_SCHEMA_V1,
@@ -140,6 +142,27 @@ class TestWaitingCall:
         assert waiting_call(events, invocation_id="inv-1").call_id == "here"
         assert waiting_call([other], invocation_id="inv-1") is None
         assert waiting_call([other]).call_id == "elsewhere"
+
+
+class TestAnsweredCall:
+    """The waiting call a reply answers: the one it names under ``interruptId``, else the one asked."""
+
+    WAITING = waiting_calls([_call_event(INPUT_CALL, {}, call_id="first"), _call_event(INPUT_CALL, {}, call_id="second")])
+
+    @staticmethod
+    def _naming(call_id: str) -> Message:
+        message = _message("yes")
+        message.metadata.update({"interruptId": call_id})
+        return message
+
+    def test_a_reply_naming_no_call_answers_the_one_asked(self):
+        assert answered_call(self.WAITING, _message("yes")).call_id == "second"
+
+    def test_a_reply_answers_the_waiting_call_it_names(self):
+        assert answered_call(self.WAITING, self._naming("first")).call_id == "first"
+
+    def test_a_reply_naming_a_call_that_does_not_wait_answers_none(self):
+        assert answered_call(self.WAITING, self._naming("gone")) is None
 
 
 class TestQuestion:

@@ -39,6 +39,13 @@ The question states what its answer may be as a JSON Schema
 resumes: ``request_input``'s own ``response_schema``, and for a confirmation
 either ``ToolConfirmation`` or a string. Any other call states none.
 
+Several calls can wait at once - the branches of a workflow, or of a
+``ParallelAgent``, each asking - and they are asked one at a time, the
+newest first (``waiting_calls``). A reply answers the call it names under
+``interruptId``, and the one asked when it names none (``answered_call``);
+the executor checks it against that call's schema before the run resumes,
+since the server checks a reply against the asked question's alone.
+
 The files the reply carries follow the function response in the same
 content, so the agent's model reads them with the answer.
 """
@@ -51,7 +58,7 @@ from typing import Any, Optional
 
 from a2a.types import Message
 from aion.adk.server.transformers.a2a_to_adk import file_part
-from aion.core.a2a import Reply, reply_of
+from aion.core.a2a import Reply, named_question_id, reply_of
 from google.adk.events import Event
 from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
@@ -63,9 +70,11 @@ __all__ = [
     "DEFAULT_QUESTION",
     "INPUT_CALL",
     "PendingCall",
+    "answered_call",
     "paused_on",
     "reply_content",
     "waiting_call",
+    "waiting_calls",
 ]
 
 # The names ADK gives the calls its own pausing tools make.
@@ -160,8 +169,8 @@ def paused_on(last_events: Sequence[Event]) -> Optional[PendingCall]:
     return None
 
 
-def waiting_call(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> Optional[PendingCall]:
-    """The long-running call a session still waits on, or None.
+def waiting_calls(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> list[PendingCall]:
+    """The long-running calls a session still waits on, oldest first.
 
     A call is answered once a function response with its id is in the
     session after it. Several calls can wait at once - the branches of a
@@ -180,7 +189,30 @@ def waiting_call(events: Iterable[Event], *, invocation_id: Optional[str] = None
         for call in _long_running_calls(event):
             if invocation_id is None or call.invocation_id == invocation_id:
                 pending[call.call_id] = call
-    return list(pending.values())[-1] if pending else None
+    return list(pending.values())
+
+
+def waiting_call(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> Optional[PendingCall]:
+    """The long-running call a session waits on that is asked next - the newest of ``waiting_calls`` - or None."""
+    pending = waiting_calls(events, invocation_id=invocation_id)
+    return pending[-1] if pending else None
+
+
+def answered_call(waiting: Sequence[PendingCall], message: Optional[Message]) -> Optional[PendingCall]:
+    """The waiting call ``message`` answers, or None when it names a call that does not wait.
+
+    A reply names the call it answers by the call's id under ``interruptId``,
+    the id its question carries; one that names none answers the call asked,
+    the newest one waiting.
+
+    Args:
+        waiting: The calls the session waits on, oldest first (``waiting_calls``).
+        message: The user's A2A message.
+    """
+    named = named_question_id(message)
+    if named is None:
+        return waiting[-1] if waiting else None
+    return next((call for call in waiting if call.call_id == named), None)
 
 
 def _response(call: PendingCall, reply: Reply) -> dict[str, Any]:

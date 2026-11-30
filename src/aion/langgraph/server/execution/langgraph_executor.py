@@ -4,7 +4,7 @@ import logging
 import time
 
 from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
-from aion.core.a2a import INTERRUPT_ID_KEY, reply_of
+from aion.core.a2a import named_question_id, reply_of
 from aion.core.config.models import AgentConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command, Interrupt, StateSnapshot
@@ -174,7 +174,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
                     # question, so the graph is not resumed and the question
                     # that waits is asked again.
                     logger.warning(
-                        f"The message answers interrupt {_named_interrupt_id(context)!r}, which is not waiting; "
+                        f"The message answers interrupt {named_question_id(context.message)!r}, which is not waiting; "
                         f"asking interrupt {pending[0].id!r} again"
                     )
                     yield converter.convert_interrupt(pending)
@@ -359,20 +359,9 @@ def pending_interrupts(snapshot: StateSnapshot) -> list[Interrupt]:
     return waiting or list(snapshot.interrupts)
 
 
-def _named_interrupt_id(context: "RequestContext") -> Optional[str]:
-    """The interrupt the message names under ``interruptId`` in its metadata, if any."""
-    message = context.message
-    if message is None or not message.HasField("metadata"):
-        return None
-    named = message.metadata.fields.get(INTERRUPT_ID_KEY)
-    if named is None or named.WhichOneof("kind") != "string_value" or not named.string_value:
-        return None
-    return named.string_value
-
-
 def _answered_interrupt(context: "RequestContext", pending: list[Interrupt]) -> Optional[Interrupt]:
     """The waiting interrupt the message answers: the one it names, else the first; None when it names one that does not wait."""
-    named = _named_interrupt_id(context)
+    named = named_question_id(context.message)
     if named is None:
         return pending[0]
     return next((interrupt for interrupt in pending if interrupt.id == named), None)

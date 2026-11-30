@@ -72,9 +72,13 @@ class _Turns:
         )
         self.turn = 0
 
-    async def send(self, text: str) -> list:
+    async def send(self, text: str, *, answering: str | None = None) -> list:
+        """Send ``text``; ``answering`` names the question it answers under ``interruptId``."""
         config = ExecutionConfig(task_id="t-1", context_id="ctx-1", state_scope=StateScope(agent_id="agent", owner_scope="owner"))
-        request = Mock(task_id="t-1", context_id="ctx-1", message=Message(message_id=f"m-{self.turn}", role=Role.ROLE_USER, parts=[Part(text=text)]))
+        message = Message(message_id=f"m-{self.turn}", role=Role.ROLE_USER, parts=[Part(text=text)])
+        if answering is not None:
+            message.metadata.update({"interruptId": answering})
+        request = Mock(task_id="t-1", context_id="ctx-1", message=message)
         run = self.executor.stream if self.turn == 0 else self.executor.resume
         self.turn += 1
         return [event async for event in run(request, config)]
@@ -122,6 +126,30 @@ def _both(node_input: dict) -> str:
     return f"{node_input['_ask_first']} {node_input['_ask_second']}"
 
 
+async def _ask_size(node_input: str) -> AsyncGenerator[Any, None]:
+    yield RequestInput(
+        interrupt_id="ask-size", message="Small or large?", response_schema={"type": "string", "enum": ["small", "large"]}
+    )
+
+
+def _size_and_second(node_input: dict) -> str:
+    return f"{node_input['_ask_size']} {node_input['_ask_second']}"
+
+
+def _two_questions(first, combine) -> "_Turns":
+    joined = JoinNode(name="joined")
+    return _Turns(Workflow(
+        name="flow",
+        edges=[(START, (first, _ask_second)), ((first, _ask_second), joined), (joined, combine)],
+    ))
+
+
+def _asked(events: list) -> tuple[list[str], str]:
+    end = _end(events)
+    assert end.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    return _texts(events), end.status.message.metadata["interruptId"]
+
+
 async def test_a_text_output_is_the_reply(runtime) -> None:
     events = await _Turns(Workflow(name="flow", edges=[(START, _shout)])).send("hello")
 
@@ -164,4 +192,39 @@ async def test_questions_of_parallel_branches_are_asked_one_at_a_time(runtime) -
     assert _texts(after_one) == ["First?"]
     done = await turns.send("a")
     assert _texts(done) == ["a b"]
+    assert _end(done).status.state == TaskState.TASK_STATE_COMPLETED
+
+
+async def test_a_reply_answers_the_question_it_names(runtime) -> None:
+    turns = _two_questions(_ask_first, _both)
+    assert _asked(await turns.send("go")) == (["Second?"], "ask-second")
+
+    assert _asked(await turns.send("a", answering="ask-first")) == (["Second?"], "ask-second")
+    done = await turns.send("b")
+
+    assert _texts(done) == ["a b"]
+    assert _end(done).status.state == TaskState.TASK_STATE_COMPLETED
+
+
+async def test_a_reply_to_a_question_that_no_longer_waits_asks_the_waiting_one_again(runtime) -> None:
+    turns = _two_questions(_ask_first, _both)
+    await turns.send("go")
+    assert _asked(await turns.send("b", answering="ask-second")) == (["First?"], "ask-first")
+
+    assert _asked(await turns.send("x", answering="ask-second")) == (["First?"], "ask-first")
+    done = await turns.send("a")
+
+    assert _texts(done) == ["a b"]
+
+
+async def test_a_reply_to_another_question_that_does_not_fit_its_schema_asks_that_question_again(runtime) -> None:
+    """The server checks a reply against the asked question's schema alone; the named one's is checked on resuming."""
+    turns = _two_questions(_ask_size, _size_and_second)
+    assert _asked(await turns.send("go")) == (["Second?"], "ask-second")
+
+    assert _asked(await turns.send("huge", answering="ask-size")) == (["Small or large?"], "ask-size")
+    assert _asked(await turns.send("large", answering="ask-size")) == (["Second?"], "ask-second")
+    done = await turns.send("b")
+
+    assert _texts(done) == ["large b"]
     assert _end(done).status.state == TaskState.TASK_STATE_COMPLETED

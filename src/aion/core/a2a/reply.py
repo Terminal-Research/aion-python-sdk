@@ -52,6 +52,7 @@ __all__ = [
     "RESPONSE_SCHEMA_KEY",
     "Reply",
     "ReplyError",
+    "named_question_id",
     "question_metadata",
     "reply_of",
 ]
@@ -146,6 +147,20 @@ def _pressed_button(part: Part) -> Optional[str]:
     payload = json_format.MessageToDict(part.data)
     action_id = payload.get("actionId") if isinstance(payload, dict) else None
     return action_id if isinstance(action_id, str) and action_id else None
+
+
+def named_question_id(message: Optional[Message]) -> Optional[str]:
+    """The id of the question ``message`` names under ``interruptId`` in its metadata, or None when it names none.
+
+    A reply names the question it answers when several wait; one that names
+    none answers the question its task asked.
+    """
+    if message is None or not message.HasField("metadata"):
+        return None
+    named = message.metadata.fields.get(INTERRUPT_ID_KEY)
+    if named is None or named.WhichOneof("kind") != "string_value" or not named.string_value:
+        return None
+    return named.string_value
 
 
 def question_metadata(interrupt_id: str, response_schema: Any = None) -> dict[str, Any]:

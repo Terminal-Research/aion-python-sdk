@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-300 scenarios in 55 files, 673 runs across 2 frameworks: 613 run, 59 skipped, 1 independent of the framework.
+301 scenarios in 55 files, 675 runs across 2 frameworks: 614 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -92,7 +92,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 19 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 79 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 80 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -714,11 +714,12 @@ An ADK Workflow served as the agent.
 | [Any other result is the structured response](native/test_workflow.py#L50 "test_any_other_result_is_the_structured_response") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
 | [A nodes question pauses the task and the answer resumes it](native/test_workflow.py#L62 "test_a_nodes_question_pauses_the_task_and_the_answer_resumes_it") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
 | [Two branches ask; the task waits for each answer in turn, and the join goes on once both came.](native/test_workflow.py#L74 "test_questions_asked_at_once_are_asked_one_at_a_time") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
-| [A node posts through the aion thread](native/test_workflow.py#L87 "test_a_node_posts_through_the_aion_thread") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
-| [The terminal node adds nothing, so the message a node posted is the task's answer.](native/test_workflow.py#L93 "test_a_terminal_none_leaves_the_last_message_as_the_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
-| [A terminal none after nothing said completes without an answer](native/test_workflow.py#L102 "test_a_terminal_none_after_nothing_said_completes_without_an_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
-| [An agent nodes text reaches the client and the terminal node answers](native/test_workflow.py#L110 "test_an_agent_nodes_text_reaches_the_client_and_the_terminal_node_answers") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
-| [A terminal agent nodes text is the reply once](native/test_workflow.py#L116 "test_a_terminal_agent_nodes_text_is_the_reply_once") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A reply answers the question it names under ``interruptId``; one naming a question that no longer waits asks the waiting one again.](native/test_workflow.py#L87 "test_a_reply_answers_the_question_it_names_and_not_one_that_no_longer_waits") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A node posts through the aion thread](native/test_workflow.py#L104 "test_a_node_posts_through_the_aion_thread") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [The terminal node adds nothing, so the message a node posted is the task's answer.](native/test_workflow.py#L110 "test_a_terminal_none_leaves_the_last_message_as_the_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A terminal none after nothing said completes without an answer](native/test_workflow.py#L119 "test_a_terminal_none_after_nothing_said_completes_without_an_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [An agent nodes text reaches the client and the terminal node answers](native/test_workflow.py#L127 "test_an_agent_nodes_text_reaches_the_client_and_the_terminal_node_answers") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A terminal agent nodes text is the reply once](native/test_workflow.py#L133 "test_a_terminal_agent_nodes_text_is_the_reply_once") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
 
 ### `tests/scenarios/persistence/test_database_migrations.py`
 

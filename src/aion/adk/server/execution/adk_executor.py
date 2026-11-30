@@ -27,11 +27,13 @@ from aion.adk.server.constants import DEFAULT_USER_ID
 from aion.adk.server.memory import MemoryServiceFactory
 from aion.adk.server.session import SessionServiceFactory
 from aion.adk.server.transformers.a2a_to_adk import ADKTransformer
+from aion.server.a2a.replies import reply_mismatch
 from aion.server.a2a.utils import empty_input_warning, extract_input_preview
+from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
 from .event_converter import ADKToA2AEventConverter
-from .pause import CREDENTIAL_CALL, reply_content, waiting_call
+from .pause import CREDENTIAL_CALL, PendingCall, answered_call, reply_content, waiting_calls
 from .result_handler import ADKExecutionResultHandler
 from .runner import AionRunner, build_runner
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
@@ -139,6 +141,13 @@ class ADKExecutor(AgentFrameworkExecutor):
         in a new invocation, answered by the agent the Runner picks: the
         root agent, or the sub-agent that spoke last and may hand the
         conversation back (``transfer_to_agent``).
+
+        When several calls wait, the message answers the one it names under
+        ``interruptId`` (``answered_call``). The run does not resume, and the
+        task waits with a question again, when the message names a call that
+        no longer waits - the call asked next is asked again - or when its
+        value does not match the named call's ``responseSchema``, which the
+        server checked no reply against - that call is asked again.
         """
         task_id = context.task_id or str(uuid.uuid4())
         context_id = ADKTransformer.to_session_id(config) or str(uuid.uuid4())
@@ -157,12 +166,17 @@ class ADKExecutor(AgentFrameworkExecutor):
 
             scope = config.require_state_scope()
             session = await self._get_or_create_session(config, context_id)
-            waiting = waiting_call(session.events) if resuming else None
-            if waiting is not None:
-                new_message = reply_content(waiting, context.message)
-                invocation_id = waiting.invocation_id or None
+            waiting = waiting_calls(session.events) if resuming else []
+            answered = answered_call(waiting, context.message) if waiting else None
+            asked_again = self._asked_again(waiting, answered, context) if waiting else None
+            if asked_again is not None:
+                yield converter.generate_pause(asked_again)
+                return
+            if answered is not None:
+                new_message = reply_content(answered, context.message)
+                invocation_id = answered.invocation_id or None
                 logger.info(
-                    f"Answering the paused call {waiting.name} of {waiting.author}: "
+                    f"Answering the paused call {answered.name} of {answered.author}: "
                     f"context_id={context_id}"
                 )
             else:
@@ -193,6 +207,32 @@ class ADKExecutor(AgentFrameworkExecutor):
             raise ExecutionError(f"Failed to stream agent: {e}") from e
         finally:
             self._forget_turn_artifacts(config, context_id)
+
+    @staticmethod
+    def _asked_again(
+            waiting: list[PendingCall],
+            answered: Optional[PendingCall],
+            context: "RequestContext",
+    ) -> Optional[PendingCall]:
+        """The call whose question the task asks again instead of resuming, or None when the reply answers it.
+
+        A reply that names a call which no longer waits leaves the calls as
+        they are, and the call asked next is asked again; one whose value
+        does not match the answered call's ``responseSchema`` asks that call
+        again, as ADK would refuse it when the run resumes.
+        """
+        if answered is None:
+            logger.warning(
+                f"The message answers call {named_question_id(context.message)!r}, which is not waiting; "
+                f"asking call {waiting[-1].call_id!r} again"
+            )
+            return waiting[-1]
+        schema = answered.response_schema
+        mismatch = reply_mismatch(reply_of(context.message).value, schema) if schema is not None else None
+        if mismatch is not None:
+            logger.warning(f"The answer to call {answered.call_id!r} does not fit; asking it again: {mismatch}")
+            return answered
+        return None
 
     def _forget_turn_artifacts(self, config: Optional[ExecutionConfig], session_id: str) -> None:
         """Let the artifact service drop the bytes this turn's artifacts held in memory.
