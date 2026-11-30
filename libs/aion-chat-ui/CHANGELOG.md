@@ -28,7 +28,7 @@
 
 ### Documentation
 
-* make the npm page a short guide for users, with the details on docs.aion.to
+* describe the commands with examples on the npm page, and leave the details to docs.aion.to
 
 ## 0.1.2 (2026-04-21)
 
