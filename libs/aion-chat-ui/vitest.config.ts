@@ -9,6 +9,10 @@ export default defineConfig({
 		env: {
 			CI: "false",
 			CONTINUOUS_INTEGRATION: "false"
-		}
+		},
+		// The test files run one at a time. Run side by side on a CI runner,
+		// the UI tests render later than they expect, and a worker can run out
+		// of memory.
+		fileParallelism: false
 	}
 });
