@@ -12,7 +12,7 @@ const maxArchive = 20 * 1024 * 1024;
 const maxExpanded = 64 * 1024 * 1024;
 
 export interface CatalogSkill {
-	id: string; organizationId: string; canonicalName: string; displayName: string;
+	id: string; organizationId: string; publisherId: string; canonicalName: string; displayName: string;
 	releaseId: string; organizationName?: string; publisher?: { name?: string; handle?: string };
 	sourcePath?: string;
 }
@@ -44,15 +44,16 @@ export class SkillCatalog {
 	}
 	async find(selector: string): Promise<CatalogSkill[]> {
 		if (uuid.test(selector)) {
-			const item: CatalogSkill = await (await this.request(selector)).json();
-			if (item.id !== selector) throw new Error("Unexpected catalog skill ID.");
+			const id = selector.toLowerCase();
+			const item: CatalogSkill = await (await this.request(id)).json();
+			if (item.id !== id) throw new Error("Unexpected catalog skill ID.");
 			return [item];
 		}
 		const found = new Map<string, CatalogSkill>();
 		for (let offset = 0; ; ) {
-			const query = new URLSearchParams({ q: selector, limit: "100", offset: String(offset) });
+			const query = new URLSearchParams({ name: selector, limit: "100", offset: String(offset) });
 			const page: { items: CatalogSkill[]; hasMore: boolean } =
-				await (await this.request(`search?${query}`)).json();
+				await (await this.request(`resolve?${query}`)).json();
 			for (const skill of page.items) {
 				if ([skill.canonicalName, skill.displayName].some(n => n.toLowerCase() === selector.toLowerCase())) {
 					found.set(skill.id, skill);

@@ -4,7 +4,7 @@
 
 ### Features
 
-* **skills:** install, pin and update workspace skills with Python `aion` or standalone `aio`. Both clients share local installation records and retry pending installation measurements.
+* **skills:** install workspace skills by name or UUID, choose a publisher when names match, and pin or update releases with Python `aion` or standalone `aio`. Both clients share local installation records and retry pending installation measurements.
 
 * **chat:** open the standalone terminal client with `aio chat`.
 

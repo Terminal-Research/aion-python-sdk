@@ -64235,7 +64235,7 @@ async function runHeadless(options2, dependencies = {}) {
 import { existsSync as existsSync3 } from "fs";
 import os5 from "os";
 import path5 from "path";
-import { parseArgs as parseArgs2 } from "util";
+import { parseArgs as parseArgs2, stripVTControlCharacters as stripVTControlCharacters2 } from "util";
 import { createInterface as createInterface2 } from "readline/promises";
 
 // src/skills/catalog.ts
@@ -64763,14 +64763,15 @@ var SkillCatalog = class {
   }
   async find(selector) {
     if (uuid.test(selector)) {
-      const item = await (await this.request(selector)).json();
-      if (item.id !== selector) throw new Error("Unexpected catalog skill ID.");
+      const id = selector.toLowerCase();
+      const item = await (await this.request(id)).json();
+      if (item.id !== id) throw new Error("Unexpected catalog skill ID.");
       return [item];
     }
     const found = /* @__PURE__ */ new Map();
     for (let offset = 0; ; ) {
-      const query = new URLSearchParams({ q: selector, limit: "100", offset: String(offset) });
-      const page = await (await this.request(`search?${query}`)).json();
+      const query = new URLSearchParams({ name: selector, limit: "100", offset: String(offset) });
+      const page = await (await this.request(`resolve?${query}`)).json();
       for (const skill of page.items) {
         if ([skill.canonicalName, skill.displayName].some((n) => n.toLowerCase() === selector.toLowerCase())) {
           found.set(skill.id, skill);
@@ -65159,7 +65160,14 @@ async function ask(question) {
 async function selectSkill(found, yes) {
   if (found.length === 1) return found[0];
   if (!found.length) throw new Error("No matching skill is available in this workspace.");
-  const choices = found.map((s, i2) => `${i2 + 1}. ${s.displayName} \xB7 ${s.publisher?.handle || s.publisher?.name || s.organizationName || s.organizationId}${s.sourcePath ? " \xB7 " + s.sourcePath : ""} \xB7 ${s.id}`).join("\n");
+  const choices = found.map((skill, index) => {
+    const handle = skill.publisher?.handle?.replace(/^@/, "");
+    const publisher = handle ? `@${handle}` : skill.publisher?.name || `Publisher ${skill.publisherId}`;
+    const workspace = skill.organizationName || skill.organizationId;
+    const labels = [skill.displayName, publisher, workspace, skill.sourcePath, skill.id];
+    const label = stripVTControlCharacters2(labels.filter(Boolean).join(" \xB7 ")).replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+    return `${index + 1}. ${label}`;
+  }).join("\n");
   if (yes || !process.stdin.isTTY) throw new Error(`Multiple skills match. Choose a catalog ID:
 ${choices}`);
   console.log(choices);
@@ -65207,9 +65215,11 @@ async function runSkills(argv) {
     release: { type: "string" },
     workspace: { type: "string" }
   } });
-  const [selector] = positionals;
-  if (positionals.length > 1 || action === "install" && !selector) throw new Error(help);
-  if (values.release !== void 0 && (action !== "install" || !uuid.test(values.release))) throw new Error("--release requires install and a release UUID.");
+  const selector = positionals[0]?.trim();
+  if (selector === "") throw new Error("The skill name or ID cannot be blank.");
+  if (positionals.length > 1 || action === "install" && selector === void 0) throw new Error(help);
+  const releaseId = values.release?.toLowerCase();
+  if (releaseId !== void 0 && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
   const local = new Installations(!!values.global);
   const requested = parseHosts(values.agent || []);
   const yes = !!values.yes;
@@ -65221,15 +65231,17 @@ async function runSkills(argv) {
       await local.install(
         catalog,
         skill,
-        values.release || skill.releaseId,
+        releaseId ?? skill.releaseId,
         chosen,
         registry,
-        { force: !!values.force, copy: !!values.copy, pin: values.release }
+        { force: !!values.force, copy: !!values.copy, pin: releaseId }
       );
       await local.report(catalog, registry);
       return;
     }
-    const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!selector || row.skillId === selector || row.name === selector) && (!requested.length || requested.includes(row.host)));
+    const installedSelector = selector?.toLowerCase();
+    const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
+    const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!installedSelector || row[field] === installedSelector) && (!requested.length || requested.includes(row.host)));
     const ids = [...new Set(matches.map((r) => r.skillId))];
     if (selector && !ids.length) throw new Error("No matching installation in this scope.");
     if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);

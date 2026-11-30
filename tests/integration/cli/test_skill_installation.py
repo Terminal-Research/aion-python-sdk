@@ -10,7 +10,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -27,7 +27,9 @@ class Catalog:
     def __init__(self, directory):
         self.cwd = directory
         self.workspace, self.skill = str(uuid4()), str(uuid4())
+        self.publisher = str(uuid4())
         self.skills, self.releases, self.requests = {}, {}, []
+        self.withdrawn = set()
         self.corrupt = False
         self.reports, self.fail_report = [], False
         self.denied_reports = set()
@@ -43,7 +45,13 @@ class Catalog:
                 if parts[:1] != ["skills"]:
                     return self.send_error(404)
                 if parts[2] == "search":
-                    return self.reply({"items": list(owner.skills.values()), "hasMore": False})
+                    items = [s for s in owner.skills.values() if s["id"] not in owner.withdrawn]
+                    return self.reply({"items": items, "hasMore": False})
+                if parts[2] == "resolve":
+                    name = parse_qs(urlsplit(self.path).query)["name"][0].lower()
+                    matches = [s for s in owner.skills.values()
+                               if name in (s["canonicalName"].lower(), s["displayName"].lower())]
+                    return self.reply({"items": matches, "hasMore": False})
                 item = owner.skills.get(parts[2])
                 if not item:
                     return self.send_error(404)
@@ -95,23 +103,24 @@ class Catalog:
         self.server.server_close()
         self.thread.join()
 
-    def publish(self, body, skill=None):
+    def publish(self, body, skill=None, *, canonical_name="example"):
         skill = skill or self.skill
         release = str(uuid4())
-        root = f"---\nname: example\ndescription: Example skill\n---\n{body}\n".encode()
+        root = f"---\nname: {canonical_name}\ndescription: Example skill\n---\n{body}\n".encode()
         files = {"SKILL.md": root, "scripts/example.sh": b"#!/bin/sh\nexit 0\n"}
         out = io.BytesIO()
         with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for key, value in files.items():
                 archive.writestr(key, value)
         raw = out.getvalue()
-        manifest = {"id": release, "skillId": skill, "name": "example",
+        manifest = {"id": release, "skillId": skill, "name": canonical_name,
                     "archive": {"sha256": sha(raw), "byteSize": len(raw)},
                     "members": {p: {"sha256": sha(v), "byteSize": len(v),
                                     "executable": p.startswith("scripts/")} for p, v in files.items()}}
         self.releases[release] = (manifest, raw)
-        self.skills[skill] = {"id": skill, "releaseId": release, "canonicalName": "example",
-                              "displayName": "Example", "organizationId": self.workspace, "organizationName": "Fixture"}
+        self.skills[skill] = {"id": skill, "releaseId": release, "canonicalName": canonical_name,
+                              "displayName": canonical_name.capitalize(), "publisherId": self.publisher,
+                              "organizationId": self.workspace, "organizationName": "Fixture"}
         return release
 
     def run(self, client, *args, ok=True, env=None):
@@ -136,6 +145,68 @@ def catalog(tmp_path):
         yield fixture
     finally:
         fixture.close()
+
+
+@pytest.mark.parametrize(("first", "other"), [("aion", "aio"), ("aio", "aion")])
+def test_addressed_install_during_withdrawal(catalog, first, other):
+    c = catalog
+    c.withdrawn.add(c.skill)
+    c.skills_command(first, "install", "Example", "-a", "codex", "-y")
+    c.skills_command(other, "install", c.skill, "--release", c.release, "-a", "claude-code", "-y")
+    assert {r["releaseId"] for r in c.data["locations"]} == {c.release}
+    assert any(req[2] == "resolve" for req in c.requests)
+    assert not any(req[2] == "search" for req in c.requests)
+    assert c.reports[0][2] == c.release
+
+
+@pytest.mark.parametrize(("first", "other"), [("aion", "aio"), ("aio", "aion")])
+def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog, first, other):
+    c = catalog
+    namesake_id = str(uuid4())
+    namesake_release = c.publish("namesake", namesake_id, canonical_name=c.skill)
+    c.skills_command(first, "install", f" {c.skill.upper()} ", "-a", "codex", "-y")
+    assert c.requests[0] == ("skills", c.workspace, c.skill)
+    assert {req[2] for req in c.requests} == {c.skill}
+
+    c.skills_command(other, "install", namesake_id, "--release", namesake_release.upper(),
+                     "-a", "claude-code", "-y")
+    updated_release = c.publish("updated original")
+    c.requests.clear()
+    c.skills_command(other, "update", c.skill)
+    assert {req[2] for req in c.requests} == {c.skill}
+    records = {r["skillId"]: r for r in c.data["locations"]}
+    assert records[c.skill]["releaseId"] == updated_release
+    assert records[namesake_id]["releaseId"] == records[namesake_id]["pin"] == namesake_release
+    assert "updated original" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
+    assert "namesake" in (c.cwd / ".claude/skills" / c.skill / "SKILL.md").read_text()
+
+    c.requests.clear()
+    c.skills_command(first, "update", "  EXAMPLE  ")
+    assert {req[2] for req in c.requests} == {c.skill}
+
+    missing_id = str(uuid4())
+    c.skills[namesake_id]["displayName"] = missing_id
+    c.requests.clear()
+    c.skills_command(first, "install", missing_id, "-a", "codex", "-y", ok=False)
+    assert c.requests == [("skills", c.workspace, missing_id)]
+
+
+def test_blank_selector_cannot_advance_pinned_installations(catalog):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "--release", c.release, "-a", "codex", "-y")
+    newer = c.publish("new release")
+    c.requests.clear()
+    for client in ("aion", "aio"):
+        for selector in ("", "  "):
+            message = c.skills_command(client, "update", selector, "--force", ok=False)
+            assert "cannot be blank" in message
+    assert c.requests == []
+    record = c.data["locations"][0]
+    assert record["releaseId"] == record["pin"] == c.release
+
+    c.skills_command("aion", "update", "--force")
+    record = c.data["locations"][0]
+    assert record["releaseId"] == record["pin"] == newer
 
 
 @pytest.mark.parametrize(("first", "other"), [("aion", "aio"), ("aio", "aion")])
@@ -188,8 +259,14 @@ def test_unmanaged_and_different_skills_require_force(catalog):
     assert "first" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
     other_id = str(uuid4())
     c.publish("other", other_id)
-    error = c.skills_command("aion", "install", "example", "-a", "codex", "-y", ok=False)
-    assert c.skill in error and other_id in error
+    c.skills[c.skill]["publisher"] = {"handle": "mira"}
+    c.skills[other_id].update(publisherId=str(uuid4()), publisher={"name": "\x1b[1mSam\x1b[0m"},
+                              organizationId=str(uuid4()), organizationName="Partner\nWorkspace",
+                              sourcePath="team/example")
+    for cli in ("aion", "aio"):
+        error = c.skills_command(cli, "install", "example", "-a", "codex", "-y", ok=False)
+        assert f"1. Example · @mira · Fixture · {c.skill}" in error
+        assert f"2. Example · Sam · Partner Workspace · team/example · {other_id}" in error.splitlines()
     assert "--force" in c.skills_command("aio", "install", other_id, "-a", "codex", "-y", ok=False)
     c.skills_command("aio", "install", other_id, "-a", "codex", "--force")
     assert "other" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()

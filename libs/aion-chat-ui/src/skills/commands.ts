@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseArgs } from "node:util";
+import { parseArgs, stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
 import { hosts, type Host, Installations } from "./installations.js";
@@ -26,8 +26,15 @@ async function ask(question: string): Promise<string> {
 async function selectSkill(found: CatalogSkill[], yes: boolean): Promise<CatalogSkill> {
 	if (found.length === 1) return found[0];
 	if (!found.length) throw new Error("No matching skill is available in this workspace.");
-	const choices = found.map((s, i) =>
-		`${i + 1}. ${s.displayName} · ${s.publisher?.handle || s.publisher?.name || s.organizationName || s.organizationId}${s.sourcePath ? " · " + s.sourcePath : ""} · ${s.id}`).join("\n");
+	const choices = found.map((skill, index) => {
+		const handle = skill.publisher?.handle?.replace(/^@/, "");
+		const publisher = handle ? `@${handle}` : skill.publisher?.name || `Publisher ${skill.publisherId}`;
+		const workspace = skill.organizationName || skill.organizationId;
+		const labels = [skill.displayName, publisher, workspace, skill.sourcePath, skill.id];
+		const label = stripVTControlCharacters(labels.filter(Boolean).join(" · "))
+			.replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+		return `${index + 1}. ${label}`;
+	}).join("\n");
 	if (yes || !process.stdin.isTTY) throw new Error(`Multiple skills match. Choose a catalog ID:\n${choices}`);
 	console.log(choices);
 	const choice = Number(await ask("Choose a skill number: "));
@@ -71,9 +78,11 @@ export async function runSkills(argv: string[]): Promise<void> {
 		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
 		release: { type: "string" }, workspace: { type: "string" }
 	} });
-	const [selector] = positionals;
-	if (positionals.length > 1 || (action === "install" && !selector)) throw new Error(help);
-	if (values.release !== undefined && (action !== "install" || !uuid.test(values.release))) throw new Error("--release requires install and a release UUID.");
+	const selector = positionals[0]?.trim();
+	if (selector === "") throw new Error("The skill name or ID cannot be blank.");
+	if (positionals.length > 1 || (action === "install" && selector === undefined)) throw new Error(help);
+	const releaseId = values.release?.toLowerCase();
+	if (releaseId !== undefined && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
 	const local = new Installations(!!values.global);
 	const requested = parseHosts(values.agent || []);
 	const yes = !!values.yes;
@@ -82,13 +91,15 @@ export async function runSkills(argv: string[]): Promise<void> {
 		if (action === "install") {
 			const skill = await selectSkill(await catalog.find(selector), yes);
 			const chosen = requested.length ? requested : await chooseHosts(local, yes);
-			await local.install(catalog, skill, values.release || skill.releaseId, chosen, registry,
-				{ force: !!values.force, copy: !!values.copy, pin: values.release });
+			await local.install(catalog, skill, releaseId ?? skill.releaseId, chosen, registry,
+				{ force: !!values.force, copy: !!values.copy, pin: releaseId });
 			await local.report(catalog, registry);
 			return;
 		}
+		const installedSelector = selector?.toLowerCase();
+		const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
 		const matches = registry.locations.filter(row => row.origin === catalog.origin &&
-			(!selector || row.skillId === selector || row.name === selector) &&
+			(!installedSelector || row[field] === installedSelector) &&
 			(!requested.length || requested.includes(row.host)));
 		const ids = [...new Set(matches.map(r => r.skillId))];
 		if (selector && !ids.length) throw new Error("No matching installation in this scope.");

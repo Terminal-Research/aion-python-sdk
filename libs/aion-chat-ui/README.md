@@ -16,7 +16,12 @@ aio chat
 
 ### Catalog skills
 
-Sign in with `aio login`. Install a workspace skill by ID or exact catalog name.
+Sign in with `aio login`. The installer looks up a UUID directly. For any other
+argument, it matches the exact catalog name.
+If a name matches several skills, choose from the list of publishers, workspaces
+and skill IDs. In scripts, use the skill ID to select a specific match.
+During withdrawal, you can still install by exact name or ID until the 72-hour
+deadline or earlier deletion, if the skill is enabled and your workspace has access.
 Use `--workspace` to select a workspace by name or ID. For unattended use,
 set `AION_USER_API_KEY` to a user API key and supply the workspace ID.
 
