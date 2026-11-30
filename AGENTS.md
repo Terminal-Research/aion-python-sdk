@@ -54,7 +54,7 @@ contracts; reconcile this file with them when behavior changes.
   `, closes [#N](issue link)` when it resolves an issue. The detail of a change
   belongs in its PR and in the documentation, not in the changelog. A final
   release renames the section to
-  `## [X.Y.Z](https://github.com/Terminal-Research/aion-python-sdk/compare/py-vA.B.C...py-vX.Y.Z) (YYYY-MM-DD)`;
+  `## [X.Y.Z](https://github.com/Terminal-Research/aion-python-sdk/compare/vA.B.C...vX.Y.Z) (YYYY-MM-DD)`;
   a pre-release leaves it under `## Unreleased`. The sections of 0.1.0 and
   0.2.0 predate this format and stay as they were. See `RELEASE.md`.
 - Commit messages and PR titles are Conventional Commits, as in a2a-python:

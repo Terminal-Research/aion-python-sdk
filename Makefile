@@ -412,7 +412,7 @@ dist-smoke: ## Install the built distributions into clean venvs and use them
 # check-env, tests, lint-imports, chat-bundle-check, tests-chat,
 # chat-pack-check, dist-build, dist-check, dist-smoke and tests-scenarios-dist
 # in that order and publishes nothing. `release` runs the same gate after a
-# preflight over git, GitHub, PyPI and npm, asks, and creates the py-v* GitHub
+# preflight over git, GitHub, PyPI and npm, asks, and creates the v* GitHub
 # Release that starts publish-python.yml - the uploads themselves happen
 # there, PyPI's behind the reviewer of the `pypi` environment, then npm's.
 # RELEASE_ARGS goes to the script (`--python 3.12` picks the interpreter for

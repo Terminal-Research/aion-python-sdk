@@ -65,7 +65,7 @@ def test_prerelease_is_read_off_the_version(text: str, prerelease: bool) -> None
     version = release.parse_version(text)
     assert version.text == text
     assert version.prerelease is prerelease
-    assert version.tag == f"py-v{text}"
+    assert version.tag == f"v{text}"
     assert version.kind == ("pre-release" if prerelease else "final release")
 
 
@@ -232,7 +232,7 @@ def test_yes_in_any_spelling_confirms(monkeypatch: pytest.MonkeyPatch, answer: s
     monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or answer)
     release.confirm(release.parse_version("0.2.0rc1"), assume_yes=False)
     assert prompts == [
-        "\nRelease aionto-sdk 0.2.0rc1 and @terminal-research/aion 0.2.0-rc.1 as py-v0.2.0rc1 "
+        "\nRelease aionto-sdk 0.2.0rc1 and @terminal-research/aion 0.2.0-rc.1 as v0.2.0rc1 "
         "(pre-release). Are you sure? [y/N] "
     ]
 
@@ -304,8 +304,8 @@ def test_publish_runs_preflight_gate_prompt_then_creates_the_release(
     assert order == ["preflight", "confirm yes=False"]
     assert recorder.targets() == GATE_TARGETS
     assert recorder.calls[-1] == [
-        "gh", "release", "create", "py-v0.2.0rc1",
-        "--target", SOURCE.commit, "--title", "py-v0.2.0rc1", "--generate-notes", "--prerelease",
+        "gh", "release", "create", "v0.2.0rc1",
+        "--target", SOURCE.commit, "--title", "v0.2.0rc1", "--generate-notes", "--prerelease",
     ]
 
 
@@ -316,7 +316,7 @@ def test_a_final_version_is_not_flagged_as_a_prerelease(monkeypatch: pytest.Monk
     monkeypatch.setattr(release, "preflight", lambda v: SOURCE)
     monkeypatch.setattr(release, "confirm", lambda v, yes: None)
     assert release.main(["publish", "--yes"]) == 0
-    assert recorder.calls[-1][:4] == ["gh", "release", "create", "py-v0.2.0"]
+    assert recorder.calls[-1][:4] == ["gh", "release", "create", "v0.2.0"]
     assert "--prerelease" not in recorder.calls[-1]
 
 

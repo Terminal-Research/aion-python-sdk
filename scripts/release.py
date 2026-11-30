@@ -26,7 +26,7 @@ it. npm spells a pre-release its own way (``Version.npm``).
 ``publish``
     Everything ``check`` does, preceded by a preflight over git, GitHub, PyPI
     and npm and followed by a confirmation prompt, and then one action:
-    create the GitHub Release whose ``py-v*`` tag, put on the commit the
+    create the GitHub Release whose ``v*`` tag, put on the commit the
     checks ran on, starts ``publish-python.yml``. That workflow builds,
     checks and uploads to PyPI automatically when its build job succeeds,
     and then publishes the npm package from the same commit
@@ -67,7 +67,7 @@ MANIFEST = REPO_ROOT / "pyproject.toml"
 
 PROJECT_NAME = "aionto-sdk"
 RELEASE_BRANCH = "main"
-TAG_PREFIX = "py-v"
+TAG_PREFIX = "v"
 PUBLISH_WORKFLOW = "publish-python.yml"
 PYPI_JSON_URL = f"https://pypi.org/pypi/{PROJECT_NAME}/json"
 
@@ -125,7 +125,7 @@ class Version:
 
     @property
     def tag(self) -> str:
-        """The release tag: the version with the ``py-v`` prefix."""
+        """The release tag: the version with the ``v`` prefix."""
         return f"{TAG_PREFIX}{self.text}"
 
     @property
@@ -592,7 +592,7 @@ def build_parser() -> argparse.ArgumentParser:
         "publish",
         help="check, confirm, and create the GitHub Release that publishes to PyPI and npm",
         description="Preflight git, GitHub, PyPI and npm, run the checks, ask, then "
-        "create the py-v* GitHub Release that starts the publishing workflow.",
+        "create the v* GitHub Release that starts the publishing workflow.",
     )
     add_python(publish)
     publish.add_argument(

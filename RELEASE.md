@@ -8,7 +8,7 @@ version:
 - `@terminal-research/aion` on npm: the `aio` CLI in `libs/aion-chat-ui`,
   which the Python package also bundles for `aion chat`.
 
-A GitHub Release with a `py-v*` tag is what publishes them:
+A GitHub Release with a `v*` tag is what publishes them:
 `.github/workflows/publish-python.yml` builds, checks and uploads to PyPI
 automatically after the build job succeeds, and then calls
 `.github/workflows/publish-aion.yml`, which publishes the npm package from
@@ -55,7 +55,7 @@ Make sure that:
   release under `## Unreleased`, one line each in the format `AGENTS.md`
   describes. For a final release, that heading is renamed to the version
   with the comparison to the previous release, for example
-  `## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...py-v0.2.1) (2026-11-27)`.
+  `## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-05)`.
   A pre-release leaves it as it is, so the final release's section covers
   its pre-releases too;
 - `libs/aion-chat-ui/CHANGELOG.md` does the same for the CLI, in the same
@@ -83,10 +83,10 @@ every check a release has to pass, and asks - here for a `0.2.1` in
 `pyproject.toml`:
 
 ```text
-Release aionto-sdk 0.2.1 and @terminal-research/aion 0.2.1 as py-v0.2.1 (final release). Are you sure? [y/N]
+Release aionto-sdk 0.2.1 and @terminal-research/aion 0.2.1 as v0.2.1 (final release). Are you sure? [y/N]
 ```
 
-`y` creates the GitHub Release `py-v0.2.1`, which starts the workflow. Open
+`y` creates the GitHub Release `v0.2.1`, which starts the workflow. Open
 the run under **Actions → Release aionto-sdk and @terminal-research/aion**: the `build` job runs
 first, then the `publish` job uploads to PyPI automatically if the build
 succeeds, and then the `npm` job publishes to npm.
@@ -126,7 +126,7 @@ Both commands run `scripts/release.py`, read the version from
 `pyproject.toml`, and take none. `make release` goes through four steps:
 
 1. **Preflight.** `gh` is logged in; the working tree is clean, on `main`, and
-   `HEAD` is `origin/main`; the tag `py-v<version>` exists neither locally nor
+   `HEAD` is `origin/main`; the tag `v<version>` exists neither locally nor
    on origin; no GitHub Release has that name; neither PyPI nor npm has the
    version. Any of these failing stops the run before a single check is
    started.
@@ -151,7 +151,7 @@ Both commands run `scripts/release.py`, read the version from
 3. **The question.** Anything but `y` stops here. `make release YES=1` answers
    it, for a run without a terminal; without `YES=1` a run that has no
    terminal to ask on stops instead of assuming.
-4. **The release.** Creates the GitHub Release `py-v<version>` with generated
+4. **The release.** Creates the GitHub Release `v<version>` with generated
    notes, its tag on the commit the preflight found at `HEAD`: the one the
    checks ran on, even if `main` has moved on meanwhile. A pre-release version
    gets the pre-release flag by itself.
@@ -169,25 +169,27 @@ kind. Pin both to the version the release is built with:
 same), or `make dist-smoke SMOKE_ARGS="--python 3.12"` and
 `make tests-scenarios-dist SCENARIOS_ARGS="--python 3.12"` on their own.
 
-The same release by hand, if ever needed: `gh release create py-v0.2.0
---target <commit> --title py-v0.2.0 --generate-notes`, with the full SHA of
+The same release by hand, if ever needed: `gh release create v0.2.0
+--target <commit> --title v0.2.0 --generate-notes`, with the full SHA of
 the commit the checks passed on, plus `--prerelease` for a pre-release; or in
-the UI, Releases → Draft a new release → tag `py-v0.2.0` on that commit,
+the UI, Releases → Draft a new release → tag `v0.2.0` on that commit,
 publish.
 
 ### Version rules
 
 The version lives in `[project].version` of the root `pyproject.toml`, and the
-tag is that version with a `py-v` prefix. The workflow refuses to build when
-the two disagree, and when the npm package holds another version.
+tag is that version with a `v` prefix. The workflow refuses to build when
+the two disagree, and when the npm package holds another version. Releases up
+to 0.2.0 are tagged `py-v<version>`; `v0.1.1` and `v0.1.2` are releases of the
+CLI alone, from before the two packages were released together.
 
 | Version | Tag | GitHub Release | npm version | npm dist-tag |
 |---|---|---|---|---|
-| `0.2.0` | `py-v0.2.0` | release | `0.2.0` | `latest` |
-| `0.2.0rc1` | `py-v0.2.0rc1` | pre-release | `0.2.0-rc.1` | `next` |
-| `0.2.0b1` | `py-v0.2.0b1` | pre-release | `0.2.0-beta.1` | `next` |
-| `0.2.0a1` | `py-v0.2.0a1` | pre-release | `0.2.0-alpha.1` | `next` |
-| `0.2.0.dev1` | `py-v0.2.0.dev1` | pre-release | `0.2.0-dev.1` | `next` |
+| `0.2.0` | `v0.2.0` | release | `0.2.0` | `latest` |
+| `0.2.0rc1` | `v0.2.0rc1` | pre-release | `0.2.0-rc.1` | `next` |
+| `0.2.0b1` | `v0.2.0b1` | pre-release | `0.2.0-beta.1` | `next` |
+| `0.2.0a1` | `v0.2.0a1` | pre-release | `0.2.0-alpha.1` | `next` |
+| `0.2.0.dev1` | `v0.2.0.dev1` | pre-release | `0.2.0-dev.1` | `next` |
 
 npm has no spelling for a post-release (`0.2.0.post1`), an epoch (`1!0.2.0`) or
 a development release of a pre-release (`0.2.0rc1.dev1`), so `make release`

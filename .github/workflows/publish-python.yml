@@ -2,7 +2,7 @@ name: Release aionto-sdk and @terminal-research/aion
 
 # One release, two packages: aionto-sdk to PyPI - one wheel and one sdist -
 # and then @terminal-research/aion to npm through publish-aion.yml, both from
-# the commit the `py-v*` release tag is on and under one version. Run by hand,
+# the commit the `v*` release tag is on and under one version. Run by hand,
 # it builds and checks both and uploads nothing: the npm job runs
 # `npm publish --dry-run`. When the PyPI upload succeeded and the npm job did
 # not, re-running the run's failed jobs publishes to npm without uploading to
@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     name: Build and check
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'py-v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     outputs:
       npm-version: ${{ steps.npm-version.outputs.version }}
@@ -65,7 +65,7 @@ jobs:
           with open("pyproject.toml", "rb") as manifest:
               version = tomllib.load(manifest)["project"]["version"]
 
-          expected = f"py-v{version}"
+          expected = f"v{version}"
           tag = os.environ["RELEASE_TAG"]
           if tag != expected:
               sys.exit(
@@ -132,7 +132,7 @@ jobs:
   # nothing but upload what the build already produced and checked.
   publish:
     name: Publish to PyPI
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'py-v')
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     needs: build
     runs-on: ubuntu-latest
     # Trusted publishing: PyPI's pending publisher for aionto-sdk names this

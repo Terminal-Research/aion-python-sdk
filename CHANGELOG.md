@@ -34,6 +34,7 @@
 ### Miscellaneous Chores
 
 * release `@terminal-research/aion` to npm with every release, under the same version; its changes are listed in `libs/aion-chat-ui/CHANGELOG.md`
+* tag a release `v<version>`, one tag for both packages; releases up to 0.2.0 are tagged `py-v<version>`
 * link the documentation and the changelog from the package page ([f93e48f](https://github.com/Terminal-Research/aion-python-sdk/commit/f93e48f48e9a682fea3b6ff2e5652dc388239f14))
 
 ## 0.2.0 (2026-11-20)
