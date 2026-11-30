@@ -1,4 +1,4 @@
-name: Publish Aion npm package
+name: Publish @terminal-research/aion to npm
 
 # The npm half of an SDK release: publish-python.yml calls this once the PyPI
 # upload has succeeded, with the release's commit and its version in npm's

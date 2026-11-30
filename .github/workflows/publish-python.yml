@@ -1,4 +1,4 @@
-name: Publish Aion Python package
+name: Release aionto-sdk and @terminal-research/aion
 
 # One release, two packages: aionto-sdk to PyPI - one wheel and one sdist -
 # and then @terminal-research/aion to npm through publish-aion.yml, both from

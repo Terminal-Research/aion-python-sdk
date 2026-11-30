@@ -87,7 +87,7 @@ Release aionto-sdk 0.2.1 and @terminal-research/aion 0.2.1 as py-v0.2.1 (final r
 ```
 
 `y` creates the GitHub Release `py-v0.2.1`, which starts the workflow. Open
-the run under **Actions → Publish Aion Python package**: the `build` job runs
+the run under **Actions → Release aionto-sdk and @terminal-research/aion**: the `build` job runs
 first, then the `publish` job uploads to PyPI automatically if the build
 succeeds, and then the `npm` job publishes to npm.
 The confirmation prompt is the last manual approval before this flow starts.
@@ -223,11 +223,12 @@ the release that first needs it.
 ### Rehearsing the workflow
 
 Optional, and worth it before the first release of a new version whenever the
-packaging changed. **Actions → Publish Aion Python package → Run workflow**,
-on any branch, builds, checks and smokes on Python 3.12, uploads the two files
-to the run as the `python-dist` artifact, and runs the `npm` job with
-`npm publish --dry-run`. The `publish` job does not run on a manual dispatch,
-so nothing reaches PyPI or npm and no version number is spent.
+packaging changed. **Actions → Release aionto-sdk and @terminal-research/aion
+→ Run workflow**, on any branch, builds, checks and smokes on Python 3.12,
+uploads the two files to the run as the `python-dist` artifact, and runs the
+`npm` job with `npm publish --dry-run`. The `publish` job does not run on a
+manual dispatch, so nothing reaches PyPI or npm and no version number is
+spent.
 
 ### When a release goes wrong
 

@@ -303,30 +303,24 @@ npm run stage:python
 
 ## Release Flow
 
-The package is published by GitHub Actions when a GitHub release is published for the repository. The workflow lives at `.github/workflows/publish-aion.yml` and works from `libs/aion-chat-ui`.
+The package is released together with the Python package `aionto-sdk`, from
+the same commit and under the same version: `make release` in the repository
+root publishes both, and there is no release of this package on its own.
+[`RELEASE.md`](https://github.com/Terminal-Research/aion-python-sdk/blob/main/RELEASE.md)
+describes the procedure, and the changes go into
+[`CHANGELOG.md`](https://github.com/Terminal-Research/aion-python-sdk/blob/main/libs/aion-chat-ui/CHANGELOG.md)
+under `## Unreleased`.
 
-### Release steps
+A final version goes to the npm dist-tag `latest`, a pre-release to `next`.
 
-1. Update `libs/aion-chat-ui/package.json` with the next version.
-2. Merge the version change to the branch you release from.
-3. Create a GitHub release whose tag matches the package version, for example `v0.2.0`.
-4. Publish the release.
+### Local verification before a release
 
-When the release is published:
-
-- normal releases publish to npm with the `latest` dist-tag
-- prereleases publish to npm with the `next` dist-tag
-
-That gives you a simple update channel split without changing the package name.
-
-### Local verification before cutting a release
+From the repository root, the release runs the same checks:
 
 ```bash
-cd libs/aion-chat-ui
-npm ci
-npm test
-npm run build
-npm pack --dry-run
+make tests-chat
+make chat-bundle-check
+make chat-pack-check
 ```
 
 Agent capabilities come from the selected A2A Agent Card. The bundled GraphQL
