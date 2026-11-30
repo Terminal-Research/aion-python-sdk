@@ -137,12 +137,12 @@ describe("workspace UI lifecycle", () => {
 		welcome = true;
 		app = render(<ChatApp options={options} />);
 		await ready();
-		expect(app.lastFrame()).toContain("Workspace: Home");
-		expect(app.frames.join("\n")).toContain("home earlier question");
+		await vi.waitFor(() => expect(app!.lastFrame()).toContain("Workspace: Home"));
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("home earlier question"));
 		await enter('/workspace "Terminal Research"');
 		await ready("team");
 		expect(savedChoice()).toBe("team");
-		expect(app.frames.join("\n")).toContain("team earlier answer");
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("team earlier answer"));
 		await enter("/workspace home");
 		await vi.waitFor(() => expect(state.loads.filter((key) => key === keyFor("home"))).toHaveLength(2));
 		expect(state.saves).toHaveLength(0);
@@ -166,7 +166,7 @@ describe("workspace UI lifecycle", () => {
 		expect(membershipCalls).toBe(before);
 		expect(savedChoice()).toBe("home");
 		expect(rpc[0].request.signal.aborted).toBe(false);
-		expect(app.frames.join("\n")).toContain("reply to finish");
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("reply to finish"));
 		await act(async () => { pending.resolve(); });
 		await vi.waitFor(() => expect(state.saves).toHaveLength(1));
 		await enter("/workspace team"); await ready("team");
