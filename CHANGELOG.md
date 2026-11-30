@@ -4,40 +4,41 @@
 
 ### Features
 
-* **adk:** run an ADK `Workflow` as the agent on google-adk 2.12 and later: a text result is the reply, any other result the `structured_response` artifact, and a node's question pauses the task; a workflow on an older ADK is refused at startup
-* **adk:** run an ADK `App` given as the agent with its plugins, events compaction and context cache; a path that names no object takes the module's `App` first
-* **adk:** give an agent a memory service: what it keeps for a user is found in the user's later conversations, kept apart for every agent and state owner, in PostgreSQL beside the sessions
-* **chat:** open the standalone terminal client with `aio chat`.
-* **langgraph:** give a graph without a store of its own the server's: memory across a user's conversations, kept apart for every agent and state owner, in PostgreSQL with the checkpoints
-* **langgraph:** say in the log at startup that a graph whose input has no `messages` field reads the message from the turn's context
-* **skills:** install workspace skills by name or UUID, choose a publisher when names match, and pin or update releases with Python `aion` or standalone `aio`. Both clients share local installation records and retry pending installation measurements.
+* **adk:** run an ADK `Workflow` as the agent on google-adk 2.12 and later; a node's question pauses the task ([#209](https://github.com/Terminal-Research/aion-python-sdk/pull/209)) ([5b80549](https://github.com/Terminal-Research/aion-python-sdk/commit/5b80549bd615bb2c408d4cbffa717a1ebdc30d1f))
+* **adk:** run an ADK `App` given as the agent with its plugins, events compaction and context cache; a path that names no object takes the module's `App` first ([#208](https://github.com/Terminal-Research/aion-python-sdk/pull/208)) ([f8fca9e](https://github.com/Terminal-Research/aion-python-sdk/commit/f8fca9e9dcafbc1009d49d7aa6db2b1e3f46c7d0))
+* **adk:** give an agent a memory service in PostgreSQL: a user's later conversations find what it keeps, apart per agent and state owner, and per conversation through a gateway ([#205](https://github.com/Terminal-Research/aion-python-sdk/pull/205), [#214](https://github.com/Terminal-Research/aion-python-sdk/pull/214)) ([edceae5](https://github.com/Terminal-Research/aion-python-sdk/commit/edceae5a1e705fc36146677dcd40d47d3431aee7), [a0b7a74](https://github.com/Terminal-Research/aion-python-sdk/commit/a0b7a742ca8c9a0ca53e150e7370fab4aebd9825))
+* **langgraph:** give a graph without a store of its own the server's, in PostgreSQL: memory across a user's conversations, apart per agent and state owner, and per conversation through a gateway ([#204](https://github.com/Terminal-Research/aion-python-sdk/pull/204), [#214](https://github.com/Terminal-Research/aion-python-sdk/pull/214)) ([9da72bd](https://github.com/Terminal-Research/aion-python-sdk/commit/9da72bdbc6211bc1c143ee5a5fbe37b16097ab0d), [a0b7a74](https://github.com/Terminal-Research/aion-python-sdk/commit/a0b7a742ca8c9a0ca53e150e7370fab4aebd9825))
+* **langgraph:** say in the log at startup that a graph whose input has no `messages` field reads the message from the turn's context ([#203](https://github.com/Terminal-Research/aion-python-sdk/pull/203)) ([05913e0](https://github.com/Terminal-Research/aion-python-sdk/commit/05913e0682064615dc8bd2520526aa1f942f6454))
+* **cli:** `aion db check` reports a framework's tables as one line, "LangGraph checkpoint and store tables" or "ADK tables", in place of "LangGraph checkpoint tables" and "ADK session tables" ([#204](https://github.com/Terminal-Research/aion-python-sdk/pull/204), [#205](https://github.com/Terminal-Research/aion-python-sdk/pull/205)) ([9da72bd](https://github.com/Terminal-Research/aion-python-sdk/commit/9da72bdbc6211bc1c143ee5a5fbe37b16097ab0d), [edceae5](https://github.com/Terminal-Research/aion-python-sdk/commit/edceae5a1e705fc36146677dcd40d47d3431aee7))
+* **cli:** open the standalone terminal client with `aio chat` ([b7d751e](https://github.com/Terminal-Research/aion-python-sdk/commit/b7d751e89a16641eb66a2e4bd5471be440461c61))
+* **cli:** install workspace skills with `aion skills` or `aio skills`: by name or ID, from a chosen publisher when names match, pinned to a release or updated ([7ec2151](https://github.com/Terminal-Research/aion-python-sdk/commit/7ec2151c624a20ff0f47254ed1df1e6048c2c9ff))
 
 ### Bug Fixes
 
-* **a2a:** take a present `aion:assistant-answer` without text - empty, blank or files only - as the answer in `answer_text` and `aion chat`, without falling back to the turn's messages or Stream Delta text
-* **adk:** close the agent's toolsets and its `App`'s plugins when the server stops
-* **adk:** ask the questions a run asks at once one at a time instead of completing the task after the first answer
-* **adk:** find the artifacts of a shared conversation's earlier turns with a database, whichever participant saved them
-* **files:** keep a stored file's download link out of the logs
-* **langgraph:** save a file as a link wherever the checkpoint keeps its message - in a model, a dataclass, a `Send` or an `interrupt()` - and in a checkpointer of the graph's own
-* **skills:** keep newer installations intact during recovery, support symlinked host directories on first install, and continue bulk updates and install reporting when a skill becomes unavailable.
+* **a2a:** take an `aion:assistant-answer` without text - empty, blank or files only - as the answer in `answer_text` and `aion chat`, with no fallback to other text ([#210](https://github.com/Terminal-Research/aion-python-sdk/pull/210)) ([24dbc9a](https://github.com/Terminal-Research/aion-python-sdk/commit/24dbc9a43d6ef63f362d205c2b46c19b1ee41238))
+* **adk:** close the agent's toolsets and its `App`'s plugins when the server stops ([#208](https://github.com/Terminal-Research/aion-python-sdk/pull/208)) ([f8fca9e](https://github.com/Terminal-Research/aion-python-sdk/commit/f8fca9e9dcafbc1009d49d7aa6db2b1e3f46c7d0))
+* **adk:** ask the questions a run asks at once one at a time instead of completing the task after the first answer ([#209](https://github.com/Terminal-Research/aion-python-sdk/pull/209)) ([5b80549](https://github.com/Terminal-Research/aion-python-sdk/commit/5b80549bd615bb2c408d4cbffa717a1ebdc30d1f))
+* **adk:** find the artifacts of a shared conversation's earlier turns with a database, whichever participant saved them ([#207](https://github.com/Terminal-Research/aion-python-sdk/pull/207)) ([cc62bc6](https://github.com/Terminal-Research/aion-python-sdk/commit/cc62bc61e288ea71e4f31f5e5afe15d7bd916222))
+* **files:** keep a stored file's download link out of the logs ([#201](https://github.com/Terminal-Research/aion-python-sdk/pull/201)) ([80ac9f6](https://github.com/Terminal-Research/aion-python-sdk/commit/80ac9f626152304271d710aafefc2b82143de9a1))
+* **langgraph:** save a file as a link wherever the checkpoint keeps its message - in a model, a dataclass, a `Send` or an `interrupt()` - and in a checkpointer of the graph's own ([#202](https://github.com/Terminal-Research/aion-python-sdk/pull/202)) ([db12545](https://github.com/Terminal-Research/aion-python-sdk/commit/db12545e28b9d7b7ffb74d392e69b1752fdf644f))
+* **cli:** keep newer skill installations intact during recovery, support symlinked host directories on first install, and finish bulk updates when a skill becomes unavailable ([461d7f3](https://github.com/Terminal-Research/aion-python-sdk/commit/461d7f36bdc7741661396d3b11c9661e23783143))
 
 ### Documentation
 
-* **adk:** say that a `LongRunningFunctionTool` pauses a run only when its function returns `None`
-* **files:** say that a stored part keeps the file's protected address, and its download link is issued on behalf of the caller
+* **adk:** say that a `LongRunningFunctionTool` pauses a run only when its function returns `None` ([15db21f](https://github.com/Terminal-Research/aion-python-sdk/commit/15db21f7a8218e7fc57521ea465492bd17a050da))
+* **files:** say that a stored part keeps the file's protected address, and its download link is issued on behalf of the caller ([15db21f](https://github.com/Terminal-Research/aion-python-sdk/commit/15db21f7a8218e7fc57521ea465492bd17a050da))
 
 ### Code Refactoring
 
-* **adk:** keep the version numbers ADK's artifact service gives in the `aion_adk` schema, beside the ADK sessions; the table in the `aion` schema is no longer used
+* **adk:** keep the version numbers ADK's artifact service gives in the `aion_adk` schema, beside the ADK sessions; the table in the `aion` schema is no longer used ([#206](https://github.com/Terminal-Research/aion-python-sdk/pull/206)) ([c18efbf](https://github.com/Terminal-Research/aion-python-sdk/commit/c18efbfb80ed0964b62b9f7932cec85c69b335b4))
 
 ### Miscellaneous Chores
 
-* release `@terminal-research/aion` to npm with every release, under the same version; its changes are listed in `libs/aion-chat-ui/CHANGELOG.md`
-* tag a release `v<version>`, one tag for both packages; releases up to 0.2.0 are tagged `py-v<version>`
-* name a final release's sections of both changelogs in `make release-prepare`
-* write a GitHub Release's notes from the release's sections of both changelogs
-* check the `aio` CLI's tests, bundle, package and version on every pull request
+* release `@terminal-research/aion` to npm with every release, under the same version; its changes are listed in `libs/aion-chat-ui/CHANGELOG.md` ([#215](https://github.com/Terminal-Research/aion-python-sdk/pull/215)) ([34376af](https://github.com/Terminal-Research/aion-python-sdk/commit/34376afcdd0507543446dc40a99fbf9a7558b9b2))
+* tag a release `v<version>`, one tag for both packages; releases up to 0.2.0 are tagged `py-v<version>` ([#215](https://github.com/Terminal-Research/aion-python-sdk/pull/215)) ([34376af](https://github.com/Terminal-Research/aion-python-sdk/commit/34376afcdd0507543446dc40a99fbf9a7558b9b2))
+* name a final release's sections of both changelogs in `make release-prepare` ([#215](https://github.com/Terminal-Research/aion-python-sdk/pull/215)) ([34376af](https://github.com/Terminal-Research/aion-python-sdk/commit/34376afcdd0507543446dc40a99fbf9a7558b9b2))
+* write a GitHub Release's notes from the release's sections of both changelogs ([#215](https://github.com/Terminal-Research/aion-python-sdk/pull/215)) ([34376af](https://github.com/Terminal-Research/aion-python-sdk/commit/34376afcdd0507543446dc40a99fbf9a7558b9b2))
+* check the `aio` CLI's tests, bundle, package and version on every pull request ([#215](https://github.com/Terminal-Research/aion-python-sdk/pull/215)) ([34376af](https://github.com/Terminal-Research/aion-python-sdk/commit/34376afcdd0507543446dc40a99fbf9a7558b9b2))
 * link the documentation and the changelog from the package page ([f93e48f](https://github.com/Terminal-Research/aion-python-sdk/commit/f93e48f48e9a682fea3b6ff2e5652dc388239f14))
 
 ## 0.2.0 (2026-11-20)
