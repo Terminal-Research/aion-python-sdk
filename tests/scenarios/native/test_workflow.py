@@ -84,6 +84,23 @@ async def test_questions_asked_at_once_are_asked_one_at_a_time(workflow: Scenari
     assert final_task(events).state == "COMPLETED"
 
 
+async def test_a_reply_answers_the_question_it_names_and_not_one_that_no_longer_waits(workflow: ScenarioClient) -> None:
+    """A reply answers the question it names under ``interruptId``; one naming a question that no longer waits asks the waiting one again."""
+    opened = final_task(await workflow.send("two"))
+    assert opened.text == answers.SECOND_QUESTION
+    ids = {"task_id": opened.task_id, "context_id": opened.context_id}
+
+    still_second = final_task(await workflow.send("x", **ids, message_metadata={"interruptId": "ask-first"}))
+    assert (still_second.state, still_second.text) == ("INPUT_REQUIRED", answers.SECOND_QUESTION)
+
+    again = final_task(await workflow.send("z", **ids, message_metadata={"interruptId": "ask-first"}))
+    assert (again.state, again.text) == ("INPUT_REQUIRED", answers.SECOND_QUESTION)
+
+    events = await workflow.send("y", **ids)
+    assert reply_texts(events) == [answers.both("x", "y")]
+    assert final_task(events).state == "COMPLETED"
+
+
 async def test_a_node_posts_through_the_aion_thread(workflow: ScenarioClient) -> None:
     events = await workflow.send("post hi")
 

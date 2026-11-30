@@ -10,7 +10,8 @@ question keeps waiting, the same way for every framework.
 
 Only a reply to the question the status asks is checked: one that names no
 question, or names that one. A reply that names another waiting question
-has no schema here to be checked against. A schema that is no valid JSON
+has no schema here to be checked against; the framework adapter checks it
+against that question's own when it resumes the task. A schema that is no valid JSON
 Schema is not checked against, with a warning: the question still carries
 it as the framework stated it.
 """
@@ -25,7 +26,7 @@ from google.protobuf import json_format
 from jsonschema import exceptions as schema_errors
 from jsonschema import validators
 
-from aion.core.a2a import INTERRUPT_ID_KEY, RESPONSE_SCHEMA_KEY
+from aion.core.a2a import INTERRUPT_ID_KEY, RESPONSE_SCHEMA_KEY, named_question_id
 
 __all__ = ["question_schema", "reply_mismatch"]
 
@@ -46,8 +47,8 @@ def question_schema(task: Task, message: Message) -> Optional[Any]:
     schema = asked.get(RESPONSE_SCHEMA_KEY)
     if schema is None:
         return None
-    named = message.metadata.fields.get(INTERRUPT_ID_KEY) if message.metadata else None
-    if named is not None and named.string_value and named.string_value != asked.get(INTERRUPT_ID_KEY):
+    named = named_question_id(message)
+    if named is not None and named != asked.get(INTERRUPT_ID_KEY):
         return None
     return schema
 
