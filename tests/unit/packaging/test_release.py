@@ -462,9 +462,12 @@ def test_the_gate_checks_the_npm_package_before_any_step(monkeypatch: pytest.Mon
 
 
 def test_prepare_gives_the_npm_package_the_version_and_rebuilds_the_bundle(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls: list[tuple[list[str], Path]] = []
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("# Changelog\n\n## Unreleased\n\n* a change\n")
+    monkeypatch.setattr(release, "NPM_CHANGELOG", changelog)
 
     def run(argv, **kwargs):  # noqa: ANN001, ANN003
         calls.append((list(argv), kwargs["cwd"]))
@@ -479,8 +482,9 @@ def test_prepare_gives_the_npm_package_the_version_and_rebuilds_the_bundle(
         ["npm", "version", "0.3.0-rc.1", "--no-git-tag-version", "--allow-same-version"],
         release.NPM_DIR,
     )
-    assert calls[1][0][-1] == "libs/aion-chat-ui/node_modules/.package-lock.json"
-    assert calls[2] == (["npm", "run", "prepare:python"], release.NPM_DIR)
+    assert calls[1] == (["npm", "pkg", "set", "aion.changedIn=0.3.0-rc.1"], release.NPM_DIR)
+    assert calls[2][0][-1] == "libs/aion-chat-ui/node_modules/.package-lock.json"
+    assert calls[3] == (["npm", "run", "prepare:python"], release.NPM_DIR)
 
 
 def test_npm_version_prints_the_npm_spelling(monkeypatch: pytest.MonkeyPatch, capsys) -> None:  # noqa: ANN001
@@ -586,9 +590,13 @@ def test_prepare_names_both_changelogs_for_a_final_release(monkeypatch: pytest.M
     monkeypatch.setattr(release, "date", type("Today", (), {"today": staticmethod(lambda: date(2026, 12, 1))}))
     monkeypatch.setattr(release, "previous_release_tag", lambda version: "py-v0.2.0")
     monkeypatch.setattr(release, "read_version", lambda: release.parse_version("0.2.1"))
-    monkeypatch.setattr(release, "run_step", lambda name, argv, cwd=None: None)
+    steps: list[list[str]] = []
+    monkeypatch.setattr(release, "run_step", lambda name, argv, cwd=None: steps.append(argv))
 
     assert release.main(["prepare"]) == 0
+
+    # The CLI's section is empty: the release does not change the CLI.
+    assert not any(step[:2] == ["npm", "pkg"] for step in steps)
 
     assert "## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)" in sdk.read_text()
     assert npm.read_text().startswith("# Changelog\n\n## 0.2.1 (2026-12-01)\n\nNo changes to the CLI;")
@@ -648,3 +656,17 @@ def test_the_notes_are_read_before_the_prompt(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(release, "read_release_notes", unreadable)
     monkeypatch.setattr(release, "confirm", lambda v, yes: pytest.fail("prompted without notes"))
     assert release.main(["publish"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "changelog", "changed"),
+    [
+        ("0.2.1", "## 0.2.1 (2026-12-01)\n\n### Features\n\n* a feature\n", True),
+        ("0.2.1", "## 0.2.1 (2026-12-01)\n\nNo changes to the CLI; released with aionto-sdk 0.2.1.\n", False),
+        ("0.2.1", "## Unreleased\n\n* a feature\n", False),  # not yet named after the release
+        ("0.2.1rc1", "## Unreleased\n\n* a feature\n\n## 0.2.0 (2026-11-20)\n\n* older\n", True),
+        ("0.2.1rc1", "## Unreleased\n\n## 0.2.0 (2026-11-20)\n\n* older\n", False),
+    ],
+)
+def test_a_release_changes_the_cli_when_its_section_lists_a_change(text: str, changelog: str, changed: bool) -> None:
+    assert release.changes_the_cli(release.parse_version(text), "# Changelog\n\n" + changelog) is changed

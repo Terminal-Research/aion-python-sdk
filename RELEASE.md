@@ -55,7 +55,10 @@ Make sure that:
   committed with it. It writes `[project].version`, as npm spells it, into
   `libs/aion-chat-ui/package.json` and its lockfile and rebuilds the CLI the
   Python package bundles (`src/aion/cli/bin/cli.mjs`), so `aion chat` and
-  `aio --version` report it. For a final release it also names
+  `aio --version` report it. When the CLI's section of the release lists a
+  change, it also records the version as `aion.changedIn` in `package.json`:
+  `aio` offers an update only when the latest release on npm changed the CLI
+  since the installed version. For a final release it also names
   `## Unreleased` in both changelogs after the release, with the day's date:
   in `CHANGELOG.md` with the comparison to the previous final release, and in
   the CLI's without it. A CLI section with nothing under it says so:

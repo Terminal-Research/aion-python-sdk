@@ -167,7 +167,7 @@ If a session expires from inactivity or its credentials are rejected, registry d
 
 ### Updates
 
-When an interactive chat session starts, `aio chat` checks npm for the latest published version. If a newer version is available, it links to that version's GitHub release notes and asks whether to update globally, update in the current project, skip once, or skip until the next version. Choosing an update option runs the npm command and exits; start `aio chat` again after the install completes.
+When an interactive chat session starts, `aio chat` checks npm for the latest published version. The package is released with every release of the Python SDK, so a newer version is offered only when it changed the CLI since the installed one: the release that last changed it is `aion.changedIn` in `package.json`. The prompt links to the CLI's changelog at that release and asks whether to update globally, update in the current project, skip once, or skip until the next version. Choosing an update option runs the npm command and exits; start `aio chat` again after the install completes.
 
 ### Agent Sources and Sessions
 

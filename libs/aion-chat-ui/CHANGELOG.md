@@ -7,6 +7,7 @@
 
 ### Features
 
+* offer an update only when the latest release changed the CLI since the installed version, and link to the CLI's changelog at that release
 * open the terminal chat with `aio chat`, and send one message and print the reply with `aio run`
 * install workspace skills by name or UUID with `aio skills`, choose a publisher when names match, and pin or update releases; the installations are shared with the Python `aion`
 * choose a workspace in the chat and in `aio run`, switch it during a chat, and keep saved conversations per workspace

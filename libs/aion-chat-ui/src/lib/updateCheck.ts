@@ -11,7 +11,19 @@ export interface PackageUpdate {
 	packageName: string;
 	currentVersion: string;
 	latestVersion: string;
-	releaseNotesUrl?: string;
+	changelogUrl?: string;
+}
+
+/**
+ * The latest release on npm, as its manifest describes it.
+ *
+ * `changedIn` is the release that last changed the CLI (`aion.changedIn` in
+ * `package.json`): the package is released with every release of the Python
+ * SDK, and a release that changes only the SDK leaves it as it was.
+ */
+export interface LatestPackage {
+	version: string;
+	changedIn?: string;
 }
 
 export interface UpdateInstallCommand {
@@ -21,6 +33,9 @@ export interface UpdateInstallCommand {
 
 interface NpmLatestResponse {
 	version?: string;
+	aion?: {
+		changedIn?: string;
+	};
 }
 
 export function buildNpmLatestVersionUrl(packageName: string): string {
@@ -57,8 +72,15 @@ export function normalizeGitHubRepositoryUrl(
 	}
 }
 
-export function buildGitHubReleaseNotesUrl(options: {
+/**
+ * The package's changelog as the release of `version` left it, on GitHub.
+ *
+ * A release is tagged `v<version>`, and the changelog sits in the package's
+ * directory of the repository (`repository.directory` in `package.json`).
+ */
+export function buildChangelogUrl(options: {
 	repositoryUrl: string | undefined;
+	repositoryDirectory?: string;
 	version: string;
 }): string | undefined {
 	const normalizedRepositoryUrl = normalizeGitHubRepositoryUrl(
@@ -71,7 +93,12 @@ export function buildGitHubReleaseNotesUrl(options: {
 	const tag = options.version.startsWith("v")
 		? options.version
 		: `v${options.version}`;
-	return `${normalizedRepositoryUrl}/releases/tag/${encodeURIComponent(tag)}`;
+	const directory = (options.repositoryDirectory ?? "")
+		.split("/")
+		.filter((part) => part.length > 0)
+		.map((part) => `${encodeURIComponent(part)}/`)
+		.join("");
+	return `${normalizedRepositoryUrl}/blob/${encodeURIComponent(tag)}/${directory}CHANGELOG.md`;
 }
 
 function parseVersion(value: string): {
@@ -125,11 +152,11 @@ export function shouldSkipUpdateCheck(
 	);
 }
 
-export async function fetchLatestPackageVersion(options: {
+export async function fetchLatestPackage(options: {
 	packageName: string;
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
-}): Promise<string | undefined> {
+}): Promise<LatestPackage | undefined> {
 	const fetchImpl = options.fetchImpl ?? fetch;
 	const controller = new AbortController();
 	const timeout = setTimeout(() => {
@@ -148,9 +175,16 @@ export async function fetchLatestPackageVersion(options: {
 		}
 
 		const payload = (await response.json()) as NpmLatestResponse;
-		return typeof payload.version === "string" && payload.version.trim()
-			? payload.version.trim()
-			: undefined;
+		if (typeof payload.version !== "string" || !payload.version.trim()) {
+			return undefined;
+		}
+		const changedIn = payload.aion?.changedIn;
+		return {
+			version: payload.version.trim(),
+			...(typeof changedIn === "string" && changedIn.trim()
+				? { changedIn: changedIn.trim() }
+				: {})
+		};
 	} catch {
 		return undefined;
 	} finally {
@@ -158,10 +192,17 @@ export async function fetchLatestPackageVersion(options: {
 	}
 }
 
+/**
+ * The update to offer, if any: a newer latest release on npm that changed the
+ * CLI since the installed version, and was not skipped.
+ *
+ * A latest release without `changedIn` is offered whenever it is newer.
+ */
 export async function detectPackageUpdate(options: {
 	packageName?: string;
 	currentVersion?: string;
 	repositoryUrl?: string;
+	repositoryDirectory?: string;
 	skippedVersion?: string;
 	fetchImpl?: typeof fetch;
 	timeoutMs?: number;
@@ -174,21 +215,30 @@ export async function detectPackageUpdate(options: {
 	const packageInfo = getPackageInfo();
 	const packageName = options.packageName ?? packageInfo.name;
 	const currentVersion = options.currentVersion ?? packageInfo.version;
-	const latestVersion = await fetchLatestPackageVersion({
+	const latest = await fetchLatestPackage({
 		packageName,
 		fetchImpl: options.fetchImpl,
 		timeoutMs: options.timeoutMs
 	});
 
-	if (!latestVersion || comparePackageVersions(latestVersion, currentVersion) <= 0) {
+	if (!latest || comparePackageVersions(latest.version, currentVersion) <= 0) {
 		return undefined;
 	}
+	if (
+		latest.changedIn &&
+		comparePackageVersions(latest.changedIn, currentVersion) <= 0
+	) {
+		return undefined;
+	}
+	const latestVersion = latest.version;
 	if (options.skippedVersion === latestVersion) {
 		return undefined;
 	}
 
-	const releaseNotesUrl = buildGitHubReleaseNotesUrl({
+	const changelogUrl = buildChangelogUrl({
 		repositoryUrl: options.repositoryUrl ?? packageInfo.repositoryUrl,
+		repositoryDirectory:
+			options.repositoryDirectory ?? packageInfo.repositoryDirectory,
 		version: latestVersion
 	});
 
@@ -196,7 +246,7 @@ export async function detectPackageUpdate(options: {
 		packageName,
 		currentVersion,
 		latestVersion,
-		...(releaseNotesUrl ? { releaseNotesUrl } : {})
+		...(changelogUrl ? { changelogUrl } : {})
 	};
 }
 
@@ -238,8 +288,8 @@ export async function promptForUpdate(options: {
 			"",
 			`  ✨ Update available! ${options.update.currentVersion} -> ${options.update.latestVersion}`,
 			"",
-			...(options.update.releaseNotesUrl
-				? [`  Release notes: ${options.update.releaseNotesUrl}`, ""]
+			...(options.update.changelogUrl
+				? [`  What changed: ${options.update.changelogUrl}`, ""]
 				: []),
 			`› 1. Update globally (runs \`${formatInstallCommand(updateCommand)}\`)`,
 			`  2. Update in this project (runs \`${formatInstallCommand(localCommand)}\`)`,

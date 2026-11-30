@@ -13,7 +13,8 @@ it. npm spells a pre-release its own way (``Version.npm``).
     release - with today's date, and in the SDK's with the comparison to the
     previous final release - and gives the CLI's the line of a release
     without changes to the CLI when it has none. Writes the npm version into
-    ``libs/aion-chat-ui/package.json`` and its lockfile and rebuilds the CLI
+    ``libs/aion-chat-ui/package.json`` and its lockfile, and into its
+    ``aion.changedIn`` when the CLI's section lists a change, and rebuilds the CLI
     bundled into the Python package (``npm run prepare:python``), so ``aion
     chat`` and ``aio --version`` report the release's version. The changes are
     committed with the version bump; ``make release-prepare`` is this.
@@ -337,6 +338,17 @@ def name_npm_section(text: str, version: Version, today: str) -> str:
         return text[: unreleased.start] + heading + text[unreleased.body :]
     following = "\n" if unreleased.end < len(text) else ""
     return f"{text[: unreleased.start]}{heading}\n\n{no_cli_changes(version)}\n{following}{text[unreleased.end :]}"
+
+
+def changes_the_cli(version: Version, npm_text: str) -> bool:
+    """Whether ``version``'s section of the CLI's changelog lists a change.
+
+    The section is the one named after a final release, and ``## Unreleased``
+    for a pre-release.
+    """
+    section = find_section(npm_text, _UNRELEASED if version.prerelease else npm_heading(version))
+    body = section.text_of(npm_text) if section else ""
+    return bool(body) and not body.startswith("No changes to the CLI")
 
 
 def check_changelog(version: Version, changelog: Path = CHANGELOG) -> None:
@@ -698,6 +710,11 @@ def command_prepare(args: argparse.Namespace) -> None:
         ["npm", "version", version.npm, "--no-git-tag-version", "--allow-same-version"],
         cwd=NPM_DIR,
     )
+    # `aio` offers an update only when the latest release changed the CLI
+    # since the installed version: the release that last changed it is
+    # `aion.changedIn` of the manifest npm serves.
+    if changes_the_cli(version, NPM_CHANGELOG.read_text()):
+        run_step("CLI changed in", ["npm", "pkg", "set", f"aion.changedIn={version.npm}"], cwd=NPM_DIR)
     run_step("CLI dependencies", make(f"{NPM_DIR.relative_to(REPO_ROOT)}/node_modules/.package-lock.json"))
     run_step("bundled CLI", ["npm", "run", "prepare:python"], cwd=NPM_DIR)
     say(
