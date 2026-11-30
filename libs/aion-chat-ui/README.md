@@ -26,7 +26,8 @@ aio chat
 | `aio run --agent @team-agent "Hello"` | Sends one message and prints the reply. `-` in place of the message reads it from standard input. |
 | `aio skills install <skill> -a codex` | Installs a skill from your workspace's catalog for a coding agent. |
 
-`aio --help` and `aio skills --help` list every option.
+`--help` after a command lists its options: `aio --help`, `aio run --help`,
+`aio skills --help`.
 
 ## Skills
 
