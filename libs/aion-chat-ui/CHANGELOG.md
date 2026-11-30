@@ -23,6 +23,7 @@
 
 ### Bug Fixes
 
+* keep the chat from freezing and running out of memory after `/clear` or a change of workspace
 * ask to sign in again after an authentication failure
 * keep newer skill installations intact during recovery, and finish bulk updates when a skill becomes unavailable
 

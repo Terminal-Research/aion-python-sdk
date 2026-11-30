@@ -57987,19 +57987,6 @@ function ChatSession({
     ],
     [entries.length, scrollbackEntries]
   );
-  if (entries.length === 0) {
-    return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
-      HomeScreen,
-      {
-        discoveredCount,
-        sourceCount,
-        selectedAgentId,
-        requestMode,
-        responseMode,
-        terminalWidth: lineWidth
-      }
-    );
-  }
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(Box_default, { flexDirection: "column", children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Static, { items: scrollbackItems, children: (item) => item.kind === "header" ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       HomeScreen,
@@ -58014,7 +58001,17 @@ function ChatSession({
       },
       item.id
     ) : /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Box_default, { marginBottom: 1, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(MessageBubble, { entry: item.entry, lineWidth }) }, item.id) }),
-    dynamicEntries.map((entry, index) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+    entries.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      HomeScreen,
+      {
+        discoveredCount,
+        sourceCount,
+        selectedAgentId,
+        requestMode,
+        responseMode,
+        terminalWidth: lineWidth
+      }
+    ) : dynamicEntries.map((entry, index) => /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
       Box_default,
       {
         marginBottom: index < dynamicEntries.length - 1 ? 1 : 0,
