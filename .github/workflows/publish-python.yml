@@ -92,13 +92,8 @@ jobs:
           cache: npm
           cache-dependency-path: libs/aion-chat-ui/package-lock.json
 
-      # The CLI's UI tests drive Ink as a terminal does. With CI set, Ink
-      # renders only the final frame and leaves the cursor alone, which is
-      # what those tests check, so they run as on a developer's terminal.
       - name: Test the CLI
         working-directory: libs/aion-chat-ui
-        env:
-          CI: "false"
         run: |
           npm ci
           npm test
