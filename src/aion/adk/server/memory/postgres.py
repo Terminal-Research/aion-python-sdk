@@ -47,11 +47,14 @@ def text_only(content: Optional[types.Content]) -> Optional[types.Content]:
 
 
 class AionADKMemoryService(BaseMemoryService):
-    """A memory service on the server's database, keyed by agent and owner as the sessions are.
+    """A memory service on the server's database, keyed by agent and memory owner.
 
     ADK's ``app_name`` and ``user_id`` are the Aion agent id and the
-    conversation's state owner, so an agent finds only what it put in memory
-    for that owner, in any of the owner's conversations. Nothing is written
+    conversation's memory owner - the Runner reaches the service through
+    ``TurnMemoryService``, which names it (``memory_owner``) - so an agent
+    finds only what it put in memory for that owner: a private conversation's
+    caller in any of their conversations, a gateway conversation in itself
+    alone. Nothing is written
     unless the agent writes it - ``add_session_to_memory`` from a callback,
     as ADK has it - and adding a session again adds only its new events.
     Only text is kept (``text_only``); a search matches the words of the

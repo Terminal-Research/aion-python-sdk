@@ -15,6 +15,7 @@ import inspect
 import logging
 from unittest.mock import AsyncMock, Mock
 
+import pytest
 from a2a.types import Message, Part, Role
 from google.adk.agents import BaseAgent, LlmAgent
 from google.adk.agents.context_cache_config import ContextCacheConfig
@@ -25,7 +26,7 @@ from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.agents.run_config import StreamingMode
 from google.adk.events import Event
-from google.adk.sessions import BaseSessionService, InMemorySessionService
+from google.adk.sessions import BaseSessionService, InMemorySessionService, Session
 from google.genai import types
 
 from aion.adk.authoring.invocation import AionInvocationContext
@@ -35,6 +36,8 @@ from aion.adk.server.execution.runner import (
     APP_NAME,
     RUN_CONFIG,
     AionRunner,
+    MemoryOwnerUnavailableError,
+    TurnMemoryService,
     TurnSessionService,
     build_runner,
     running_turn,
@@ -92,7 +95,8 @@ def test_the_runner_keeps_memory_in_the_servers_service() -> None:
         memory_service=memory,
     )
 
-    assert runner.memory_service is memory
+    assert isinstance(runner.memory_service, TurnMemoryService)
+    assert runner.memory_service.inner is memory
 
 
 def test_the_executors_runner_is_given_the_servers_memory_service() -> None:
@@ -102,7 +106,7 @@ def test_the_executors_runner_is_given_the_servers_memory_service() -> None:
         memory_service=memory,
     )
 
-    assert executor._runner("agent-1").memory_service is memory
+    assert executor._runner("agent-1").memory_service.inner is memory
 
 
 def test_sessions_and_artifacts_are_keyed_by_the_aion_agent_id() -> None:
@@ -365,3 +369,55 @@ def test_the_executor_builds_one_runner_per_agent_on_its_own_services() -> None:
     assert executor._runner("agent-1") is runner
     assert runner.session_service.inner is sessions
     assert runner.artifact_service is artifacts
+
+
+GATEWAY = StateScope(agent_id="agent-1", owner_scope="aion:v1:User:alice", gateway=("identity-1", "env-1")).state_owner
+
+
+class _TurnIn:
+    """A turn of the server in the session ``session_id``, as ``TurnMemoryService`` reads it."""
+
+    def __init__(self, session_id: str) -> None:
+        self.session_id = session_id
+
+    def started(self, invocation_context) -> None:
+        pass
+
+    def keeps(self, event: Event) -> bool:
+        return True
+
+
+def _said(user_id: str, session_id: str, text: str) -> Session:
+    event = Event(author="user", content=types.Content(role="user", parts=[types.Part(text=text)]))
+    return Session(id=session_id, app_name="agent-1", user_id=user_id, events=[event])
+
+
+async def _found(memory: TurnMemoryService, user_id: str, session_id: str) -> list[str]:
+    with running_turn(_TurnIn(session_id)):
+        response = await memory.search_memory(app_name="agent-1", user_id=user_id, query="green")
+    return [memory_entry.content.parts[0].text for memory_entry in response.memories]
+
+
+class TestTurnMemoryService:
+    """The memory a turn reaches: a private owner's in all their conversations, a gateway conversation's alone."""
+
+    async def test_a_gateway_conversation_keeps_its_memory_to_itself(self) -> None:
+        memory = TurnMemoryService(InMemoryMemoryService())
+        await memory.add_session_to_memory(_said(GATEWAY, "ctx-1", "green tea"))
+
+        assert await _found(memory, GATEWAY, "ctx-1") == ["green tea"]
+        assert await _found(memory, GATEWAY, "ctx-2") == []
+
+    async def test_a_private_owners_memory_is_theirs_in_every_conversation(self) -> None:
+        memory = TurnMemoryService(InMemoryMemoryService())
+        await memory.add_session_to_memory(_said("aion:v1:User:alice", "ctx-1", "green tea"))
+
+        assert await _found(memory, "aion:v1:User:alice", "ctx-2") == ["green tea"]
+        assert await _found(memory, "aion:v1:User:bob", "ctx-1") == []
+
+    async def test_outside_a_turn_a_gateway_conversations_memory_is_not_reached(self) -> None:
+        memory = TurnMemoryService(InMemoryMemoryService())
+
+        with pytest.raises(MemoryOwnerUnavailableError):
+            await memory.search_memory(app_name="agent-1", user_id=GATEWAY, query="green")
+

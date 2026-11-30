@@ -238,6 +238,11 @@ class ADKStreamExecutor:
         self._converter._ctx = invocation_context
         set_adk_ctx(invocation_context)
 
+    @property
+    def session_id(self) -> Optional[str]:
+        """The session the turn runs in - its A2A context - once the Runner has started it."""
+        return self._ctx.session.id if self._ctx is not None else None
+
     def keeps(self, event: Event) -> bool:
         """Prepare one event for the session; False leaves it out.
 

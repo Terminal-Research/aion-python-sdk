@@ -5,7 +5,9 @@ from a2a.server.owner_resolver import resolve_user_scope
 from a2a.server.routes.common import StarletteUser
 from starlette.authentication import SimpleUser
 
-from aion.server.agent.adapters import StateScope
+import pytest
+
+from aion.server.agent.adapters import StateScope, memory_owner
 from aion.server.auth import CallerCredentials
 from tests.support.aion_tokens import EDGE_ENVIRONMENT_ID, OWNER_AGENT_IDENTITY_ID
 from tests.unit.support.tokens import AION_KEY, verifier
@@ -59,3 +61,23 @@ def test_metadata_or_an_application_user_never_makes_state_shared() -> None:
     )
 
     assert StateScope.for_call("agent-1", context, resolve_user_scope).gateway is None
+
+
+class TestMemoryOwner:
+    """Whose memory across conversations a turn reaches."""
+
+    def test_a_private_conversations_memory_is_its_owners_in_every_conversation(self) -> None:
+        assert memory_owner("aion:v1:User:alice", "ctx-1") == memory_owner("aion:v1:User:alice", "ctx-2") == "aion:v1:User:alice"
+
+    def test_a_gateway_conversations_memory_is_the_conversations_own(self) -> None:
+        owner = StateScope(agent_id="agent", owner_scope="alice", gateway=("identity/1", "env:1")).state_owner
+
+        assert memory_owner(owner, "ctx:1") == f"{owner}:ctx%3A1"
+        assert memory_owner(owner, "ctx-1") != memory_owner(owner, "ctx-2")
+
+    def test_a_gateway_conversations_memory_needs_its_conversation(self) -> None:
+        owner = StateScope(agent_id="agent", owner_scope="alice", gateway=("identity", "env")).state_owner
+
+        with pytest.raises(ValueError):
+            memory_owner(owner, None)
+

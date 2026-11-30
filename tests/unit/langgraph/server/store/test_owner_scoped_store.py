@@ -86,21 +86,23 @@ async def test_another_agent_on_the_same_store_reads_nothing_of_it(store) -> Non
     assert await _turn(_graph(_recall, store), agent="agent-2") is None
 
 
-async def test_the_participants_of_a_shared_conversation_share_its_memory(store) -> None:
+async def test_a_gateway_conversation_keeps_its_memory_to_its_participants(store) -> None:
+    """Every conversation of the receiving agent in its environment shares one state owner; the memory is the conversation's."""
     gateway = ("identity-1", "env-1")
     await _turn(_graph(_remember, store), owner=ALICE, gateway=gateway, context="ctx-1")
 
-    assert await _turn(_graph(_recall, store), owner=BOB, gateway=gateway, context="ctx-2") is not None
+    assert await _turn(_graph(_recall, store), owner=BOB, gateway=gateway, context="ctx-1") is not None
+    assert await _turn(_graph(_recall, store), owner=BOB, gateway=gateway, context="ctx-2") is None
     assert await _turn(_graph(_recall, store), owner=ALICE) is None
 
 
 async def test_the_data_lies_under_the_agent_and_the_owner_in_labels_with_no_pattern_character(store) -> None:
-    await _turn(_graph(_remember, store), agent="my_agent.v2", owner="aion.gateway:x%*")
+    await _turn(_graph(_remember, store), agent="my_agent.v2", owner="team.lead:x%*")
 
     [item] = store.store.search(())
     agent, owner, *rest = item.namespace
     assert rest == ["memories", "preferences"]
-    assert (agent, owner) == ("my+5Fagent+2Ev2~", "aion+2Egateway+3Ax+25+2A~")
+    assert (agent, owner) == ("my+5Fagent+2Ev2~", "team+2Elead+3Ax+25+2A~")
 
 
 async def test_search_and_list_namespaces_see_only_the_owners_namespaces(store) -> None:
