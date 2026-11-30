@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs, stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline/promises";
-import { connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
+import { CatalogRequestError, connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
 import { hosts, type Host, Installations } from "./installations.js";
 
 const help = `skills install <catalog-id-or-name> [options]
@@ -105,6 +105,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 		if (selector && !ids.length) throw new Error("No matching installation in this scope.");
 		if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
 		if (!ids.length) console.log("No skills installed in this scope.");
+		const unavailable: string[] = [];
 		for (const id of ids) {
 			const rows = matches.filter(r => r.skillId === id);
 			const active = rows.filter(row => {
@@ -113,10 +114,16 @@ export async function runSkills(argv: string[]): Promise<void> {
 				return true;
 			});
 			if (!active.length) continue;
-			const skill = await selectSkill(await catalog.find(id), true);
-			await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
-				{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
+			try {
+				const skill = await selectSkill(await catalog.find(id), true);
+				await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
+					{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
+			} catch (error) {
+				if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
+				unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+			}
 		}
 		await local.report(catalog, registry);
+		if (unavailable.length) throw new Error(`Could not update: ${unavailable.join(", ")}.`);
 	});
 }

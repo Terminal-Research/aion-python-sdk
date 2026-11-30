@@ -285,7 +285,8 @@ def test_global_scope_and_member_verification(catalog):
     assert not (c.cwd / ".agents/skills/example").exists()
 
 
-def test_interrupted_filesystem_swap_recovers_the_previous_release(catalog):
+@pytest.mark.parametrize("another_project", [False, True], ids=["rollback", "shared-host-takeover"])
+def test_interrupted_filesystem_swap_recovers_the_previous_release(catalog, another_project, monkeypatch):
     c = catalog
     c.skills_command("aio", "install", c.skill, "-a", "*", "--release", c.release)
     c.publish("new")
@@ -301,9 +302,23 @@ fs.rename = async (from, to) => {
 """)
     c.skills_command("aio", "update", "--force", env={"NODE_OPTIONS": "--require=" + str(hook)}, ok=False)
     assert (c.cwd / ".aion/skills/transaction.json").exists()
+    shared = c.cwd / ".agents/skills"
+    if another_project:
+        second_project = c.cwd / "other-project"
+        second_project.mkdir()
+        with monkeypatch.context() as patch:
+            patch.setattr(c, "cwd", second_project)
+            c.skills_command("aio", "install", c.skill, "-a", "codex", "--copy", "--force",
+                             env={"AION_CODEX_SKILLS_DIR": str(shared)})
+        (shared / "example/notes.txt").write_text("keep this project's edit")
     c.skills_command("aion", "update")
     assert not (c.cwd / ".aion/skills/transaction.json").exists()
-    assert all("first" in (c.cwd / k / "skills/example/SKILL.md").read_text() for k in (".agents", ".claude"))
+    assert "first" in (c.cwd / ".claude/skills/example/SKILL.md").read_text()
+    if another_project:
+        assert "new" in (shared / "example/SKILL.md").read_text()
+        assert (shared / "example/notes.txt").read_text() == "keep this project's edit"
+    else:
+        assert "first" in (shared / "example/SKILL.md").read_text()
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
 
 def test_replacement_at_a_recorded_path_remains_unmanaged(catalog):
@@ -358,3 +373,45 @@ def test_one_withdrawn_release_does_not_block_other_reports(catalog):
                      env={"AION_CODEX_SKILLS_DIR": str(c.cwd / "separate-global")})
     accepted = [row for row in c.reports if row[2] == r2]
     assert len({row[3]["operationId"] for row in accepted}) == 2
+
+
+def test_bulk_update_skips_a_purged_skill_and_retries_reports_for_other_skills(catalog):
+    c = catalog
+    healthy = str(uuid4())
+    first = c.publish("older", healthy, canonical_name="healthy")
+    c.fail_report = True
+    c.skills_command("aion", "install", c.skill, "-a", "codex")
+    c.skills_command("aio", "install", healthy, "-a", "codex")
+    original_report = next(r for r in c.data["pending"] if r["skillId"] == healthy)
+    del c.skills[c.skill]
+    c.denied_reports.add(c.release)
+    c.fail_report = False
+    newer = c.publish("newer", healthy, canonical_name="healthy")
+    result = c.skills_command("aio", "update", ok=False)
+    assert c.skill in result and "HTTP 404" in result
+    assert {r["skillId"]: r["releaseId"] for r in c.data["locations"]} == {c.skill: c.release, healthy: newer}
+    assert [r["skillId"] for r in c.data["pending"]] == [c.skill]
+    assert any(release == first and event["operationId"] == original_report["operationId"]
+               for _, _, release, event in c.reports[2:])
+    assert "HTTP 404" in c.skills_command("aion", "update", c.skill, ok=False)
+
+
+@pytest.mark.parametrize("recorded_alias", [False, True], ids=["new-record", "existing-record"])
+def test_install_and_update_under_a_symlinked_host_directory(catalog, recorded_alias):
+    c = catalog
+    configuration = c.cwd / "host-config"
+    configuration.mkdir()
+    (c.cwd / ".claude").symlink_to(configuration, target_is_directory=True)
+    c.skills_command("aio", "install", c.skill, "-a", "claude-code")
+    directory = configuration.resolve() / "skills"
+    assert Path(c.data["locations"][0]["directory"]) == directory
+    if recorded_alias:
+        # Both spellings identify the same managed entry on disk.
+        registry = c.data
+        registry["locations"][0]["directory"] = str(c.cwd / ".claude/skills")
+        (c.cwd / ".aion/skills/installations.json").write_text(json.dumps(registry))
+    newer = c.publish("updated")
+    c.skills_command("aion", "update", c.skill)
+    assert c.data["locations"][0]["releaseId"] == newer
+    assert Path(c.data["locations"][0]["directory"]) == directory
+    assert "updated" in (configuration / "skills/example/SKILL.md").read_text()

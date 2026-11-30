@@ -64902,18 +64902,19 @@ async function materialize(directory, members) {
     await fs3.writeFile(file, member.bytes, { mode: member.executable ? 493 : 420, flag: "wx" });
   }
 }
+function canonicalDirectory(directory) {
+  try {
+    return realpathSync(directory);
+  } catch (error) {
+    const parent = path4.dirname(directory);
+    if (!missing(error) || parent === directory) throw error;
+    return path4.join(canonicalDirectory(parent), path4.basename(directory));
+  }
+}
 function destinations(global2) {
   const base = global2 ? os4.homedir() : process.cwd();
   const shared = path4.join(base, ".agents", "skills");
-  const configured = (value, fallback) => {
-    const directory = path4.resolve(value || fallback);
-    try {
-      return realpathSync(directory);
-    } catch (error) {
-      if (!missing(error)) throw error;
-      return directory;
-    }
-  };
+  const configured = (value, fallback) => canonicalDirectory(path4.resolve(value || fallback));
   return {
     codex: configured(
       process.env.AION_CODEX_SKILLS_DIR,
@@ -64949,7 +64950,16 @@ var Installations = class {
     try {
       const registry = await json(this.recordPath, { version: 1, locations: [] });
       if (registry.version !== 1 || !Array.isArray(registry.locations)) throw new Error("Unknown skill installation record.");
-      await this.recover(registry);
+      const journal = await json(this.journalPath, null);
+      if (journal) {
+        if (!uuid.test(journal.id) || !Array.isArray(journal.swaps) || journal.swaps.some((swap) => !swap.entryId)) throw new Error("Invalid skill transaction record.");
+        const targets = journal.swaps.map((swap) => this.target(swap));
+        await this.withTargetLocks(targets, () => this.finishJournal(journal, registry));
+      }
+      for (const row of registry.locations) {
+        const directory = this.dirs[row.host];
+        if (row.directory !== directory && canonicalDirectory(row.directory) === directory && await entryId(path4.join(directory, row.name)) === row.entryId) row.directory = directory;
+      }
       return await work(registry);
     } finally {
       await release();
@@ -64985,22 +64995,19 @@ var Installations = class {
   tmp(target, id, suffix) {
     return path4.join(path4.dirname(target), `.aion-${path4.basename(target)}-${id}.${suffix}`);
   }
-  async recover(registry) {
-    const journal = await json(this.journalPath, null);
-    if (!journal) return;
-    if (!uuid.test(journal.id) || !Array.isArray(journal.swaps)) throw new Error("Invalid skill transaction record.");
+  /** Finish under the destination locks. A newer occupant keeps ownership of its path. */
+  async finishJournal(journal, registry) {
     const committed = registry.transaction === journal.id;
     for (const swap of journal.swaps) {
       const target = this.target(swap);
       const stage = this.tmp(target, journal.id, "new");
       const backup = this.tmp(target, journal.id, "old");
       if (!committed) {
-        if (await stat(backup)) {
+        const current = await entryId(target);
+        if (current === swap.entryId)
           await fs3.rm(target, { recursive: true, force: true });
+        if ((current === void 0 || current === swap.entryId) && await stat(backup))
           await fs3.rename(backup, target);
-        } else if (!swap.existed && !await stat(stage)) {
-          await fs3.rm(target, { recursive: true, force: true });
-        }
       }
       await fs3.rm(stage, { recursive: true, force: true });
       await fs3.rm(backup, { recursive: true, force: true });
@@ -65015,18 +65022,22 @@ var Installations = class {
       const target = path4.join(this.dirs[host], skill.canonicalName);
       byPath.set(target, [...byPath.get(target) || [], host]);
     }
+    await this.withTargetLocks([...byPath.keys()], () => this.replace(catalog, skill, releaseId, byPath, registry, options2));
+  }
+  /** Lock shared host paths in the same order for installs and interrupted transactions. */
+  async withTargetLocks(targets, work) {
     const unlock = [];
     try {
-      for (const target of [...byPath.keys()].sort()) {
+      for (const target of [...new Set(targets)].sort()) {
         const dir = path4.dirname(target);
         await fs3.mkdir(dir, { recursive: true });
         unlock.push(await import_proper_lockfile.default.lock(dir, {
-          lockfilePath: path4.join(dir, `.aion-${skill.canonicalName}.lock`),
+          lockfilePath: path4.join(dir, `.aion-${path4.basename(target)}.lock`),
           stale: 1e4,
           retries: { retries: 20, minTimeout: 120, maxTimeout: 700 }
         }));
       }
-      await this.replace(catalog, skill, releaseId, byPath, registry, options2);
+      await work();
     } finally {
       for (const release of unlock.reverse()) await release();
     }
@@ -65059,11 +65070,12 @@ var Installations = class {
         copy
       });
       if (options2.force || !exists || ours?.releaseId !== releaseId || options2.copy && !ours.copy) {
-        swaps.push({ host: requested[0], directory: path4.dirname(target), name: skill.canonicalName, existed: exists });
+        swaps.push({ host: requested[0], directory: path4.dirname(target), name: skill.canonicalName });
       }
     }
     const next = { ...registry, transaction: id, locations };
-    const journal = { id, swaps };
+    const journal = { id, swaps: [] };
+    let journalWritten = false;
     const objects = path4.join(this.stateDir, "objects");
     const object = path4.join(objects, id);
     try {
@@ -65083,11 +65095,13 @@ var Installations = class {
           } else await fs3.symlink(object, stage, "junction");
           const identity = await entryId(stage);
           if (!identity) throw new Error("The staged installation disappeared.");
+          journal.swaps.push({ ...swap, entryId: identity });
           for (const row of locations) {
             if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
           }
         }
         await save(this.journalPath, journal);
+        journalWritten = true;
         for (const swap of swaps) {
           const target = this.target(swap), backup = this.tmp(target, id, "old");
           const old = await stat(target);
@@ -65115,7 +65129,7 @@ var Installations = class {
       await save(this.recordPath, next);
       Object.assign(registry, next);
     } finally {
-      await this.recover(registry);
+      if (journalWritten) await this.finishJournal(journal, registry);
       for (const swap of swaps) await fs3.rm(this.tmp(this.target(swap), id, "new"), { recursive: true, force: true });
       await this.cleanObjects(registry);
     }
@@ -65246,6 +65260,7 @@ async function runSkills(argv) {
     if (selector && !ids.length) throw new Error("No matching installation in this scope.");
     if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
     if (!ids.length) console.log("No skills installed in this scope.");
+    const unavailable = [];
     for (const id of ids) {
       const rows = matches.filter((r) => r.skillId === id);
       const active = rows.filter((row) => {
@@ -65257,17 +65272,23 @@ async function runSkills(argv) {
         return true;
       });
       if (!active.length) continue;
-      const skill = await selectSkill(await catalog.find(id), true);
-      await local.install(
-        catalog,
-        skill,
-        skill.releaseId,
-        active.map((r) => r.host),
-        registry,
-        { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
-      );
+      try {
+        const skill = await selectSkill(await catalog.find(id), true);
+        await local.install(
+          catalog,
+          skill,
+          skill.releaseId,
+          active.map((r) => r.host),
+          registry,
+          { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
+        );
+      } catch (error) {
+        if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
+        unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+      }
     }
     await local.report(catalog, registry);
+    if (unavailable.length) throw new Error(`Could not update: ${unavailable.join(", ")}.`);
   });
 }
 

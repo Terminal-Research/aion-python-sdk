@@ -16,8 +16,8 @@ interface InstallReport {
 	operationId: string; occurredAt: string;
 }
 export interface Registry { version: 1; transaction?: string; locations: Location[]; pending?: InstallReport[] }
-interface Swap { host: Host; name: string; existed: boolean; directory: string }
-interface Journal { id: string; swaps: Swap[] }
+interface Swap { host: Host; name: string; directory: string }
+interface Journal { id: string; swaps: (Swap & { entryId: string })[] }
 export interface InstallOptions { force: boolean; copy: boolean; pin?: string; advancePin?: boolean }
 
 function missing(error: unknown): boolean {
@@ -52,14 +52,21 @@ async function materialize(directory: string, members: ArchiveMember[]) {
 	}
 }
 
+/** Resolve existing ancestors even before a host has created its skills directory. */
+function canonicalDirectory(directory: string): string {
+	try { return realpathSync(directory); }
+	catch (error) {
+		const parent = path.dirname(directory);
+		if (!missing(error) || parent === directory) throw error;
+		return path.join(canonicalDirectory(parent), path.basename(directory));
+	}
+}
+
 export function destinations(global: boolean): Record<Host, string> {
 	const base = global ? os.homedir() : process.cwd();
 	const shared = path.join(base, ".agents", "skills");
-	const configured = (value: string | undefined, fallback: string) => {
-		const directory = path.resolve(value || fallback);
-		try { return realpathSync(directory); }
-		catch (error) { if (!missing(error)) throw error; return directory; }
-	};
+	const configured = (value: string | undefined, fallback: string) =>
+		canonicalDirectory(path.resolve(value || fallback));
 	return {
 		codex: configured(process.env.AION_CODEX_SKILLS_DIR,
 			global && process.env.CODEX_HOME ? path.join(process.env.CODEX_HOME, "skills") : shared),
@@ -93,7 +100,18 @@ export class Installations {
 		try {
 			const registry = await json<Registry>(this.recordPath, { version: 1, locations: [] });
 			if (registry.version !== 1 || !Array.isArray(registry.locations)) throw new Error("Unknown skill installation record.");
-			await this.recover(registry);
+			const journal = await json<Journal | null>(this.journalPath, null);
+			if (journal) {
+				if (!uuid.test(journal.id) || !Array.isArray(journal.swaps) ||
+					journal.swaps.some(swap => !swap.entryId)) throw new Error("Invalid skill transaction record.");
+				const targets = journal.swaps.map(swap => this.target(swap));
+				await this.withTargetLocks(targets, () => this.finishJournal(journal, registry));
+			}
+			for (const row of registry.locations) {
+				const directory = this.dirs[row.host];
+				if (row.directory !== directory && canonicalDirectory(row.directory) === directory &&
+					await entryId(path.join(directory, row.name)) === row.entryId) row.directory = directory;
+			}
 			return await work(registry);
 		} finally { await release(); }
 	}
@@ -124,22 +142,19 @@ export class Installations {
 	private tmp(target: string, id: string, suffix: string) {
 		return path.join(path.dirname(target), `.aion-${path.basename(target)}-${id}.${suffix}`);
 	}
-	private async recover(registry: Registry) {
-		const journal = await json<Journal | null>(this.journalPath, null);
-		if (!journal) return;
-		if (!uuid.test(journal.id) || !Array.isArray(journal.swaps)) throw new Error("Invalid skill transaction record.");
+	/** Finish under the destination locks. A newer occupant keeps ownership of its path. */
+	private async finishJournal(journal: Journal, registry: Registry) {
 		const committed = registry.transaction === journal.id;
 		for (const swap of journal.swaps) {
 			const target = this.target(swap);
 			const stage = this.tmp(target, journal.id, "new");
 			const backup = this.tmp(target, journal.id, "old");
 			if (!committed) {
-				if (await stat(backup)) {
+				const current = await entryId(target);
+				if (current === swap.entryId)
 					await fs.rm(target, { recursive: true, force: true });
+				if ((current === undefined || current === swap.entryId) && await stat(backup))
 					await fs.rename(backup, target);
-				} else if (!swap.existed && !await stat(stage)) {
-					await fs.rm(target, { recursive: true, force: true });
-				}
 			}
 			await fs.rm(stage, { recursive: true, force: true });
 			await fs.rm(backup, { recursive: true, force: true });
@@ -155,16 +170,20 @@ export class Installations {
 			const target = path.join(this.dirs[host], skill.canonicalName);
 			byPath.set(target, [...(byPath.get(target) || []), host]);
 		}
+		await this.withTargetLocks([...byPath.keys()], () =>
+			this.replace(catalog, skill, releaseId, byPath, registry, options));
+	}
+	/** Lock shared host paths in the same order for installs and interrupted transactions. */
+	private async withTargetLocks(targets: string[], work: () => Promise<void>) {
 		const unlock: Array<() => Promise<void>> = [];
 		try {
-			// A configured host directory can be shared by two different projects.
-			for (const target of [...byPath.keys()].sort()) {
+			for (const target of [...new Set(targets)].sort()) {
 				const dir = path.dirname(target);
 				await fs.mkdir(dir, { recursive: true });
-				unlock.push(await lockfile.lock(dir, { lockfilePath: path.join(dir, `.aion-${skill.canonicalName}.lock`),
+				unlock.push(await lockfile.lock(dir, { lockfilePath: path.join(dir, `.aion-${path.basename(target)}.lock`),
 					stale: 10_000, retries: { retries: 20, minTimeout: 120, maxTimeout: 700 } }));
 			}
-			await this.replace(catalog, skill, releaseId, byPath, registry, options);
+			await work();
 		} finally { for (const release of unlock.reverse()) await release(); }
 	}
 	private async replace(catalog: SkillCatalog, skill: CatalogSkill, releaseId: string,
@@ -187,11 +206,12 @@ export class Installations {
 			for (const host of members) locations.push({ host, directory: path.dirname(target), origin: catalog.origin,
 				skillId: skill.id, name: skill.canonicalName, releaseId, archiveSha256: ours?.archiveSha256 || "", entryId: identity || "", pin: options.pin ?? (options.advancePin && known?.pin ? releaseId : undefined), copy });
 			if (options.force || !exists || ours?.releaseId !== releaseId || (options.copy && !ours.copy)) {
-				swaps.push({ host: requested[0], directory: path.dirname(target), name: skill.canonicalName, existed: exists });
+				swaps.push({ host: requested[0], directory: path.dirname(target), name: skill.canonicalName });
 			}
 		}
 		const next: Registry = { ...registry, transaction: id, locations };
-		const journal = { id, swaps };
+		const journal: Journal = { id, swaps: [] };
+		let journalWritten = false;
 		const objects = path.join(this.stateDir, "objects");
 		const object = path.join(objects, id);
 		try {
@@ -212,11 +232,13 @@ export class Installations {
 					} else await fs.symlink(object, stage, "junction");
 					const identity = await entryId(stage);
 					if (!identity) throw new Error("The staged installation disappeared.");
+					journal.swaps.push({ ...swap, entryId: identity });
 					for (const row of locations) {
 						if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
 					}
 				}
 				await save(this.journalPath, journal);
+				journalWritten = true;
 				for (const swap of swaps) {
 					const target = this.target(swap), backup = this.tmp(target, id, "old");
 					const old = await stat(target);
@@ -235,7 +257,7 @@ export class Installations {
 			await save(this.recordPath, next);
 			Object.assign(registry, next);
 		} finally {
-			await this.recover(registry);
+			if (journalWritten) await this.finishJournal(journal, registry);
 			for (const swap of swaps) await fs.rm(this.tmp(this.target(swap), id, "new"), { recursive: true, force: true });
 			await this.cleanObjects(registry);
 		}

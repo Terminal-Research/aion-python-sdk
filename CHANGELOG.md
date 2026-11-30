@@ -8,6 +8,10 @@
 
 * **chat:** open the standalone terminal client with `aio chat`.
 
+### Bug Fixes
+
+* **skills:** keep newer installations intact during recovery, support symlinked host directories on first install, and continue bulk updates and install reporting when a skill becomes unavailable.
+
 ## 0.2.0 (2026-11-20)
 
 ### ⚠ BREAKING CHANGES

@@ -41,6 +41,9 @@ Use `skills update` to replace managed copies, including local edits. An
 occupied path for a different or unknown skill requires `--force`. Install
 with `--release <id>` to pin the release. An ordinary update skips the pin.
 A successful `skills update --force` advances the pin to the latest release.
+When a skill has been deleted or its access has been revoked, a bulk update
+keeps its local copy, updates the other available skills, and exits with an
+error listing the skipped skills.
 
 Each successful install or upgrade reports one installation per skill and
 release across its selected hosts. If Aion cannot accept the report, the
