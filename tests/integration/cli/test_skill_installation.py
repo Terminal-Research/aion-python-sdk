@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -16,7 +17,6 @@ from uuid import uuid4
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-AIO = ROOT / "libs/aion-chat-ui/bin/aio"
 
 
 def sha(data):
@@ -24,8 +24,9 @@ def sha(data):
 
 
 class Catalog:
-    def __init__(self, directory):
+    def __init__(self, directory: Path, aio_launcher: Path):
         self.cwd = directory
+        self.aio_launcher = aio_launcher
         self.workspace, self.skill = str(uuid4()), str(uuid4())
         self.publisher = str(uuid4())
         self.skills, self.releases, self.requests = {}, {}, []
@@ -96,7 +97,6 @@ class Catalog:
                     "XDG_STATE_HOME": str(directory / "state")}
         for name in ("AION_CODEX_SKILLS_DIR", "AION_CLAUDE_CODE_SKILLS_DIR", "AION_DEEPAGENTS_SKILLS_DIR"):
             self.env.pop(name, None)
-        self.run("aio", "env", "development", self.origin)
 
     def close(self):
         self.server.shutdown()
@@ -124,7 +124,10 @@ class Catalog:
         return release
 
     def run(self, client, *args, ok=True, env=None):
-        command = ["node", str(AIO)] if client == "aio" else [sys.executable, "-m", "aion.cli.cli"]
+        if client == "aio":
+            command = ["node", str(self.aio_launcher)]
+        else:
+            command = [sys.executable, "-m", "aion.cli.cli"]
         result = subprocess.run([*command, *args], env={**self.env, **(env or {})},
                                 cwd=self.cwd, capture_output=True, text=True, timeout=45)
         assert (result.returncode == 0) == ok, result.stdout + result.stderr
@@ -138,10 +141,27 @@ class Catalog:
         return json.loads((self.cwd / ".aion/skills/installations.json").read_text())
 
 
+@pytest.fixture(scope="module")
+def aio_launcher(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Stage the real npm launcher and the committed SDK bundle in the npm layout."""
+    source = ROOT / "libs/aion-chat-ui"
+    package = tmp_path_factory.mktemp("aio")
+    manifest = source / "package.json"
+    entry_point = json.loads(manifest.read_text())["bin"]["aio"]
+    launcher = package / entry_point
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(manifest, package / "package.json")
+    shutil.copy(source / entry_point, launcher)
+    (package / "dist").mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "src/aion/cli/bin/cli.mjs", package / "dist/cli.mjs")
+    return launcher
+
+
 @pytest.fixture
-def catalog(tmp_path):
-    fixture = Catalog(tmp_path)
+def catalog(tmp_path, aio_launcher):
+    fixture = Catalog(tmp_path, aio_launcher)
     try:
+        fixture.run("aio", "env", "development", fixture.origin)
         yield fixture
     finally:
         fixture.close()
