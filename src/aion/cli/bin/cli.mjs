@@ -50596,7 +50596,7 @@ var package_default = {
     "graphql:codegen": "graphql-codegen --config codegen.ts",
     typecheck: "tsc --noEmit",
     build: "npm run typecheck && tsup --config tsup.config.ts",
-    test: "vitest run",
+    test: "vitest run --no-file-parallelism",
     "test:watch": "vitest",
     "compile:darwin-arm64": "bun build ./src/cli.tsx --compile --outfile ./dist/aion-chat-ui-darwin-arm64 --target bun-darwin-arm64",
     "compile:darwin-x64": "bun build ./src/cli.tsx --compile --outfile ./dist/aion-chat-ui-darwin-x64 --target bun-darwin-x64",

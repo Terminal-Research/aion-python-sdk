@@ -82,6 +82,22 @@ jobs:
         id: npm-version
         run: echo "version=$(python scripts/release.py npm-version)" >> "$GITHUB_OUTPUT"
 
+      # The CLI's tests run here, before anything is uploaded: a failure stops
+      # the release before either package is published, rather than after the
+      # PyPI upload. The npm job builds and publishes what passed here.
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+          cache-dependency-path: libs/aion-chat-ui/package-lock.json
+
+      - name: Test the CLI
+        working-directory: libs/aion-chat-ui
+        run: |
+          npm ci
+          npm test
+
       - name: Build the distributions
         run: poetry build
 

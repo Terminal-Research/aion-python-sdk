@@ -55,11 +55,10 @@ jobs:
       - name: Upgrade npm for trusted publishing
         run: npm install --global npm@^11.5.1
 
+      # The CLI's tests ran in the calling workflow's build job, before the
+      # PyPI upload.
       - name: Install dependencies
         run: npm ci
-
-      - name: Run tests
-        run: npm test
 
       - name: Build package
         run: npm run build
