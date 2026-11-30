@@ -231,9 +231,12 @@ PyPI's trusted publisher for `aionto-sdk` names this repository,
 well, with no environment: npm checks the workflow a run started from, not the
 one it calls, and both the calling `npm` job and the called job hold
 `id-token: write`. A package owner sets it on npmjs.com, under the package's
-**Settings → Trusted publishing**. npm checks the setting only when a publish
-uses it, and a new one has to be used within two days, so set it just before
-the release that first needs it.
+**Settings → Trusted publishing**. A new one expires unless a publish uses it
+within two days, so set it just before the release that first needs it. A
+dry run of the workflow checks it without publishing: npm gives the run a
+publish token only when the setting names this repository and
+`publish-python.yml`, and the dry run fails otherwise; getting the token is
+not a publish, so it does not keep a new setting from expiring.
 
 ### Rehearsing the workflow
 
@@ -241,9 +244,9 @@ Optional, and worth it before the first release of a new version whenever the
 packaging changed. **Actions → Release aionto-sdk and @terminal-research/aion
 → Run workflow**, on any branch, builds, checks and smokes on Python 3.12,
 uploads the two files to the run as the `python-dist` artifact, and runs the
-`npm` job with `npm publish --dry-run`. The `publish` job does not run on a
-manual dispatch, so nothing reaches PyPI or npm and no version number is
-spent.
+`npm` job with `npm publish --dry-run`, which also checks npm's trusted
+publisher (see above). The `publish` job does not run on a manual dispatch,
+so nothing reaches PyPI or npm and no version number is spent.
 
 ### When a release goes wrong
 

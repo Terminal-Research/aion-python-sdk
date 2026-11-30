@@ -76,17 +76,31 @@ jobs:
       # A pre-release - a version with a `-` part, such as 0.3.0-rc.1 - goes
       # to the `next` dist-tag, so `npm install` keeps installing the latest
       # final release.
+      #
+      # A dry run checks the trusted publisher as well. npm exchanges the run's
+      # OIDC token for a publish token before it packs, in a dry run as in a
+      # publish, and reports the outcome only in its verbose log: the dry run
+      # fails unless npm gave the token, that is unless the package's trusted
+      # publisher names this repository and publish-python.yml.
       - name: Publish to npm
         env:
           VERSION: ${{ inputs.version }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
+          set -o pipefail
           case "$VERSION" in
             *-*) DIST_TAG=next ;;
             *) DIST_TAG=latest ;;
           esac
           if [ "$DRY_RUN" = "true" ]; then
-            npm publish --access public --tag "$DIST_TAG" --dry-run --provenance=false
+            LOG="$RUNNER_TEMP/npm-publish.log"
+            npm publish --access public --tag "$DIST_TAG" --dry-run --provenance=false --loglevel verbose 2>&1 | tee "$LOG"
+            if ! grep -q "oidc Successfully retrieved and set token" "$LOG"; then
+              grep "oidc" "$LOG" >&2 || true
+              echo "npm gave this run no publish token: the trusted publisher of the package has to name this repository and publish-python.yml" >&2
+              exit 1
+            fi
+            echo "npm trusts this run: the trusted publisher names this repository and publish-python.yml"
           else
             npm publish --access public --tag "$DIST_TAG"
           fi
