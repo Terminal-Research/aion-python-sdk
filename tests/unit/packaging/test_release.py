@@ -46,6 +46,7 @@ CHECK_NPM_CHANGELOG = release.check_npm_changelog
 def npm_package_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The changelogs and the npm package hold whatever version a test releases: the gate's own checks read the repository's files."""
     monkeypatch.setattr(release, "check_changelog", lambda version: None)
+    monkeypatch.setattr(release, "read_release_notes", lambda version: f"notes of {version.text}\n")
     monkeypatch.setattr(release, "check_npm_package", lambda version: None)
     monkeypatch.setattr(release, "check_npm_changelog", lambda version: None)
 
@@ -149,11 +150,18 @@ class Recorder:
     def __call__(self, argv, **kwargs):  # noqa: ANN001 - subprocess.run's shape
         assert not self.failed, f"ran {argv} after a failing step"
         self.calls.append(list(argv))
+        if "--notes-file" in argv:
+            self._notes = Path(argv[argv.index("--notes-file") + 1]).read_text()
         code = 0
         if self.fail_on is not None and any(self.fail_on in part for part in argv):
             self.failed = True
             code = 1
         return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
+
+    @property
+    def notes(self) -> str | None:
+        """What the notes file of the created release held when ``gh`` ran."""
+        return getattr(self, "_notes", None)
 
     def targets(self) -> list[str]:
         """The Makefile targets that were run, in order."""
@@ -306,10 +314,12 @@ def test_publish_runs_preflight_gate_prompt_then_creates_the_release(
 
     assert order == ["preflight", "confirm yes=False"]
     assert recorder.targets() == GATE_TARGETS
-    assert recorder.calls[-1] == [
+    assert recorder.calls[-1][:9] == [
         "gh", "release", "create", "v0.2.0rc1",
-        "--target", SOURCE.commit, "--title", "v0.2.0rc1", "--generate-notes", "--prerelease",
+        "--target", SOURCE.commit, "--title", "v0.2.0rc1", "--notes-file",
     ]
+    assert recorder.calls[-1][10:] == ["--prerelease"]
+    assert recorder.notes == "notes of 0.2.0rc1\n"
 
 
 def test_a_final_version_is_not_flagged_as_a_prerelease(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -582,3 +592,59 @@ def test_prepare_names_both_changelogs_for_a_final_release(monkeypatch: pytest.M
 
     assert "## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)" in sdk.read_text()
     assert npm.read_text().startswith("# Changelog\n\n## 0.2.1 (2026-12-01)\n\nNo changes to the CLI;")
+
+
+def _named(version: str, sdk: str = SDK_CHANGELOG, npm: str = NPM_CHANGELOG) -> tuple[str, str]:
+    parsed = release.parse_version(version)
+    return (
+        release.name_sdk_section(sdk, parsed, "py-v0.2.0", "2026-12-01"),
+        release.name_npm_section(npm, parsed, "2026-12-01"),
+    )
+
+
+def test_a_final_release_s_notes_are_its_sections_of_both_changelogs() -> None:
+    notes = release.release_notes(release.parse_version("0.2.1"), *_named("0.2.1"), "py-v0.2.0")
+
+    assert notes == (
+        "## aionto-sdk 0.2.1\n\n### Features\n\n* a feature\n\n"
+        "## @terminal-research/aion 0.2.1\n\n### Features\n\n* a feature\n\n"
+        "**Full Changelog**: https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1\n"
+    )
+
+
+def test_a_release_without_cli_changes_says_so_in_its_notes() -> None:
+    notes = release.release_notes(
+        release.parse_version("0.2.1"), *_named("0.2.1", npm="# Changelog\n\n## Unreleased\n"), None
+    )
+
+    assert notes.endswith("## @terminal-research/aion 0.2.1\n\nNo changes to the CLI.\n")
+    assert "Full Changelog" not in notes
+
+
+def test_a_prerelease_s_notes_are_the_unreleased_sections() -> None:
+    notes = release.release_notes(
+        release.parse_version("0.2.1rc1"), SDK_CHANGELOG, "# Changelog\n\n## 0.1.2 (2026-04-21)\n", "py-v0.2.0"
+    )
+
+    assert notes.startswith("## aionto-sdk 0.2.1rc1\n\n### Features\n\n* a feature\n\n")
+    assert "## @terminal-research/aion 0.2.1-rc.1\n\nNo changes to the CLI.\n\n" in notes
+    assert notes.endswith("/compare/py-v0.2.0...v0.2.1rc1\n")
+
+
+def test_a_final_release_without_its_section_has_no_notes() -> None:
+    with pytest.raises(release.ReleaseError, match="no section for 0.2.1"):
+        release.release_notes(release.parse_version("0.2.1"), SDK_CHANGELOG, NPM_CHANGELOG, None)
+
+
+def test_the_notes_are_read_before_the_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A changelog the notes cannot be read from stops the release before anything is asked."""
+    monkeypatch.setattr(release.subprocess, "run", Recorder())
+    monkeypatch.setattr(release, "read_version", lambda: VERSION)
+    monkeypatch.setattr(release, "preflight", lambda v: SOURCE)
+
+    def unreadable(version):  # noqa: ANN001
+        raise release.ReleaseError("CHANGELOG.md has no section for 0.2.0")
+
+    monkeypatch.setattr(release, "read_release_notes", unreadable)
+    monkeypatch.setattr(release, "confirm", lambda v, yes: pytest.fail("prompted without notes"))
+    assert release.main(["publish"]) == 1

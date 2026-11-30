@@ -29,8 +29,9 @@ it. npm spells a pre-release its own way (``Version.npm``).
 ``publish``
     Everything ``check`` does, preceded by a preflight over git, GitHub, PyPI
     and npm and followed by a confirmation prompt, and then one action:
-    create the GitHub Release whose ``v*`` tag, put on the commit the
-    checks ran on, starts ``publish-python.yml``. That workflow builds,
+    create the GitHub Release whose ``v*`` tag, put on the commit the checks
+    ran on, starts ``publish-python.yml``; its notes are the release's
+    sections of both changelogs. That workflow builds,
     checks and uploads to PyPI automatically when its build job succeeds,
     and then publishes the npm package from the same commit
     (``publish-aion.yml``). Nothing is uploaded from this machine, and the
@@ -58,6 +59,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 import urllib.error
 import urllib.request
@@ -363,6 +365,48 @@ def check_npm_changelog(version: Version, changelog: Path = NPM_CHANGELOG) -> No
         f"{_shown(changelog)} has no section '## {version.npm} (YYYY-MM-DD)': run "
         "`make release-prepare`, which names '## Unreleased' after the release, and commit "
         "what it changes"
+    )
+
+
+def release_notes(version: Version, sdk_text: str, npm_text: str, previous_tag: str | None) -> str:
+    """The GitHub Release's notes: the release's sections of both changelogs.
+
+    A final release takes the sections named after it, a pre-release the
+    ``## Unreleased`` ones - what it carries since the previous final release.
+    A section without changes says so. The notes end with the comparison to
+    the previous final release, when there is one.
+
+    Raises:
+        ReleaseError: when a final release has no section in a changelog.
+    """
+
+    def body(text: str, path: Path, heading: re.Pattern[str], number: str) -> str:
+        section = find_section(text, _UNRELEASED if version.prerelease else heading)
+        if section is None:
+            if version.prerelease:
+                return ""
+            raise ReleaseError(f"{_shown(path)} has no section for {number}: run `make release-prepare`")
+        return section.text_of(text)
+
+    sdk = body(sdk_text, CHANGELOG, sdk_heading(version), version.text)
+    npm = body(npm_text, NPM_CHANGELOG, npm_heading(version), version.npm)
+    if not npm or npm.startswith("No changes to the CLI"):
+        npm = "No changes to the CLI."
+    parts = [
+        f"## {PROJECT_NAME} {version.text}",
+        sdk or "No changes.",
+        f"## {NPM_PACKAGE} {version.npm}",
+        npm,
+    ]
+    if previous_tag:
+        parts.append(f"**Full Changelog**: {GITHUB_URL}/compare/{previous_tag}...{version.tag}")
+    return "\n\n".join(parts) + "\n"
+
+
+def read_release_notes(version: Version) -> str:
+    """The notes of ``version``'s GitHub Release, read from the changelogs and origin's tags."""
+    return release_notes(
+        version, CHANGELOG.read_text(), NPM_CHANGELOG.read_text(), previous_release_tag(version)
     )
 
 
@@ -679,24 +723,28 @@ def command_npm_version(args: argparse.Namespace) -> None:
 
 
 def command_publish(args: argparse.Namespace) -> None:
-    """``publish``: preflight, gate, confirm, create the release."""
+    """``publish``: preflight, gate, notes, confirm, create the release."""
     version = read_version()
     announce(version)
     source = preflight(version)
     run_gate(version, args.python)
+    notes = read_release_notes(version)
     confirm(version, args.yes)
 
     # The checked commit, not the branch: main can move while the gate runs,
     # and a branch name would put the tag on whatever its tip is by then.
-    argv = [
-        "gh", "release", "create", version.tag,
-        "--target", source.commit,
-        "--title", version.tag,
-        "--generate-notes",
-    ]
-    if version.prerelease:
-        argv.append("--prerelease")
-    run_step("create release", argv)
+    with tempfile.TemporaryDirectory() as scratch:
+        notes_file = Path(scratch) / "notes.md"
+        notes_file.write_text(notes)
+        argv = [
+            "gh", "release", "create", version.tag,
+            "--target", source.commit,
+            "--title", version.tag,
+            "--notes-file", str(notes_file),
+        ]
+        if version.prerelease:
+            argv.append("--prerelease")
+        run_step("create release", argv)
 
     say(
         f"\n{version.tag} is published as a GitHub Release. The workflow "

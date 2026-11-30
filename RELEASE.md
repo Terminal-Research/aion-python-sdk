@@ -157,10 +157,14 @@ Both commands run `scripts/release.py`, read the version from
 3. **The question.** Anything but `y` stops here. `make release YES=1` answers
    it, for a run without a terminal; without `YES=1` a run that has no
    terminal to ask on stops instead of assuming.
-4. **The release.** Creates the GitHub Release `v<version>` with generated
-   notes, its tag on the commit the preflight found at `HEAD`: the one the
-   checks ran on, even if `main` has moved on meanwhile. A pre-release version
-   gets the pre-release flag by itself.
+4. **The release.** Creates the GitHub Release `v<version>`, its tag on the
+   commit the preflight found at `HEAD`: the one the checks ran on, even if
+   `main` has moved on meanwhile. A pre-release version gets the pre-release
+   flag by itself. Its notes are the release's sections of both changelogs -
+   `## Unreleased` for a pre-release - under `## aionto-sdk <version>` and
+   `## @terminal-research/aion <version>`, and the comparison with the
+   previous final release; they are read before the question, so a missing
+   section stops the run there.
    Publishing the release is what starts the workflow that uploads to PyPI
    and then to npm.
 
@@ -175,11 +179,11 @@ kind. Pin both to the version the release is built with:
 same), or `make dist-smoke SMOKE_ARGS="--python 3.12"` and
 `make tests-scenarios-dist SCENARIOS_ARGS="--python 3.12"` on their own.
 
-The same release by hand, if ever needed: `gh release create v0.2.0
---target <commit> --title v0.2.0 --generate-notes`, with the full SHA of
-the commit the checks passed on, plus `--prerelease` for a pre-release; or in
-the UI, Releases → Draft a new release → tag `v0.2.0` on that commit,
-publish.
+The same release by hand, if ever needed: `gh release create v0.2.1
+--target <commit> --title v0.2.1 --notes-file <notes>`, with the full SHA of
+the commit the checks passed on and the notes written as above, plus
+`--prerelease` for a pre-release; or in the UI, Releases → Draft a new release
+→ tag `v0.2.1` on that commit, publish.
 
 ### Version rules
 
