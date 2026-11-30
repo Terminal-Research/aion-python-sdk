@@ -63,6 +63,12 @@ class StateScope:
     the participant who started it. Context admission keeps a context one kind
     or the other, so the two kinds never meet in one key.
 
+    What an agent keeps across conversations - a LangGraph store, an ADK
+    memory service - belongs to ``memory_owner``: a private conversation's
+    owner, in all of that owner's conversations, but a gateway conversation
+    alone, since its state owner is the receiving agent in its environment,
+    whose every conversation, with any user, shares that state owner.
+
     Built per call from the request, never kept on a shared executor.
 
     Attributes:
@@ -119,6 +125,30 @@ class StateScope:
         """
         parts = (self.agent_id, self.state_owner, context_id)
         return ":".join([STATE_KEY_PREFIX, *(quote(part, safe="") for part in parts)])
+
+
+def memory_owner(state_owner: str, context_id: Optional[str]) -> str:
+    """Whose memory across conversations a turn of ``context_id`` reads and writes.
+
+    A private conversation's state owner is its caller, and the memory is
+    that caller's in every conversation of theirs. A gateway conversation's
+    state owner (``aion.gateway:<identity>:<edge>``) is the receiving agent
+    identity in its edge environment, shared by every conversation it has
+    with any user, so its memory is the conversation's own - its state owner
+    and its context - and no other conversation reaches it.
+
+    Args:
+        state_owner: The conversation's state owner, ``StateScope.state_owner``.
+        context_id: The conversation's context.
+
+    Raises:
+        ValueError: A gateway conversation's memory is asked for with no context.
+    """
+    if not state_owner.startswith(f"{GATEWAY_STATE_OWNER_PREFIX}:"):
+        return state_owner
+    if not context_id:
+        raise ValueError("a gateway conversation's memory is its own, and no conversation was named")
+    return ":".join([state_owner, quote(context_id, safe="")])
 
 
 def is_state_key(value: str) -> bool:

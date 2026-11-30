@@ -8,7 +8,9 @@ and drives the agent. Nothing of that is repeated here.
 What stays the server's is everything the Runner is given:
 
 - the session, artifact and memory services are the server's own, and no
-  credential service is passed;
+  credential service is passed; the memory service is reached through
+  ``TurnMemoryService``, which keeps a gateway conversation's memory to that
+  conversation (``memory_owner``);
 - the agent runs in an ADK ``App``: the agent's own, when the agent was
   given as one - its plugins, events compaction and context cache run with
   it - or one the server makes around the agent;
@@ -31,7 +33,9 @@ from typing import Any, Optional, Protocol, Union
 
 from aion.adk.authoring.invocation import AionInvocationContext
 from aion.adk.server.execution.session_files import kept_in_session, with_content_of
+from aion.core.exceptions import AionError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
+from aion.server.agent.adapters import memory_owner
 from google.adk.agents import BaseAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App, ResumabilityConfig
@@ -45,7 +49,9 @@ __all__ = [
     "APP_NAME",
     "RUN_CONFIG",
     "AionRunner",
+    "MemoryOwnerUnavailableError",
     "Turn",
+    "TurnMemoryService",
     "TurnSessionService",
     "build_runner",
     "running_turn",
@@ -73,6 +79,10 @@ class Turn(Protocol):
 
     def keeps(self, event: Event) -> bool:
         """Prepare ``event`` for the session; False leaves it out of the session."""
+
+    @property
+    def session_id(self) -> Optional[str]:
+        """The session the turn runs in - its A2A context - once the Runner has started it."""
 
 
 _TURN: ContextVar[Optional[Turn]] = ContextVar("aion_adk_turn", default=None)
@@ -188,6 +198,67 @@ class TurnSessionService(BaseSessionService):
         return [returned.get(id(event), event) for event in events]
 
 
+class MemoryOwnerUnavailableError(AionError, RuntimeError):
+    """A gateway conversation's memory was reached with no conversation to keep it under."""
+
+
+class TurnMemoryService(BaseMemoryService):
+    """The server's memory service as the Runner sees it: each call under the turn's memory owner.
+
+    The Runner names the memory by ``app_name`` and ``user_id``, the agent
+    and the conversation's state owner. A private conversation's memory is
+    its owner's, so the call goes on as it is. A gateway conversation's
+    state owner is shared by every conversation of the receiving agent in
+    its environment, so its memory is the conversation's own:
+    ``memory_owner`` of the state owner and the session the call names, or
+    else the session of the turn in progress. ADK's ``search_memory`` names
+    no session, so outside a turn of the server a gateway conversation's
+    memory is not reached: ``MemoryOwnerUnavailableError``.
+    """
+
+    def __init__(self, inner: BaseMemoryService) -> None:
+        self._inner = inner
+
+    @property
+    def inner(self) -> BaseMemoryService:
+        """The memory service every call is passed on to."""
+        return self._inner
+
+    async def add_session_to_memory(self, session: Session) -> None:
+        owner = memory_owner(session.user_id, session.id)
+        if owner != session.user_id:
+            session = session.model_copy(update={"user_id": owner})
+        await self._inner.add_session_to_memory(session)
+
+    async def search_memory(self, *, app_name: str, user_id: str, query: str) -> Any:
+        return await self._inner.search_memory(app_name=app_name, user_id=_owner(user_id), query=query)
+
+    async def add_events_to_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"], kwargs.get("session_id"))
+        await self._inner.add_events_to_memory(**kwargs)
+
+    async def add_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"])
+        await self._inner.add_memory(**kwargs)
+
+    async def delete_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"])
+        await self._inner.delete_memory(**kwargs)
+
+
+def _owner(user_id: str, session_id: Optional[str] = None) -> str:
+    """The memory owner of a call for ``user_id``, in the session it names or else the turn's."""
+    turn = _TURN.get()
+    conversation = session_id or (turn.session_id if turn is not None else None)
+    try:
+        return memory_owner(user_id, conversation)
+    except ValueError as error:
+        raise MemoryOwnerUnavailableError(
+            "A conversation through Aion's gateway keeps its memory to itself, and this call names no "
+            "conversation: the memory is reachable only inside a turn of the server"
+        ) from error
+
+
 class AionRunner(Runner):
     """ADK's ``Runner`` whose invocations carry the Aion runtime context."""
 
@@ -245,13 +316,14 @@ def build_runner(
             for an owner across conversations, which ``load_memory``,
             ``preload_memory`` and ``search_memory`` read. The agent writes
             it itself, as in ADK - ``add_session_to_memory`` from a callback.
+            The Runner reaches it through ``TurnMemoryService``.
     """
     return AionRunner(
         app=server_app(agent),
         app_name=app_name,
         session_service=TurnSessionService(session_service),
         artifact_service=artifact_service,
-        memory_service=memory_service,
+        memory_service=TurnMemoryService(memory_service) if memory_service is not None else None,
     )
 
 

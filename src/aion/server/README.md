@@ -62,9 +62,14 @@ ADK's session `user_id` - belongs to the conversation (`StateScope`). A
 private conversation is its caller's, and its state owner is that same owner.
 A conversation Aion routes through its gateway, named by a verified
 invocation token, is shared: its state is keyed by the receiving agent
-identity and the edge environment (`aion.gateway:<identity>:<edge>`), so every
-participant's turn sees the same memory, while each task - reading,
-continuing, cancelling it, its push configs - stays its initiator's. Context
+identity and the edge environment (`aion.gateway:<identity>:<edge>`) and the
+context, so every participant's turn sees the same conversation, while each
+task - reading, continuing, cancelling it, its push configs - stays its
+initiator's. What an agent keeps across conversations - a LangGraph store,
+an ADK memory service - is its caller's for a private conversation, in all
+of their conversations, and the conversation's own for a gateway one
+(`memory_owner`): every conversation of the receiving agent in its
+environment, with any user, shares that state owner. Context
 admission keeps a context private or shared, never both (see below).
 A custom resolver is passed to the agent:
 `AionAgent.from_adapter(..., owner_resolver=...)`; it receives the request's
