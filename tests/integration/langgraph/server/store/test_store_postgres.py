@@ -1,7 +1,8 @@
 """The server's store on PostgreSQL: LangGraph's store tables in the LangGraph schema, each user's data apart.
 
 The database is migrated as ``aion db migrate`` does it, and a real graph
-uses ``runtime.store`` in turns of two users.
+uses ``runtime.store`` in turns of several users and agents. Every agent id
+holds the test's own run id, which finds and removes its rows.
 """
 
 from __future__ import annotations
@@ -62,6 +63,40 @@ def _recall(state, runtime: Runtime):
     return {"found": None if item is None else item.value}
 
 
+def _remember_as(writer: str):
+    async def remember(state, runtime: Runtime):
+        await runtime.store.aput(("memories",), "language", {"writer": writer})
+        return {}
+
+    return remember
+
+
+async def _look(state, runtime: Runtime):
+    return {"found": {
+        "search": [(item.namespace, item.value) for item in await runtime.store.asearch(())],
+        "namespaces": await runtime.store.alist_namespaces(),
+    }}
+
+
+async def _rows(db, pattern: str) -> list[tuple[str, Any]]:
+    async with db.get_pool().connection() as conn:
+        cursor = await conn.execute(
+            sql.SQL("SELECT prefix, value FROM {}.store WHERE prefix LIKE %s ORDER BY prefix").format(
+                sql.Identifier(LANGGRAPH_SCHEMA)
+            ),
+            (pattern,),
+        )
+        return await cursor.fetchall()
+
+
+async def _forget_run(db, run: str) -> None:
+    async with db.get_pool().connection() as conn:
+        await conn.execute(
+            sql.SQL("DELETE FROM {}.store WHERE prefix LIKE %s").format(sql.Identifier(LANGGRAPH_SCHEMA)),
+            (f"%{run}%",),
+        )
+
+
 async def test_the_store_tables_are_migrated_with_the_database(db) -> None:
     check = await check_store_tables(db)
 
@@ -69,7 +104,8 @@ async def test_the_store_tables_are_migrated_with_the_database(db) -> None:
 
 
 async def test_each_users_memory_lies_apart_in_the_langgraph_schema(db) -> None:
-    agent = f"agent.{uuid.uuid4().hex[:8]}"
+    run = uuid.uuid4().hex[:8]
+    agent = f"agent.{run}"
     store = await StoreFactory.create(db_manager=db)
     assert isinstance(store.store, AionAsyncPostgresStore)
     try:
@@ -78,17 +114,40 @@ async def test_each_users_memory_lies_apart_in_the_langgraph_schema(db) -> None:
         assert await _turn(_graph(_recall, store), agent, ALICE, context="ctx-2") == {"value": "Russian"}
         assert await _turn(_graph(_recall, store), agent, BOB) is None
 
+        rows = await _rows(db, f"%{run}%")
         async with db.get_pool().connection() as conn:
-            rows = await (await conn.execute(
-                sql.SQL("SELECT prefix, key FROM {}.store WHERE prefix LIKE %s").format(sql.Identifier(LANGGRAPH_SCHEMA)),
-                (f"agent%2E{agent.split('.')[1]}.%",),
-            )).fetchall()
             search_path = (await (await conn.execute("SHOW search_path")).fetchone())[0]
-        assert [(prefix.split(".")[2], key) for prefix, key in rows] == [("memories", "language")]
+        assert [(prefix.split(".")[2], value) for prefix, value in rows] == [("memories", {"value": "Russian"})]
         assert search_path == AION_SCHEMA
     finally:
-        async with db.get_pool().connection() as conn:
-            await conn.execute(
-                sql.SQL("DELETE FROM {}.store WHERE prefix LIKE %s").format(sql.Identifier(LANGGRAPH_SCHEMA)),
-                (f"agent%2E{agent.split('.')[1]}.%",),
-            )
+        await _forget_run(db, run)
+
+
+async def test_a_search_finds_nothing_of_owners_and_agents_whose_names_a_prefix_pattern_also_matches(db) -> None:
+    """``bob`` is the start of ``bobby``, and ``_`` in ``LIKE`` stands for any character, ``-`` included.
+
+    langgraph-checkpoint-postgres before 3.2 finds the data under a namespace
+    prefix with ``prefix LIKE '<prefix>%'``, unescaped and with no label
+    boundary; that pattern, built from the labels of the turn's own row,
+    matches that row only. The installed store's search and namespace
+    listing return the turn's own data only as well.
+    """
+    run = uuid.uuid4().hex[:8]
+    agent, other_agent = f"my_agent-{run}", f"my-agent-{run}"
+    bobby = f"{BOB}by"
+    store = await StoreFactory.create(db_manager=db)
+    try:
+        writers = [(agent, BOB, "bob"), (agent, bobby, "bobby"), (other_agent, BOB, "other agent")]
+        for writer_agent, owner, writer in writers:
+            await _turn(_graph(_remember_as(writer), store), writer_agent, owner)
+
+        found = await _turn(_graph(_look, store), agent, BOB)
+
+        assert found == {"search": [(("memories",), {"writer": "bob"})], "namespaces": [("memories",)]}
+        rows = await _rows(db, f"%{run}%")
+        assert len(rows) == 3
+        [own] = [prefix for prefix, value in rows if value == {"writer": "bob"}]
+        agent_label, owner_label, _ = own.split(".")
+        assert [prefix for prefix, _ in await _rows(db, f"{agent_label}.{owner_label}%")] == [own]
+    finally:
+        await _forget_run(db, run)

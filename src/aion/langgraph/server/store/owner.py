@@ -14,13 +14,21 @@ The labels come from the run's ``thread_id``, the key ``StateScope.key_for``
 built for the turn, which LangGraph keeps in the config of every node and
 task the turn runs. A call with no such key - outside a run of the server -
 reaches no data: it raises ``StoreOwnerUnavailableError``.
+
+A search and a namespace listing find the turn's data by the namespace
+prefix of the two labels. LangGraph's PostgreSQL store before
+langgraph-checkpoint-postgres 3.2 matches a prefix as
+``prefix LIKE '<agent>.<owner>%'``, unescaped and with no label boundary, so
+each label is written as that pattern reads literally and as the start of no
+other label (``_label``): the pattern then matches the turn's agent and
+owner only, on every release the server gives a store with.
 """
 
 from __future__ import annotations
 
+import string
 from collections.abc import Iterable, Sequence
 from typing import Any
-from urllib.parse import quote
 
 from langgraph.config import get_config
 from langgraph.store.base import (
@@ -96,9 +104,29 @@ def _turn_prefix() -> tuple[str, str]:
     return _label(agent_id), _label(state_owner)
 
 
+_LABEL_KEPT = frozenset(string.ascii_letters + string.digits + "-")
+"""The characters a label keeps as they are; every other one is escaped."""
+
+_LABEL_ESCAPE = "+"
+_LABEL_END = "~"
+
+
 def _label(value: str) -> str:
-    """``value`` as one namespace label: percent-encoded, ``.`` included, which a label may not hold."""
-    return quote(value, safe="").replace(".", "%2E")
+    """``value`` as one namespace label, which a ``LIKE`` prefix pattern matches literally and only whole.
+
+    ASCII letters, digits and ``-`` stay as they are; every other character
+    is written as ``+`` and the two hex digits of each of its UTF-8 bytes.
+    The label then holds nothing ``LIKE`` reads as a pattern (``%``, ``_``,
+    the escape character ``\\``), nothing LangGraph reads as a namespace
+    wildcard (``*``) and no ``.``, which a label may not hold. It ends with
+    ``~``, which it holds nowhere else, so no label is the start of another:
+    ``bob~`` is not the start of ``bobby~``.
+    """
+    body = "".join(
+        char if char in _LABEL_KEPT else "".join(f"{_LABEL_ESCAPE}{byte:02X}" for byte in char.encode())
+        for char in value
+    )
+    return f"{body}{_LABEL_END}"
 
 
 def _scoped(prefix: tuple[str, ...], op: Op) -> Op:

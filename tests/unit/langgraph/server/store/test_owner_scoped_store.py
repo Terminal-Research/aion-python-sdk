@@ -94,14 +94,13 @@ async def test_the_participants_of_a_shared_conversation_share_its_memory(store)
     assert await _turn(_graph(_recall, store), owner=ALICE) is None
 
 
-async def test_the_data_lies_under_the_agent_and_the_owner_with_no_dot_in_a_label(store) -> None:
-    await _turn(_graph(_remember, store), agent="my.agent", owner="aion.gateway:x")
+async def test_the_data_lies_under_the_agent_and_the_owner_in_labels_with_no_pattern_character(store) -> None:
+    await _turn(_graph(_remember, store), agent="my_agent.v2", owner="aion.gateway:x%*")
 
     [item] = store.store.search(())
     agent, owner, *rest = item.namespace
     assert rest == ["memories", "preferences"]
-    assert "." not in agent + owner
-    assert (agent, owner) == ("my%2Eagent", "aion%2Egateway%3Ax")
+    assert (agent, owner) == ("my+5Fagent+2Ev2~", "aion+2Egateway+3Ax+25+2A~")
 
 
 async def test_search_and_list_namespaces_see_only_the_owners_namespaces(store) -> None:
