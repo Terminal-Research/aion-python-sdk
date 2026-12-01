@@ -58784,7 +58784,7 @@ function loadInputHistory(filePath) {
     const text = parseHistoryLine(line);
     if (text !== void 0) entries.push(text);
   }
-  const kept = entries.slice(-INPUT_HISTORY_LIMIT);
+  const kept = lastOccurrences(entries).slice(-INPUT_HISTORY_LIMIT);
   if (entries.length >= INPUT_HISTORY_LIMIT * 2) {
     rewriteInputHistory(filePath, kept);
   }
@@ -58792,7 +58792,18 @@ function loadInputHistory(filePath) {
 }
 function addInputHistoryEntry(entries, text) {
   if (text.trim().length === 0 || entries.at(-1) === text) return entries;
-  return [...entries, text].slice(-INPUT_HISTORY_LIMIT);
+  return [...entries.filter((entry) => entry !== text), text].slice(-INPUT_HISTORY_LIMIT);
+}
+function lastOccurrences(entries) {
+  const seen = /* @__PURE__ */ new Set();
+  const kept = [];
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index];
+    if (seen.has(entry)) continue;
+    seen.add(entry);
+    kept.push(entry);
+  }
+  return kept.reverse();
 }
 function appendInputHistory(filePath, text) {
   try {

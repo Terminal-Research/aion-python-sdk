@@ -27,13 +27,15 @@ export function isInputHistoryEnabled(env: NodeJS.ProcessEnv = process.env): boo
 }
 
 /**
- * The submissions the history file holds, oldest first, at most the latest
- * {@link INPUT_HISTORY_LIMIT}.
+ * The submissions the history file holds, each once at the place it was last
+ * sent, oldest first, at most the latest {@link INPUT_HISTORY_LIMIT}.
  *
  * Each line is one submission, `{"text": ...}`; a line that is not one is
- * skipped. Every chat appends to the file, so it is rewritten with the latest
- * entries alone once it holds twice as many as the history keeps. A file that
- * cannot be read gives an empty history.
+ * skipped. Every chat only appends to the file, a submission sent again
+ * included, so a text's last line is where it stands, whichever chat wrote
+ * it. Once the file holds twice as many lines as the history keeps, it is
+ * rewritten with the history alone. A file that cannot be read gives an empty
+ * history.
  */
 export function loadInputHistory(filePath: string): string[] {
 	let lines: string[];
@@ -48,7 +50,7 @@ export function loadInputHistory(filePath: string): string[] {
 		const text = parseHistoryLine(line);
 		if (text !== undefined) entries.push(text);
 	}
-	const kept = entries.slice(-INPUT_HISTORY_LIMIT);
+	const kept = lastOccurrences(entries).slice(-INPUT_HISTORY_LIMIT);
 	if (entries.length >= INPUT_HISTORY_LIMIT * 2) {
 		rewriteInputHistory(filePath, kept);
 	}
@@ -56,13 +58,26 @@ export function loadInputHistory(filePath: string): string[] {
 }
 
 /**
- * The history with `text` submitted: unchanged when the text is blank or the
- * same as the latest entry, else with the text added and the oldest entries
- * beyond the limit dropped.
+ * The history with `text` submitted: unchanged when the text is blank or is
+ * already the latest entry, else with the text as the latest entry, an earlier
+ * copy of it removed and the oldest entries beyond the limit dropped.
  */
 export function addInputHistoryEntry(entries: readonly string[], text: string): readonly string[] {
 	if (text.trim().length === 0 || entries.at(-1) === text) return entries;
-	return [...entries, text].slice(-INPUT_HISTORY_LIMIT);
+	return [...entries.filter((entry) => entry !== text), text].slice(-INPUT_HISTORY_LIMIT);
+}
+
+/** Each text once, at the place of its last occurrence, in order. */
+function lastOccurrences(entries: readonly string[]): string[] {
+	const seen = new Set<string>();
+	const kept: string[] = [];
+	for (let index = entries.length - 1; index >= 0; index--) {
+		const entry = entries[index]!;
+		if (seen.has(entry)) continue;
+		seen.add(entry);
+		kept.push(entry);
+	}
+	return kept.reverse();
 }
 
 /**

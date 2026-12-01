@@ -152,6 +152,20 @@ describe("input history in the chat", () => {
 		expect(recorded()).toEqual(["hello", "/clear", "hello"]);
 	});
 
+	it("recalls a text sent again once, at the place it was last sent", async () => {
+		await start();
+
+		await send("help");
+		await vi.waitFor(() => expect(app!.lastFrame()).toContain("Controlled reply"));
+		await send("stream");
+		await send("help");
+		await vi.waitFor(() => expect(composerLine()).toBe(EMPTY));
+
+		await press(UP, "help");
+		await press(UP, "stream");
+		await press(UP, "stream");
+	});
+
 	it("records a command the menu runs by its name", async () => {
 		await start();
 

@@ -61,6 +61,16 @@ describe("input history file", () => {
 		expect(loadInputHistory(historyPath)).toEqual(["kept"]);
 	});
 
+	it("gives each text once, where it was last sent, whichever chat sent it", () => {
+		appendInputHistory(historyPath, "help");
+		appendInputHistory(historyPath, "stream");
+		appendInputHistory(historyPath, "help");
+		appendInputHistory(historyPath, "deploy");
+		appendInputHistory(historyPath, "stream");
+
+		expect(loadInputHistory(historyPath)).toEqual(["help", "deploy", "stream"]);
+	});
+
 	it("gives the latest entries up to the limit", () => {
 		appendInputHistory(historyPath, "seed");
 		writeFileSync(historyPath, lines(INPUT_HISTORY_LIMIT + 10));
@@ -70,6 +80,15 @@ describe("input history file", () => {
 		expect(entries).toHaveLength(INPUT_HISTORY_LIMIT);
 		expect(entries[0]).toBe("message 10");
 		expect(entries.at(-1)).toBe(`message ${INPUT_HISTORY_LIMIT + 9}`);
+	});
+
+	it("rewrites the file with each text once when repeats fill it", () => {
+		appendInputHistory(historyPath, "seed");
+		writeFileSync(historyPath, Array.from({ length: INPUT_HISTORY_LIMIT * 2 }, (_, index) =>
+			`${JSON.stringify({ text: index % 2 === 0 ? "help" : "stream" })}\n`).join(""));
+
+		expect(loadInputHistory(historyPath)).toEqual(["help", "stream"]);
+		expect(readFileSync(historyPath, "utf8")).toBe(`${JSON.stringify({ text: "help" })}\n${JSON.stringify({ text: "stream" })}\n`);
 	});
 
 	it("rewrites the file with the latest entries once it holds twice the limit", () => {
@@ -101,7 +120,13 @@ describe("adding a submission", () => {
 
 		expect(addInputHistoryEntry(entries, "   ")).toBe(entries);
 		expect(addInputHistoryEntry(entries, "/clear")).toBe(entries);
-		expect(addInputHistoryEntry(entries, "hello")).toEqual(["hello", "/clear", "hello"]);
+	});
+
+	it("moves a text sent again to the newest place, once", () => {
+		let entries: readonly string[] = [];
+		for (const text of ["help", "stream", "help"]) entries = addInputHistoryEntry(entries, text);
+
+		expect(entries).toEqual(["stream", "help"]);
 	});
 });
 

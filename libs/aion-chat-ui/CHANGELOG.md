@@ -16,7 +16,7 @@
 * check npm for a newer version when a chat starts and offer to install it, with its release notes and a choice to skip that version
 * clear the conversation with `/clear`, copy the last answer with `/copy`, leave with `/exit`, and mention files with `#`
 * show under the composer what Enter does with a command the menu does not list: run it, say how it is called, or say that there is no such command
-* recall the messages and commands sent before with Up and Down, in any chat; the history keeps the latest 500 in `~/.config/aion/chat-history.jsonl`, and `AION_CHAT_HISTORY=0` keeps none
+* recall what was sent before with Up and Down, each entry once where it was last sent; the latest 500 are kept in `~/.config/aion/chat-history.jsonl`, and `AION_CHAT_HISTORY=0` keeps none
 * render Markdown in the scrollback, move the cursor in the composer, wrap long lines, and show how long the agent has been working
 * stream answers in sections and show the agent's thinking apart from its answer
 * send a welcome when a conversation starts in a new context
