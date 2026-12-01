@@ -57928,9 +57928,11 @@ function describeUnlistedSlashCommand(draft, typed) {
   const query = getLeadingSlashQuery(draft);
   if (query === void 0 || filterSlashCommands(query).length > 0) return void 0;
   const name = query.trim().split(/\s+/u)[0] ?? "";
-  if (typed === "runnable") return `Enter runs /${name}.`;
-  if (typed !== void 0) return typed.invalid;
   const command = SLASH_COMMANDS.find((candidate) => candidate.label.slice(1).toLowerCase() === name.toLowerCase());
+  if (typed !== void 0) {
+    if (!command) return void 0;
+    return typed === "runnable" ? `Enter runs ${command.label}.` : typed.invalid;
+  }
   if (command?.id === "session") return "Use /session retry <source-key> or /session new <source-key>.";
   if (command) return `${command.label} takes no arguments.`;
   return `No command /${name}. Esc clears it.`;

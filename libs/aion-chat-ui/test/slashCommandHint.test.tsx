@@ -50,10 +50,17 @@ describe("the line shown when no command matches", () => {
 		);
 	});
 
-	it("says that Enter runs a command the chat runs from its text, or what is wrong with its arguments", () => {
-		expect(describeUnlistedSlashCommand("/env development https://dev.example.test", "runnable")).toBe("Enter runs /env.");
-		expect(describeUnlistedSlashCommand("/env nowhere", { invalid: "Use /env <production|staging|development> [development-api-origin]." }))
-			.toBe("Use /env <production|staging|development> [development-api-origin].");
+	it("says that Enter runs a menu command given its arguments, or what is wrong with them", () => {
+		expect(describeUnlistedSlashCommand("/workspace Terminal Research", "runnable")).toBe("Enter runs /workspace.");
+		expect(describeUnlistedSlashCommand('/workspace "Terminal', { invalid: "Close the workspace name's quotation marks." }))
+			.toBe("Close the workspace name's quotation marks.");
+	});
+
+	it("says nothing of a command kept out of the menu, and never that it is no command", () => {
+		expect(describeUnlistedSlashCommand("/env", "runnable")).toBeUndefined();
+		expect(describeUnlistedSlashCommand("/env staging", "runnable")).toBeUndefined();
+		expect(describeUnlistedSlashCommand("/environment nowhere", { invalid: "Use /env <production|staging|development> [development-api-origin]." }))
+			.toBeUndefined();
 	});
 });
 
@@ -88,7 +95,17 @@ describe("the hint in the chat", () => {
 
 		await act(async () => { app!.stdin.write("\u001B"); });
 		await vi.waitFor(() => expect(app!.lastFrame()).toContain("› Send message"));
+		await type("/workspace team");
+		await vi.waitFor(() => expect(app!.lastFrame()).toContain("Enter runs /workspace."));
+	});
+
+	it("shows nothing for a command kept out of the menu", async () => {
+		app = render(<ChatApp options={{ agentId: "demo", headers: {}, pushNotifications: false, pushReceiver: "http://localhost:5000" }} />);
+		await vi.waitFor(() => expect(app!.lastFrame()).toContain("› "));
+
 		await type("/env staging");
-		await vi.waitFor(() => expect(app!.lastFrame()).toContain("Enter runs /env."));
+
+		expect(app!.lastFrame()).not.toContain("Enter runs");
+		expect(app!.lastFrame()).not.toContain("No command");
 	});
 });
