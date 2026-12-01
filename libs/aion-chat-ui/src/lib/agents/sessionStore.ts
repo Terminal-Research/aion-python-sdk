@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type { Message } from "@a2a-js/sdk";
@@ -64,6 +64,17 @@ function readSessionFile(filePath: string): AgentContextSessionFile | undefined 
 	}
 }
 
+/**
+ * Write a conversation's file readable by its owner alone, as the messages in
+ * it are the user's. A file saved before is made so as well when it is next
+ * written, and a directory created for it is its owner's alone.
+ */
+function writePrivateSessionFile(filePath: string, contents: string): void {
+	mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
+	writeFileSync(filePath, contents, { encoding: "utf8", mode: 0o600 });
+	chmodSync(filePath, 0o600);
+}
+
 export function saveCompletedExchange(
 	snapshot: CompletedExchangeSnapshot,
 	sessionsDirectory = resolveSessionsDirectory()
@@ -96,8 +107,7 @@ export function saveCompletedExchange(
 				...(existing?.messages ?? []), ...snapshot.messages
 			].map((message) => [message.messageId, message])).values()]
 		};
-		mkdirSync(path.dirname(filePath), { recursive: true });
-		writeFileSync(filePath, `${JSON.stringify(nextSession, null, 2)}\n`, "utf8");
+		writePrivateSessionFile(filePath, `${JSON.stringify(nextSession, null, 2)}\n`);
 		return undefined;
 	} catch (error) {
 		return `chat2 could not save session: ${
@@ -186,8 +196,7 @@ export function copyContextSession(
 ): string | undefined {
 	try {
 		const filePath = resolveSessionFilePath(session.environment, agentKey, session.contextId, sessionsDirectory);
-		mkdirSync(path.dirname(filePath), { recursive: true });
-		writeFileSync(filePath, `${JSON.stringify({ ...session, agentKey }, null, 2)}\n`, "utf8");
+		writePrivateSessionFile(filePath, `${JSON.stringify({ ...session, agentKey }, null, 2)}\n`);
 		return undefined;
 	} catch { return "The saved history could not be copied into this workspace."; }
 }

@@ -59041,10 +59041,11 @@ function createChatSessionLogger(options2) {
   });
   const level = logLevelForEnvironment(options2.environmentId);
   try {
-    mkdirSync3(path3.dirname(logFilePath), { recursive: true });
+    mkdirSync3(path3.dirname(logFilePath), { recursive: true, mode: 448 });
     const destination = import_pino.default.destination({
       dest: logFilePath,
-      sync: options2.sync ?? false
+      sync: options2.sync ?? false,
+      mode: 384
     });
     const logger = (0, import_pino.default)(
       {
@@ -60099,7 +60100,7 @@ function selectDiscoveredAgent(agents, options2) {
 }
 
 // src/lib/agents/sessionStore.ts
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync5, readdirSync as readdirSync2, writeFileSync as writeFileSync3 } from "fs";
+import { chmodSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, readdirSync as readdirSync2, writeFileSync as writeFileSync3 } from "fs";
 import path4 from "path";
 function resolveSessionsDirectory(env3 = process.env, homeDirectory) {
   return path4.join(resolveAionConfigDirectory(env3, homeDirectory), "sessions");
@@ -60126,6 +60127,11 @@ function readSessionFile(filePath) {
   } catch {
     return void 0;
   }
+}
+function writePrivateSessionFile(filePath, contents) {
+  mkdirSync4(path4.dirname(filePath), { recursive: true, mode: 448 });
+  writeFileSync3(filePath, contents, { encoding: "utf8", mode: 384 });
+  chmodSync(filePath, 384);
 }
 function saveCompletedExchange(snapshot, sessionsDirectory = resolveSessionsDirectory()) {
   try {
@@ -60156,9 +60162,8 @@ function saveCompletedExchange(snapshot, sessionsDirectory = resolveSessionsDire
         ...snapshot.messages
       ].map((message) => [message.messageId, message])).values()]
     };
-    mkdirSync4(path4.dirname(filePath), { recursive: true });
-    writeFileSync3(filePath, `${JSON.stringify(nextSession, null, 2)}
-`, "utf8");
+    writePrivateSessionFile(filePath, `${JSON.stringify(nextSession, null, 2)}
+`);
     return void 0;
   } catch (error) {
     return `chat2 could not save session: ${error instanceof Error ? error.message : String(error)}`;
@@ -60195,9 +60200,8 @@ function loadContextSession(environment, agentKey, contextId, sessionsDirectory 
 function copyContextSession(session, agentKey, sessionsDirectory = resolveSessionsDirectory()) {
   try {
     const filePath = resolveSessionFilePath(session.environment, agentKey, session.contextId, sessionsDirectory);
-    mkdirSync4(path4.dirname(filePath), { recursive: true });
-    writeFileSync3(filePath, `${JSON.stringify({ ...session, agentKey }, null, 2)}
-`, "utf8");
+    writePrivateSessionFile(filePath, `${JSON.stringify({ ...session, agentKey }, null, 2)}
+`);
     return void 0;
   } catch {
     return "The saved history could not be copied into this workspace.";
