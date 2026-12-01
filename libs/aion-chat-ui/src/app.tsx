@@ -42,17 +42,31 @@ import {
 	clearFileMention,
 	createComposerInputState,
 	deleteComposerTextBackward,
+	deleteComposerWordBackward,
+	deleteComposerWordForward,
 	getFileMentionMatch,
 	getFileSuggestions,
+	addInputHistoryEntry,
+	appendInputHistory,
 	getComposerContentWidth,
+	getComposerCursorRowIndex,
+	getComposerDraftRows,
 	insertComposerText,
+	isBrowsingInputHistory,
+	isInputHistoryEnabled,
+	loadInputHistory,
+	recallNextInputHistory,
+	recallPreviousInputHistory,
+	resolveInputHistoryPath,
 	isComposerBackwardDeleteKey,
+	moveComposerCursorByWord,
 	moveComposerCursorHorizontally,
 	moveComposerCursorToRowBoundary,
 	moveComposerCursorVertically,
 	replaceComposerDraft,
 	type ComposerDraftUpdate,
-	type FileSuggestion
+	type FileSuggestion,
+	type InputHistoryBrowse
 } from "./lib/input";
 import { loadChatModeSettings, saveChatModeSettings } from "./lib/chatSettings.js";
 import {
@@ -142,6 +156,7 @@ import {
 } from "./lib/pushListener.js";
 import {
 	clearLeadingSlashDraft,
+	describeUnlistedSlashCommand,
 	filterSlashCommands,
 	formatAgentSourcesList,
 	getLeadingSlashQuery,
@@ -341,6 +356,9 @@ type ExactSlashCommand =
 	| { kind: "environment"; environmentId?: AionEnvironmentId; controlPlaneOrigin?: string }
 	| { kind: "invalid"; message: string };
 
+/** The commands the menu runs as soon as one is chosen, rather than opening its options. */
+const SLASH_COMMANDS_RUN_AT_ONCE: ReadonlySet<string> = new Set(["clear", "copy", "login", "workspace", "session", "exit", "sources"]);
+
 function parseExactSlashCommand(value: string): ExactSlashCommand | undefined {
 	const [command, environmentId, extra, trailing] = value.trim().split(/\s+/);
 	if (command === "/workspace") {
@@ -415,6 +433,23 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const { draft, cursor: draftCursor } = composerInput;
 	const replaceDraft = (update: ComposerDraftUpdate): void => {
 		setComposerInput((current) => replaceComposerDraft(current, update));
+	};
+	// What was submitted from the composer, shared by every chat through one
+	// file and recalled with the arrow keys; AION_CHAT_HISTORY=0 keeps none.
+	const inputHistoryRef = useRef<{ path?: string; entries: readonly string[] } | undefined>(undefined);
+	if (inputHistoryRef.current === undefined) {
+		const historyPath = isInputHistoryEnabled() ? resolveInputHistoryPath() : undefined;
+		inputHistoryRef.current = { path: historyPath, entries: historyPath ? loadInputHistory(historyPath) : [] };
+	}
+	const inputHistoryBrowseRef = useRef<InputHistoryBrowse | undefined>(undefined);
+	const recordSubmission = (text: string): void => {
+		inputHistoryBrowseRef.current = undefined;
+		const history = inputHistoryRef.current!;
+		if (!history.path) return;
+		const entries = addInputHistoryEntry(history.entries, text);
+		if (entries === history.entries) return;
+		history.entries = entries;
+		appendInputHistory(history.path, text);
 	};
 	const [entries, setEntries] = useState<TranscriptEntry[]>([]);
 	const [transcriptGeneration, setTranscriptGeneration] = useState(0);
@@ -710,6 +745,15 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const slashCommands = useMemo(() => {
 		return filterSlashCommands(slashQuery);
 	}, [slashQuery]);
+
+	const slashHint = useMemo(() => {
+		if (slashQuery === undefined || slashCommands.length > 0) return undefined;
+		const typed = parseExactSlashCommand(draft);
+		return describeUnlistedSlashCommand(
+			draft,
+			typed === undefined ? undefined : typed.kind === "invalid" ? { invalid: typed.message } : "runnable"
+		);
+	}, [draft, slashQuery, slashCommands.length]);
 
 	const slashSubmenu = useMemo(() => {
 		const command = getSlashCommandById(slashSubmenuId);
@@ -1478,6 +1522,9 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		if (!suggestion) {
 			return;
 		}
+		// A mention alone switches the agent, as sending it does; one after
+		// other text only completes the mention in the draft.
+		if (/^@\S+$/u.test(draft.trim())) recordSubmission(draft);
 
 		const agent = discoveredAgents.find(
 			(item) => item.agentKey === suggestion.agentKey
@@ -1512,6 +1559,9 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		if (!command) {
 			return;
 		}
+		// A command that runs at once is a submission, recorded by its name;
+		// one that opens its options is not.
+		if (SLASH_COMMANDS_RUN_AT_ONCE.has(command.id)) recordSubmission(command.label);
 
 		if (command.id === "clear") {
 			resetSlashSelection();
@@ -1889,6 +1939,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			setSelectedAgentKey(agent?.agentKey);
 			if (agent) persistAgentSelection(agent);
 			appendStatus(`Active agent changed to @${selection.agentId}`);
+			recordSubmission(draft);
 			replaceDraft(selection.message);
 			return;
 		}
@@ -1903,6 +1954,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			return;
 		}
 
+		recordSubmission(draft);
 		replaceDraft("");
 
 		const requestSignal = AbortSignal.any([
@@ -2109,6 +2161,33 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		}
 	};
 
+	/**
+	 * Recall the history with the arrow keys, else move the cursor between the
+	 * rows of a multi-line draft. A menu takes the arrows unless the composer
+	 * shows a recalled entry as it was recalled: browsing goes on over a
+	 * command or a mention that opened a menu, and editing the entry ends it.
+	 * Returns false when the key is left to the menus and the cursor.
+	 */
+	const moveThroughInputHistory = (direction: -1 | 1, width: number, isSlashMenuOpen: boolean): boolean => {
+		const browsing = isBrowsingInputHistory(inputHistoryBrowseRef.current, draft);
+		if (!browsing) inputHistoryBrowseRef.current = undefined;
+		if (!browsing && (isSlashMenuOpen || agentSuggestions.length > 0 || fileSuggestions.length > 0)) return false;
+		const rows = getComposerDraftRows(draft, width);
+		const row = getComposerCursorRowIndex(rows, draftCursor);
+		if (direction < 0 ? row > 0 : row < rows.length - 1) {
+			setComposerInput((current) => moveComposerCursorVertically(current, direction, width));
+			return true;
+		}
+		const entries = inputHistoryRef.current!.entries;
+		const step = direction < 0
+			? recallPreviousInputHistory(entries, inputHistoryBrowseRef.current, composerInput)
+			: recallNextInputHistory(entries, inputHistoryBrowseRef.current, composerInput);
+		if (!step) return browsing;
+		inputHistoryBrowseRef.current = step.browse;
+		setComposerInput(step.input);
+		return true;
+	};
+
 	useInput((input, key) => {
 		const isSlashSubmenuOpen = Boolean(slashSubmenuId);
 		const isSlashMenuOpen = slashQuery !== undefined && !slashSubmenuId;
@@ -2124,6 +2203,11 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			}
 
 			exit();
+			return;
+		}
+
+		if ((key.upArrow || key.downArrow) && !isSlashSubmenuOpen &&
+			moveThroughInputHistory(key.upArrow ? -1 : 1, composerContentWidth, isSlashMenuOpen)) {
 			return;
 		}
 
@@ -2190,6 +2274,34 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			setSelectedFileSuggestionIndex((current) =>
 				current === fileSuggestions.length - 1 ? 0 : current + 1
 			);
+			return;
+		}
+
+		// The word keys of the shell: Alt+Backspace and Ctrl+W delete the word
+		// before the cursor, Ctrl+W back to the previous space; Alt+D deletes
+		// the word after it; Alt+Left/Right, or Alt+B/F, move by word.
+		if (!isSlashSubmenuOpen && key.meta && isComposerBackwardDeleteKey(key)) {
+			setComposerInput((current) => deleteComposerWordBackward(current));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.ctrl && input === "w") {
+			setComposerInput((current) => deleteComposerWordBackward(current, "whitespace"));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && input === "d") {
+			setComposerInput(deleteComposerWordForward);
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && (key.leftArrow || input === "b")) {
+			setComposerInput((current) => moveComposerCursorByWord(current, -1));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && (key.rightArrow || input === "f")) {
+			setComposerInput((current) => moveComposerCursorByWord(current, 1));
 			return;
 		}
 
@@ -2275,7 +2387,9 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			}
 
 			if (isSlashMenuOpen) {
+				const command = draft;
 				if (runExactSlashCommand()) {
+					recordSubmission(command);
 					return;
 				}
 				openSelectedSlashCommand();
@@ -2347,6 +2461,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				}))}
 				selectedSlashCommandIndex={selectedSlashIndex}
 				slashMenuVisible={slashQuery !== undefined}
+				slashHint={slashHint}
 				slashSubmenu={slashSubmenu}
 			/>
 		</Box>

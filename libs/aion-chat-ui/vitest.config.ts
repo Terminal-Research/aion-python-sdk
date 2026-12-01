@@ -8,7 +8,11 @@ export default defineConfig({
 		// a developer's terminal whatever the environment says.
 		env: {
 			CI: "false",
-			CONTINUOUS_INTEGRATION: "false"
+			CONTINUOUS_INTEGRATION: "false",
+			// The chat appends what is submitted to a history file in the user's
+			// configuration directory. Tests keep none, except those of the
+			// history, which turn it on in a directory of their own.
+			AION_CHAT_HISTORY: "0"
 		},
 		// The test files run one at a time. Run side by side on a CI runner,
 		// the UI tests render later than they expect, and a worker can run out

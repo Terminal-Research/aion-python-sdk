@@ -15,6 +15,9 @@
 * find A2A agents and Aion Chat agents together, and remember the chosen agent and conversation between sessions
 * check npm for a newer version when a chat starts and offer to install it, with its release notes and a choice to skip that version
 * clear the conversation with `/clear`, copy the last answer with `/copy`, leave with `/exit`, and mention files with `#`
+* delete and move by word as in the shell: Alt+Backspace and Ctrl+W delete the word before the cursor, Alt+D the word after it, and Alt+Left/Right move by word ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
+* show under the composer what Enter does with a command the menu does not list: run it, say how it is called, or say that there is no such command ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
+* recall what was sent before with Up and Down, each entry once where it was last sent; the latest 500 are kept in `~/.config/aion/chat-history.jsonl`, and `AION_CHAT_HISTORY=0` keeps none ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
 * render Markdown in the scrollback, move the cursor in the composer, wrap long lines, and show how long the agent has been working
 * stream answers in sections and show the agent's thinking apart from its answer
 * send a welcome when a conversation starts in a new context

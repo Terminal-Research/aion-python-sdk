@@ -29,7 +29,8 @@ aio chat
 ```
 
 Type `@` to choose an agent, and `/` for commands such as `/workspace` and
-`/clear`.
+`/clear`. Up and Down recall the messages and commands you sent before, in any
+chat.
 
 ```bash
 aio chat --workspace "Terminal Research"   # the agents of another workspace
@@ -78,6 +79,7 @@ Name a skill by its catalog name or ID.
 | Variable | Effect |
 | --- | --- |
 | `AION_CHAT_UPDATE_CHECK=0` | Turns off the update check `aio chat` runs at startup. |
+| `AION_CHAT_HISTORY=0` | Keeps no history of what you send in `aio chat`. |
 | `AION_USER_API_KEY` | Lets `aio skills` install without signing in; pass the workspace ID with `--workspace`. |
 | `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
 
