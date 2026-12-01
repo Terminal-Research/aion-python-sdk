@@ -42,6 +42,8 @@ import {
 	clearFileMention,
 	createComposerInputState,
 	deleteComposerTextBackward,
+	deleteComposerWordBackward,
+	deleteComposerWordForward,
 	getFileMentionMatch,
 	getFileSuggestions,
 	addInputHistoryEntry,
@@ -57,6 +59,7 @@ import {
 	recallPreviousInputHistory,
 	resolveInputHistoryPath,
 	isComposerBackwardDeleteKey,
+	moveComposerCursorByWord,
 	moveComposerCursorHorizontally,
 	moveComposerCursorToRowBoundary,
 	moveComposerCursorVertically,
@@ -2271,6 +2274,34 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			setSelectedFileSuggestionIndex((current) =>
 				current === fileSuggestions.length - 1 ? 0 : current + 1
 			);
+			return;
+		}
+
+		// The word keys of the shell: Alt+Backspace and Ctrl+W delete the word
+		// before the cursor, Ctrl+W back to the previous space; Alt+D deletes
+		// the word after it; Alt+Left/Right, or Alt+B/F, move by word.
+		if (!isSlashSubmenuOpen && key.meta && isComposerBackwardDeleteKey(key)) {
+			setComposerInput((current) => deleteComposerWordBackward(current));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.ctrl && input === "w") {
+			setComposerInput((current) => deleteComposerWordBackward(current, "whitespace"));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && input === "d") {
+			setComposerInput(deleteComposerWordForward);
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && (key.leftArrow || input === "b")) {
+			setComposerInput((current) => moveComposerCursorByWord(current, -1));
+			return;
+		}
+
+		if (!isSlashSubmenuOpen && key.meta && (key.rightArrow || input === "f")) {
+			setComposerInput((current) => moveComposerCursorByWord(current, 1));
 			return;
 		}
 

@@ -50348,6 +50348,10 @@ Composer controls:
   Shift+Enter    Insert newline
   Arrow keys     Move the cursor or navigate an open menu
   Up/Down        Recall what you sent before, from the first or last row of the draft
+  Alt+Left/Right Move by word (Alt+B/Alt+F as well)
+  Alt+Backspace  Delete the word before the cursor
+  Ctrl+W         Delete back to the previous space
+  Alt+D          Delete the word after the cursor
   Home/End       Move to the start/end of the current composer row
   @              Open the agent picker
   /              Open the slash command picker
@@ -53932,6 +53936,52 @@ function deleteComposerTextBackward(state) {
   return createComposerInputState(
     `${state.draft.slice(0, previousCursor)}${state.draft.slice(cursor)}`,
     previousCursor
+  );
+}
+function isWordPart(segment, boundary) {
+  return boundary === "word" ? /^[\p{L}\p{N}]/u.test(segment) : !/^\s/u.test(segment);
+}
+function previousWordStart(draft, cursor, boundary) {
+  const segments = getGraphemeSegments(draft).filter(({ index }) => index < cursor);
+  let position = segments.length;
+  while (position > 0 && !isWordPart(segments[position - 1].segment, boundary)) position--;
+  while (position > 0 && isWordPart(segments[position - 1].segment, boundary)) position--;
+  return position < segments.length ? segments[position].index : cursor;
+}
+function nextWordEnd(draft, cursor) {
+  const segments = getGraphemeSegments(draft).filter(({ index }) => index >= cursor);
+  let position = 0;
+  while (position < segments.length && !isWordPart(segments[position].segment, "word")) position++;
+  while (position < segments.length && isWordPart(segments[position].segment, "word")) position++;
+  return position < segments.length ? segments[position].index : draft.length;
+}
+function deleteComposerWordBackward(state, boundary = "word") {
+  const cursor = normalizeCursor(state.draft, state.cursor);
+  const start = previousWordStart(state.draft, cursor, boundary);
+  if (start === cursor) {
+    return resetPreferredColumn(state, cursor);
+  }
+  return createComposerInputState(
+    `${state.draft.slice(0, start)}${state.draft.slice(cursor)}`,
+    start
+  );
+}
+function deleteComposerWordForward(state) {
+  const cursor = normalizeCursor(state.draft, state.cursor);
+  const end = nextWordEnd(state.draft, cursor);
+  if (end === cursor) {
+    return resetPreferredColumn(state, cursor);
+  }
+  return createComposerInputState(
+    `${state.draft.slice(0, cursor)}${state.draft.slice(end)}`,
+    cursor
+  );
+}
+function moveComposerCursorByWord(state, direction) {
+  const cursor = normalizeCursor(state.draft, state.cursor);
+  return resetPreferredColumn(
+    state,
+    direction < 0 ? previousWordStart(state.draft, cursor, "word") : nextWordEnd(state.draft, cursor)
   );
 }
 function isComposerBackwardDeleteKey(key) {
@@ -63243,6 +63293,26 @@ Available environments: ${AION_ENVIRONMENT_IDS.join(", ")}`
       setSelectedFileSuggestionIndex(
         (current) => current === fileSuggestions.length - 1 ? 0 : current + 1
       );
+      return;
+    }
+    if (!isSlashSubmenuOpen && key.meta && isComposerBackwardDeleteKey(key)) {
+      setComposerInput((current) => deleteComposerWordBackward(current));
+      return;
+    }
+    if (!isSlashSubmenuOpen && key.ctrl && input === "w") {
+      setComposerInput((current) => deleteComposerWordBackward(current, "whitespace"));
+      return;
+    }
+    if (!isSlashSubmenuOpen && key.meta && input === "d") {
+      setComposerInput(deleteComposerWordForward);
+      return;
+    }
+    if (!isSlashSubmenuOpen && key.meta && (key.leftArrow || input === "b")) {
+      setComposerInput((current) => moveComposerCursorByWord(current, -1));
+      return;
+    }
+    if (!isSlashSubmenuOpen && key.meta && (key.rightArrow || input === "f")) {
+      setComposerInput((current) => moveComposerCursorByWord(current, 1));
       return;
     }
     if (!isSlashSubmenuOpen && key.leftArrow) {

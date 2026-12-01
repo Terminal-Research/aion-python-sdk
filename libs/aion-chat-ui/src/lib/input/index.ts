@@ -13,11 +13,14 @@ export {
 	createComposerInputState,
 	deleteComposerTextBackward,
 	deleteComposerTextForward,
+	deleteComposerWordBackward,
+	deleteComposerWordForward,
 	getComposerContentWidth,
 	getComposerCursorRowIndex,
 	getComposerDraftRows,
 	insertComposerText,
 	isComposerBackwardDeleteKey,
+	moveComposerCursorByWord,
 	moveComposerCursorHorizontally,
 	moveComposerCursorToRowBoundary,
 	moveComposerCursorVertically,
@@ -27,6 +30,7 @@ export type {
 	ComposerDraftRow,
 	ComposerDraftUpdate,
 	ComposerInputState,
+	ComposerWordBoundary,
 	VerticalCursorDirection
 } from "./composer.js";
 

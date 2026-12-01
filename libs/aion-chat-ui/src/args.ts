@@ -79,6 +79,10 @@ Composer controls:
   Shift+Enter    Insert newline
   Arrow keys     Move the cursor or navigate an open menu
   Up/Down        Recall what you sent before, from the first or last row of the draft
+  Alt+Left/Right Move by word (Alt+B/Alt+F as well)
+  Alt+Backspace  Delete the word before the cursor
+  Ctrl+W         Delete back to the previous space
+  Alt+D          Delete the word after the cursor
   Home/End       Move to the start/end of the current composer row
   @              Open the agent picker
   /              Open the slash command picker

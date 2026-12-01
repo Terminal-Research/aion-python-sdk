@@ -4,8 +4,11 @@ import {
 	createComposerInputState,
 	deleteComposerTextBackward,
 	deleteComposerTextForward,
+	deleteComposerWordBackward,
+	deleteComposerWordForward,
 	getComposerDraftRows,
 	insertComposerText,
+	moveComposerCursorByWord,
 	moveComposerCursorHorizontally,
 	moveComposerCursorToRowBoundary,
 	moveComposerCursorVertically,
@@ -98,5 +101,64 @@ describe("composer input", () => {
 			"1234",
 			""
 		]);
+	});
+});
+
+describe("composer words", () => {
+	const url = "deploy to https://dev.example.test";
+
+	it("deletes the word before the cursor and the separators after it, a word at a time", () => {
+		const once = deleteComposerWordBackward(createComposerInputState(url));
+		const twice = deleteComposerWordBackward(once);
+
+		expect(once).toEqual({ draft: "deploy to https://dev.example.", cursor: 30 });
+		expect(twice).toEqual({ draft: "deploy to https://dev.", cursor: 22 });
+	});
+
+	it("deletes back to the previous space with the whitespace boundary", () => {
+		expect(deleteComposerWordBackward(createComposerInputState(url), "whitespace")).toEqual({
+			draft: "deploy to ",
+			cursor: 10
+		});
+		expect(deleteComposerWordBackward(createComposerInputState("deploy to   "), "whitespace")).toEqual({
+			draft: "deploy ",
+			cursor: 7
+		});
+	});
+
+	it("deletes only before the cursor, across a newline, and keeps letters of any script whole", () => {
+		expect(deleteComposerWordBackward(createComposerInputState("one two three", 7))).toEqual({
+			draft: "one  three",
+			cursor: 4
+		});
+		expect(deleteComposerWordBackward(createComposerInputState("first\nsecond\n"))).toEqual({
+			draft: "first\n",
+			cursor: 6
+		});
+		expect(deleteComposerWordBackward(createComposerInputState("привет мир"))).toEqual({
+			draft: "привет ",
+			cursor: 7
+		});
+		expect(deleteComposerWordBackward(createComposerInputState("  ", 0))).toEqual({ draft: "  ", cursor: 0 });
+	});
+
+	it("deletes the separators after the cursor and the word that follows them", () => {
+		const once = deleteComposerWordForward(createComposerInputState("hello big world", 5));
+		const twice = deleteComposerWordForward(once);
+
+		expect(once).toEqual({ draft: "hello world", cursor: 5 });
+		expect(twice).toEqual({ draft: "hello", cursor: 5 });
+		expect(deleteComposerWordForward(twice)).toEqual({ draft: "hello", cursor: 5 });
+	});
+
+	it("moves to the start of the previous word and the end of the next one", () => {
+		const draft = "hello big world";
+
+		expect(moveComposerCursorByWord(createComposerInputState(draft), -1)).toEqual({ draft, cursor: 10 });
+		expect(moveComposerCursorByWord(createComposerInputState(draft, 10), -1)).toEqual({ draft, cursor: 6 });
+		expect(moveComposerCursorByWord(createComposerInputState(draft, 0), 1)).toEqual({ draft, cursor: 5 });
+		expect(moveComposerCursorByWord(createComposerInputState(draft, 5), 1)).toEqual({ draft, cursor: 9 });
+		expect(moveComposerCursorByWord(createComposerInputState(draft, 0), -1)).toEqual({ draft, cursor: 0 });
+		expect(moveComposerCursorByWord(createComposerInputState(draft), 1)).toEqual({ draft, cursor: 15 });
 	});
 });
