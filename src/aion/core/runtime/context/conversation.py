@@ -30,7 +30,7 @@ from aion.core.a2a.artifacts import ARTIFACT_VERSION_KEY
 from aion.core.a2a.content import conversation_messages, data_of, text_of
 from aion.core.a2a.enums import ArtifactId
 from aion.core.a2a.file_contents import content_key, file_contents
-from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, ConversationFile, StoredFile, files_of
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, ConversationFile, StoredFile, file_content_ids, files_of
 from aion.core.exceptions import ConversationFileError, ConversationFileTooLargeError, ConversationUnavailableError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 
@@ -581,7 +581,7 @@ class Conversation(ABC):
     async def _download_file(self, part: Part, label: str, max_bytes: Optional[int]) -> bytes:
         from aion.core.settings import api_settings
 
-        if StoredFile.at_content_url(part.url, api_settings.http_url):
+        if file_content_ids(part.url, api_settings.http_url):
             if not api_settings.has_credentials:
                 return await fetch_file(part.url, label=label, max_bytes=max_bytes)
             from aion.api.file_service_client import AionFileClient

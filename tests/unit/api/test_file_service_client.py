@@ -238,10 +238,13 @@ async def test_rejection_without_body_or_request_id_keeps_the_status_line():
     assert error.value.request.url.params["byteSize"] == "5"
 
 
-def test_content_url_names_the_exact_version():
+def test_content_url_selects_latest_or_pins_a_version():
     client = AionFileClient(
         jwt_manager=StaticTokenManager(), base_url="https://api.aion.test/"
     )
+    current = client.content_url("file-1")
+    assert current == "https://api.aion.test/files/file-1/content"
+    assert client.stored_file_at(current) is None
     assert client.content_url("file-1", "version-2") == (
         "https://api.aion.test/files/file-1/versions/version-2/content"
     )

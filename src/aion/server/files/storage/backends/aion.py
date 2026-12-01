@@ -161,7 +161,7 @@ class AionFileStorageBackend(FileStorageBackend):
         return self._client.stored_file_at(url)
 
     async def read_content(self, url: str, *, label: str, media_type: str | None, max_bytes: int | None) -> bytes | None:
-        """Read this backend's exact content address as the current turn's reader."""
+        """Read a current or version-specific Files URL as the current turn's reader."""
         return await self._client.read_content(url, label=label, media_type=media_type, max_bytes=max_bytes)
 
     def stored_address(self, url: str) -> tuple[str, StoredFile] | None:

@@ -205,21 +205,24 @@ async def test_direct_read_accepts_empty_content_limits_bytes_and_confines_crede
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
         client = AionFileClient(jwt_manager=Token(), base_url="https://files.test", http_client=http)
+        current = client.content_url("file-1")
         for other in (ADDRESS + "?grant=explicit", ADDRESS + "#fragment", ADDRESS.replace("files.test", "evil.test"),
-                      ADDRESS.replace("file-1", ".."), ADDRESS.replace("file-1", "%2F")):
+                      ADDRESS.replace("file-1", ".."), ADDRESS.replace("file-1", "%2F"),
+                      current + "?grant=explicit", current.replace("files.test", "files.test.example")):
             assert await client.read_content(other) is None
-        assert await client.read_content(ADDRESS, max_bytes=0) == b""
+        assert await client.read_content(current, max_bytes=0) == b""
         with pytest.raises(ConversationFileTooLargeError):
             await client.read_content(ADDRESS, max_bytes=1)
     assert len(seen) == 2
     assert all(AION_USAGE_ATTRIBUTION_HEADER not in r.headers for r in seen)
 
 
-async def test_turn_without_an_upload_backend_reads_the_configured_service(monkeypatch):
+@pytest.mark.parametrize("address", [ADDRESS, "https://files.test/files/file-1/content"])
+async def test_turn_without_an_upload_backend_reads_the_configured_service(monkeypatch, address):
     seen = []
 
     async def handle(request):
-        seen.append(request.method)
+        seen.append((request.method, str(request.url)))
         assert request.headers[AION_USAGE_ATTRIBUTION_HEADER] == OTHER
         return httpx.Response(200, content=CONTENT)
 
@@ -235,8 +238,8 @@ async def test_turn_without_an_upload_backend_reads_the_configured_service(monke
         monkeypatch.setattr("aion.api.file_service_client.AionFileClient", lambda: client)
         conversation = _StoredConversation(None, None, None, context_id="shared", task_id="nested", holder=None)
         with turn_of(OTHER, conversation):
-            assert await conversation.read_file(Part(url=ADDRESS)) == CONTENT
-    assert seen == ["GET"]
+            assert await conversation.read_file(Part(url=address)) == CONTENT
+    assert seen == [("GET", address)]
 
 
 class TestAnotherParticipantsFile:

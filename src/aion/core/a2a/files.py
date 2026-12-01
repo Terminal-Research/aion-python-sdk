@@ -70,6 +70,7 @@ __all__ = [
     "GENERIC_MEDIA_TYPE",
     "ConversationFile",
     "StoredFile",
+    "file_content_ids",
     "media_type_of",
     "files_of",
     "forget_stored_file",
@@ -85,7 +86,19 @@ GENERIC_MEDIA_TYPE = "application/octet-stream"
 """The media type that says only "some bytes"; a client sends it when it does not know the file's kind."""
 
 Timestamp = Union[datetime, str, None]
-_CONTENT_PATH = re.compile(r"/files/([A-Za-z0-9_-]+)/versions/([A-Za-z0-9_-]+)/content")
+_CONTENT_PATH = re.compile(r"/files/([A-Za-z0-9_-]+)(?:/versions/([A-Za-z0-9_-]+))?/content")
+
+
+def file_content_ids(url: str, base_url: str) -> tuple[str, Optional[str]] | None:
+    """Parse a current or exact content URL at the configured Files origin and base path.
+
+    A current URL returns the file ID and None. An exact URL also returns the version ID.
+    Query strings, fragments and other origins keep their own delivery rules.
+    """
+    prefix = base_url.rstrip("/")
+    path = url.removeprefix(prefix)
+    match = _CONTENT_PATH.fullmatch(path) if path != url else None
+    return (match[1], match[2]) if match else None
 
 
 def media_type_of(part: Part) -> str:
@@ -131,10 +144,8 @@ class StoredFile:
     @classmethod
     def at_content_url(cls, url: str, base_url: str) -> Optional[StoredFile]:
         """Identify an exact protected version at the configured Files origin and base path."""
-        prefix = base_url.rstrip("/")
-        path = url.removeprefix(prefix)
-        match = _CONTENT_PATH.fullmatch(path) if path != url else None
-        return cls.create(*match.groups()) if match else None
+        ids = file_content_ids(url, base_url)
+        return cls.create(ids[0], ids[1]) if ids and ids[1] is not None else None
 
     @classmethod
     def create(

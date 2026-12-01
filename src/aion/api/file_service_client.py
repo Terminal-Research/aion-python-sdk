@@ -21,7 +21,7 @@ from aion.api.exceptions import (
 )
 from aion.api.http import aion_jwt_manager
 from aion.api.http.client import DEFAULT_HTTP_TIMEOUT_SECONDS
-from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, StoredFile
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, StoredFile, file_content_ids
 from aion.core.exceptions import (
     ConversationFileError,
     ConversationFileForbiddenError,
@@ -453,20 +453,18 @@ class AionFileClient:
             usage_attribution=usage_attribution,
         )
 
-    def content_url(self, file_id: UUID | str, version_id: UUID | str) -> str:
-        """Return the Files API address of one immutable File version's bytes.
-
-        The address names an exact version, so it never drifts to a newer one,
-        and carries no access grant: the Files API authorizes whoever fetches
-        it, and a grant issued for the same version can be added to it later.
+    def content_url(self, file_id: UUID | str, version_id: UUID | str | None = None) -> str:
+        """Return the protected content URL for a file or a particular version.
 
         Args:
             file_id: Stable File identifier.
-            version_id: Identifier of the exact File version.
+            version_id: Pin the URL to these bytes. Omit it to read the latest version.
 
         Returns:
-            ``{base_url}/files/{file_id}/versions/{version_id}/content``.
+            An Aion Files URL. The service checks the reader's authority on a request.
         """
+        if version_id is None:
+            return f"{self._base_url}/files/{file_id}/content"
         return f"{self._base_url}/files/{file_id}/versions/{version_id}/content"
 
     def stored_file_at(self, url: str) -> StoredFile | None:
@@ -477,10 +475,10 @@ class AionFileClient:
         self, url: str, *, label: str = "file", media_type: str | None = None,
         max_bytes: int | None = DEFAULT_MAX_FILE_BYTES,
     ) -> bytes | None:
-        """Download a protected version with the current credential and turn attribution.
+        """Download a protected file with the current credential and turn attribution.
 
         Args:
-            url: Exact content URL of a version at this Files service.
+            url: Current or version-specific content URL at this Files service.
             label: Filename to use in errors.
             media_type: Media type to use in errors when known.
             max_bytes: Maximum decoded bytes to read, or None for no limit.
@@ -492,7 +490,7 @@ class AionFileClient:
             ConversationFileError: The service denied the read, the version is
                 unavailable, or the content exceeded the requested limit.
         """
-        if self.stored_file_at(url) is None:
+        if file_content_ids(url, self._base_url) is None:
             return None
         try:
             headers = aion_file_authorization_headers(await self._jwt_manager.get_token())
