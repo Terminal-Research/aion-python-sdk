@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-285 scenarios in 52 files, 643 runs across 2 frameworks: 597 run, 45 skipped, 1 independent of the framework.
+302 scenarios in 55 files, 677 runs across 2 frameworks: 616 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -51,11 +51,16 @@ Features a framework's native agent does not have; a native scenario driving one
 | langgraph | `agent-transfer` | LangGraph has no transfer between agents of its own; a graph routes with its edges and keeps who is active in its state |
 | langgraph | `error-response` | a LangChain chat model has no error response; it reports a failed call by raising, which `fail-after` drives |
 | langgraph | `session-state` | LangGraph has no output_key or tool-written session state; its state is the graph's own channels |
+| adk | `store` | ADK has no LangGraph store; its memory across conversations is the memory service, which the `memory-service` scenarios drive |
+| langgraph | `app` | LangGraph has no App that holds a graph with plugins; a graph is compiled with what it runs with |
+| langgraph | `workflow` | LangGraph has no ADK Workflow; a LangGraph graph is a workflow of its own, which every other scenario serves |
+| langgraph | `memory-service` | LangGraph has no memory service; its memory across conversations is the store, which the `store` scenarios drive |
 
 Features a framework gained inside the range the SDK allows; a native scenario driving one runs where the server has that release or a newer one and `skip`s on an older one, such as the oldest releases `make tests-floors` installs:
 
 | Framework | Capability | From | Reason before it |
 |---|---|---|---|
+| adk | `workflow` | google-adk 2.12.0 | ADK before 2.0 has no Workflow, and the server reads a workflow's output from events that name it, which 2.12 is the first release tested with |
 | adk | `tool-media` | google-adk 2.7.0 | ADK before 2.7 has no function response media: a Part a tool returns is a value of its function response |
 
 An authoring surface only some adapters have; a scenario about it `skip`s on the rest:
@@ -74,7 +79,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `streaming` | streamed answers, thoughts, unary send | 18 | `make tests-scenarios TAGS=streaming` |
 | `events` | event order, ids, outbox, get_task agreement | 30 | `make tests-scenarios TAGS=events` |
 | `terminal_states` | COMPLETED, FAILED, CANCELED, INPUT_REQUIRED | 12 | `make tests-scenarios TAGS=terminal_states` |
-| `interrupts` | INPUT_REQUIRED and resume | 21 | `make tests-scenarios TAGS=interrupts` |
+| `interrupts` | INPUT_REQUIRED and resume | 22 | `make tests-scenarios TAGS=interrupts` |
 | `errors` | failures that must stay reported, not crash the server | 11 | `make tests-scenarios TAGS=errors` |
 | `artifacts` | artifact and card emission | 11 | `make tests-scenarios TAGS=artifacts` |
 | `files` | inline file parts: stored, rejected, or passed through | 20 | `make tests-scenarios TAGS=files` |
@@ -85,9 +90,9 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `lifecycle` | cancel, concurrency, push notifications, startup | 15 | `make tests-scenarios TAGS=lifecycle` |
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
-| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 21 | `make tests-scenarios-persistence` |
+| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 19 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 65 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 80 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -313,16 +318,17 @@ Interrupt pauses a task for user input; resume delivers the answer.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L51 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L60 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L77 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L91 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L116 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L135 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L151 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L168 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L193 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The next request is answered normally.](core/test_interrupts.py#L214 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L53 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L62 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L79 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L93 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [A question of a cancelled task is not answered by the reply to a later task of the context.](core/test_interrupts.py#L118 "test_a_reply_answers_only_the_question_of_its_own_task") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L144 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L163 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L179 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L196 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L221 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The next request is answered normally.](core/test_interrupts.py#L242 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_outbox.py`
 
@@ -515,6 +521,14 @@ Who answers after one agent handed the conversation to another.
 | [``disallow_transfer_to_parent``: the agent answers its turn, and the root agent gets the next one.](native/test_agent_transfer.py#L58 "test_an_agent_that_may_not_hand_back_leaves_the_next_message_to_the_root") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [Another context starts at the root agent](native/test_agent_transfer.py#L68 "test_another_context_starts_at_the_root_agent") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
+### `tests/scenarios/native/test_app.py`
+
+An ADK ``App`` served as the agent, with its plugins.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [The apps plugin runs with its agent](native/test_app.py#L30 "test_the_apps_plugin_runs_with_its_agent") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+
 ### `tests/scenarios/native/test_async_factory.py`
 
 An agent built by an ``async def`` factory.
@@ -568,6 +582,8 @@ A native agent remembers the conversation, the framework's way.
 | [The next turn sees the earlier ones](native/test_memory.py#L28 "test_the_next_turn_sees_the_earlier_ones") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [Memory is per context, not per server.](native/test_memory.py#L37 "test_another_context_starts_empty") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [The distribution a request came through is its channel, not its owner.](native/test_memory.py#L54 "test_a_distribution_does_not_split_the_conversation") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The LangGraph store the server gives the graph is the user's, across conversations.](native/test_memory.py#L69 "test_what_a_tool_remembered_in_the_store_is_there_in_the_next_conversation") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The ADK memory service the server gives the agent is the user's, across conversations.](native/test_memory.py#L84 "test_what_the_agent_kept_in_memory_is_found_in_the_next_conversation") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_model_and_tools.py`
 
@@ -599,8 +615,10 @@ A native agent's memory and pause live in the database, not in the process.
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
 | [The conversation survives a restart](native/test_persistence.py#L56 "test_the_conversation_survives_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The run paused inside ``interrupt()`` continues from the PG checkpoint.](native/test_persistence.py#L68 "test_a_paused_tool_resumes_after_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [``create_agent`` brings no checkpointer; the one it runs with is the](native/test_persistence.py#L84 "test_a_prebuilt_agents_conversation_survives_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [What a tool remembered in the LangGraph store is in PostgreSQL, for any later conversation.](native/test_persistence.py#L68 "test_the_users_store_survives_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [What the ADK agent kept in memory is in PostgreSQL, for any later conversation.](native/test_persistence.py#L82 "test_the_agents_memory_survives_a_restart") | `native`, `persistence` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The run paused inside ``interrupt()`` continues from the PG checkpoint.](native/test_persistence.py#L97 "test_a_paused_tool_resumes_after_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [``create_agent`` brings no checkpointer; the one it runs with is the](native/test_persistence.py#L113 "test_a_prebuilt_agents_conversation_survives_a_restart") | `native`, `persistence` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
 
 ### `tests/scenarios/native/test_prebuilt_agent.py`
 
@@ -687,6 +705,23 @@ A tool's confirmation, answered ADK's way or the agent's, through the server.
 | [``before_tool_callback`` runs before ADK checks the confirmation, and sets it.](native/test_tool_confirmation.py#L116 "test_the_agent_judges_the_answer_for_a_tool_adk_confirms") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [With no judge of the agent's, an answer that is not ADK's object as data is a refusal, not a crash.](native/test_tool_confirmation.py#L135 "test_a_tool_adk_confirms_takes_only_its_object") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
+### `tests/scenarios/native/test_workflow.py`
+
+An ADK Workflow served as the agent.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A text result is the reply](native/test_workflow.py#L43 "test_a_text_result_is_the_reply") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [Any other result is the structured response](native/test_workflow.py#L50 "test_any_other_result_is_the_structured_response") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A nodes question pauses the task and the answer resumes it](native/test_workflow.py#L62 "test_a_nodes_question_pauses_the_task_and_the_answer_resumes_it") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [Two branches ask; the task waits for each answer in turn, and the join goes on once both came.](native/test_workflow.py#L74 "test_questions_asked_at_once_are_asked_one_at_a_time") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A reply answers the question it names under ``interruptId``; one naming a question that no longer waits asks the waiting one again.](native/test_workflow.py#L87 "test_a_reply_answers_the_question_it_names_and_not_one_that_no_longer_waits") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A node posts through the aion thread](native/test_workflow.py#L104 "test_a_node_posts_through_the_aion_thread") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [The terminal node adds nothing, so the message a node posted is the task's answer.](native/test_workflow.py#L110 "test_a_terminal_none_leaves_the_last_message_as_the_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A terminal none after nothing said completes without an answer](native/test_workflow.py#L119 "test_a_terminal_none_after_nothing_said_completes_without_an_answer") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [An agent nodes text reaches the client and the terminal node answers](native/test_workflow.py#L127 "test_an_agent_nodes_text_reaches_the_client_and_the_terminal_node_answers") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+| [A terminal agent nodes text is the reply once](native/test_workflow.py#L133 "test_a_terminal_agent_nodes_text_is_the_reply_once") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.12.0 |
+
 ### `tests/scenarios/persistence/test_database_migrations.py`
 
 Migrating the database: `aion db migrate`, `aion db check` and DB_MIGRATE_ON_START.
@@ -740,6 +775,14 @@ The streamed answer as PostgreSQL keeps it.
 |---|---|---|---|---|---|
 | [Three chunks and the end mark on the wire; one part with the whole text in the database.](persistence/test_streamed_answer.py#L21 "test_the_stored_task_keeps_the_streamed_answer_in_one_part") | `persistence` | `stream` | `default` | ✓ | ✓ |
 
+### `tests/scenarios/persistence/test_workflow_restart.py`
+
+An ADK Workflow's question outlives a restart of a server backed by PostgreSQL.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A nodes question is answered after a restart](persistence/test_workflow_restart.py#L42 "test_a_nodes_question_is_answered_after_a_restart") | `persistence` | — | `default` | ✓ | ✓ |
+
 ## Commands
 
 The contract from `commands.py`. `Scenarios` counts the scenarios driving the command; a framework column says whether that agent answers it - `✓` for a behaviour it has, `gap` for `not implemented: <key>`, which is what a scenario would receive.
@@ -764,7 +807,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `outbox-pause` | Leave the task waiting for input through an A2A Task in the outbox | `events`, `interrupts` | 1 | ✓ | ✓ |
 | `outbox-after-reply` | Reply through the thread, then return an A2A Message through the outbox | `events` | 1 | ✓ | ✓ |
 | `outbox-failed-after-reply` | Reply through the thread, then fail through an A2A Task in the outbox | `events`, `terminal_states` | 1 | ✓ | ✓ |
-| `ask` | Ask a question, then quote the answer | `interrupts` | 13 | ✓ | ✓ |
+| `ask` | Ask a question, then quote the answer | `interrupts` | 14 | ✓ | ✓ |
 | `ask-twice` | Ask two questions in a row | `interrupts` | 3 | ✓ | ✓ |
 | `ask-fail` | Ask a question, then fail on the answer | `interrupts`, `errors` | 3 | ✓ | ✓ |
 | `ask-value` | Ask a question with options, then report what the answer gave as JSON | `interrupts` | 9 | ✓ | ✓ |

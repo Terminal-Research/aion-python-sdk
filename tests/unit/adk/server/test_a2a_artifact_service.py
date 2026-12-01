@@ -1,7 +1,7 @@
 """``A2AArtifactService`` as an ADK agent uses it: save, load, list, versions.
 
-Without a database the service is its in-memory half; the database half is
-reached only when memory has nothing, and the offset it contributes is the
+Outside a turn the service is its in-memory half; the context's tasks are
+reached only when memory has nothing, and the offset they contribute is the
 one place the two meet - tested here through the method that asks for it.
 """
 
@@ -130,7 +130,7 @@ async def test_numbering_continues_after_what_the_database_already_holds(
     service: A2AArtifactService,
 ) -> None:
     """A new process saves version 2, not 0, when the database holds 0 and 1."""
-    service._resolve_db_version_offset = AsyncMock(return_value=2)
+    service._resolve_version_offset = AsyncMock(return_value=2)
 
     version = await _save(service, "report.txt", "three")
 
@@ -174,7 +174,7 @@ async def _nothing():
 def _numbered_by(database: _Database, next_versions: list[int]) -> A2AArtifactService:
     """A service over ``database`` that reads ``next_versions`` from it, one per lookup."""
     service = A2AArtifactService(db_manager=database)
-    service._resolve_db_version_offset = AsyncMock(side_effect=next_versions)
+    service._resolve_version_offset = AsyncMock(side_effect=next_versions)
     return service
 
 
@@ -183,7 +183,7 @@ async def test_a_number_another_server_took_is_skipped_for_the_next_free_one() -
     database = _Database([False, True, True])
     service = _numbered_by(database, [0, 2, 3])
 
-    with patch("aion.adk.server.artifacts.backends.a2a.AdkArtifactVersionsRepository", return_value=database.repository):
+    with patch("aion.adk.server.artifacts.backends.a2a.ArtifactVersions", return_value=database.repository):
         first = await _save(service, "report.txt", "mine")
         second = await _save(service, "report.txt", "mine too")
 
@@ -200,7 +200,7 @@ async def test_a_save_that_never_gets_a_number_fails() -> None:
     database = _Database([False] * VERSION_ATTEMPTS)
     service = _numbered_by(database, list(range(VERSION_ATTEMPTS + 1)))
 
-    with patch("aion.adk.server.artifacts.backends.a2a.AdkArtifactVersionsRepository", return_value=database.repository):
+    with patch("aion.adk.server.artifacts.backends.a2a.ArtifactVersions", return_value=database.repository):
         with pytest.raises(ArtifactVersionConflictError):
             await _save(service, "report.txt", "never")
 
@@ -213,7 +213,7 @@ async def test_user_scoped_artifacts_record_no_number() -> None:
     database = _Database([])
     service = _numbered_by(database, [0])
 
-    with patch("aion.adk.server.artifacts.backends.a2a.AdkArtifactVersionsRepository", return_value=database.repository):
+    with patch("aion.adk.server.artifacts.backends.a2a.ArtifactVersions", return_value=database.repository):
         assert await _save(service, "user:profile.txt", "x") == 0
 
     assert database.tried == []

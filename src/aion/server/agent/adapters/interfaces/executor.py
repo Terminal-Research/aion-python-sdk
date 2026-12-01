@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Optional, TYPE_CHECKING
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 
 from a2a.server.events import Event
@@ -62,6 +62,12 @@ class StateScope:
     (``gateway``), whoever started the turn, while each task still belongs to
     the participant who started it. Context admission keeps a context one kind
     or the other, so the two kinds never meet in one key.
+
+    What an agent keeps across conversations - a LangGraph store, an ADK
+    memory service - belongs to ``memory_owner``: a private conversation's
+    owner, in all of that owner's conversations, but a gateway conversation
+    alone, since its state owner is the receiving agent in its environment,
+    whose every conversation, with any user, shares that state owner.
 
     Built per call from the request, never kept on a shared executor.
 
@@ -121,9 +127,48 @@ class StateScope:
         return ":".join([STATE_KEY_PREFIX, *(quote(part, safe="") for part in parts)])
 
 
+def memory_owner(state_owner: str, context_id: Optional[str]) -> str:
+    """Whose memory across conversations a turn of ``context_id`` reads and writes.
+
+    A private conversation's state owner is its caller, and the memory is
+    that caller's in every conversation of theirs. A gateway conversation's
+    state owner (``aion.gateway:<identity>:<edge>``) is the receiving agent
+    identity in its edge environment, shared by every conversation it has
+    with any user, so its memory is the conversation's own - its state owner
+    and its context - and no other conversation reaches it.
+
+    Args:
+        state_owner: The conversation's state owner, ``StateScope.state_owner``.
+        context_id: The conversation's context.
+
+    Raises:
+        ValueError: A gateway conversation's memory is asked for with no context.
+    """
+    if not state_owner.startswith(f"{GATEWAY_STATE_OWNER_PREFIX}:"):
+        return state_owner
+    if not context_id:
+        raise ValueError("a gateway conversation's memory is its own, and no conversation was named")
+    return ":".join([state_owner, quote(context_id, safe="")])
+
+
 def is_state_key(value: str) -> bool:
     """Whether ``value`` has the shape of a key ``StateScope.key_for`` builds."""
     return value.startswith(f"{STATE_KEY_PREFIX}:")
+
+
+def state_key_parts(value: str) -> Optional[tuple[str, str, str]]:
+    """The agent id, state owner and context id of a key ``StateScope.key_for`` built, or None.
+
+    Each part is percent-encoded in the key, so the separators between them
+    are the only ``:`` it holds.
+    """
+    if not is_state_key(value):
+        return None
+    parts = value.split(":")
+    if len(parts) != 4:
+        return None
+    agent_id, state_owner, context_id = (unquote(part) for part in parts[1:])
+    return agent_id, state_owner, context_id
 
 
 class ExecutionConfig:
@@ -247,6 +292,15 @@ class TaskExecutor(ABC):
                 turn, and the server does not wait for it.
         """
         raise UnsupportedOperationError()
+
+    async def aclose(self) -> None:
+        """Release what this executor holds; no turn runs on it any more.
+
+        Called once, at the end of a server shutdown, after the running
+        turns were stopped and their tasks settled, within the cleanup
+        window of the shutdown budget (``aion.server.shutdown``). Default:
+        nothing to release.
+        """
 
 
 class AgentFrameworkExecutor(TaskExecutor):

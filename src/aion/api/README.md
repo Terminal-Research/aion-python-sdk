@@ -29,15 +29,13 @@ export AION_CLIENT_SECRET="your-secret"
 ```
 
 Connection settings such as host and port are configured via environment variables.
-You can set additional `AION_`-prefixed environment variables like `AION_API_HOST` or
-`AION_API_KEEP_ALIVE` to customize the configuration. The `aion` CLI loads a `.env`
+You can set `AION_API_HOST` to point the client at another host. The `aion` CLI loads a `.env`
 from the directory it runs in before any command starts:
 
 ```
 AION_CLIENT_ID=your-client-id
 AION_CLIENT_SECRET=your-secret
 AION_API_HOST=https://api.aion.to
-AION_API_KEEP_ALIVE=60
 ```
 
 Code that uses the client without the CLI reads the process environment only; load
@@ -206,9 +204,11 @@ With an agent identity client, omit both `organization_id` and
 `agent_identity_id` to upload under that identity in its owning workspace.
 Explicit values must match the credential. The usual File permissions apply.
 
-The Aion storage backend obtains an exact-version grant after upload and emits
-that URL for recipient delivery. Grant retries do not repeat a confirmed upload.
-Receipts retain File/version IDs and separate access/retention deadlines; stored
-history links are not renewed automatically. No finite retention is added unless
-the uploader supplies an absolute deadline. Grant failure is a delivery failure,
-even if the upload committed; it never falls back to a protected content URL.
+The Aion storage backend obtains an exact-version grant after upload. A stored
+part keeps the version's protected content address, which carries no credential
+and works only with authorization; the grant is the receipt's `link`, a download
+link the server hands out only on behalf of the usage attribution it was issued
+to, and asks for again when it has expired. Grant retries do not repeat a
+confirmed upload. Receipts retain File/version IDs and separate access/retention
+deadlines. No finite retention is added unless the uploader supplies an absolute
+deadline. Grant failure is a delivery failure, even if the upload committed.

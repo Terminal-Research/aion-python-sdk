@@ -77,6 +77,11 @@ def aion_adk_mcp_toolset(
         """ADK toolset that resolves Aion MCP endpoints per invocation."""
 
         def __init__(self) -> None:
+            # ADK collects a toolset's tools through
+            # BaseToolset.get_tools_with_prefix, which reads the fields
+            # BaseToolset.__init__ sets. The filter and the prefix go to each
+            # endpoint's McpToolset instead, so they stay unset here.
+            super().__init__()
             self._toolsets: dict[tuple[Any, ...], Any] = {}
 
         async def get_tools(self, readonly_context: Any | None = None) -> list[Any]:

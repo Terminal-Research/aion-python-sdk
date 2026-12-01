@@ -1,8 +1,12 @@
-name: Publish Aion Python package
+name: Release aionto-sdk and @terminal-research/aion
 
-# One PyPI project, aionto-sdk: one wheel and one sdist from one commit. The
-# npm workflow in publish-aion.yml watches the same event; the two are kept
-# apart by the release tag, `py-v*` here and `v*` there.
+# One release, two packages: aionto-sdk to PyPI - one wheel and one sdist -
+# and then @terminal-research/aion to npm through publish-aion.yml, both from
+# the commit the `v*` release tag is on and under one version. Run by hand,
+# it builds and checks both and uploads nothing: the npm job runs
+# `npm publish --dry-run`. When the PyPI upload succeeded and the npm job did
+# not, re-running the run's failed jobs publishes to npm without uploading to
+# PyPI again.
 on:
   release:
     types:
@@ -15,8 +19,10 @@ permissions:
 jobs:
   build:
     name: Build and check
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'py-v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
+    outputs:
+      npm-version: ${{ steps.npm-version.outputs.version }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
@@ -59,7 +65,7 @@ jobs:
           with open("pyproject.toml", "rb") as manifest:
               version = tomllib.load(manifest)["project"]["version"]
 
-          expected = f"py-v{version}"
+          expected = f"v{version}"
           tag = os.environ["RELEASE_TAG"]
           if tag != expected:
               sys.exit(
@@ -68,6 +74,29 @@ jobs:
               )
           print(f"{tag} matches [project].version {version}")
           PY
+
+      # Before anything is uploaded: the npm package has to hold the same
+      # version, or the release would put aionto-sdk on PyPI and then fail
+      # on npm.
+      - name: Read the npm version
+        id: npm-version
+        run: echo "version=$(python scripts/release.py npm-version)" >> "$GITHUB_OUTPUT"
+
+      # The CLI's tests run here, before anything is uploaded: a failure stops
+      # the release before either package is published, rather than after the
+      # PyPI upload. The npm job builds and publishes what passed here.
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.3
+          cache: npm
+          cache-dependency-path: libs/aion-chat-ui/package-lock.json
+
+      - name: Test the CLI
+        working-directory: libs/aion-chat-ui
+        run: |
+          npm ci
+          npm test
 
       - name: Build the distributions
         run: poetry build
@@ -98,7 +127,7 @@ jobs:
   # nothing but upload what the build already produced and checked.
   publish:
     name: Publish to PyPI
-    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'py-v')
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
     needs: build
     runs-on: ubuntu-latest
     # Trusted publishing: PyPI's pending publisher for aionto-sdk names this
@@ -119,3 +148,23 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+
+  # The npm half, from the same commit, once the PyPI upload has succeeded -
+  # or, run by hand, once the build has, as a dry run. npm's trusted publisher
+  # for the package names this workflow, the one the run started from, so
+  # this job holds id-token: write as well as the job it calls.
+  npm:
+    name: Publish to npm
+    needs: [build, publish]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+      (needs.publish.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && needs.publish.result == 'skipped')) }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-aion.yml
+    with:
+      ref: ${{ github.sha }}
+      version: ${{ needs.build.outputs.npm-version }}
+      dry-run: ${{ github.event_name != 'release' }}

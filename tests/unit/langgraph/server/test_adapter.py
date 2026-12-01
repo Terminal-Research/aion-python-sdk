@@ -1,13 +1,17 @@
 import inspect
+import logging
+from typing import TypedDict
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from aion.server.agent.exceptions import AdapterConfigurationError
-from langgraph.graph import StateGraph
+from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.pregel import Pregel
 
 from aion.langgraph.server.adapter import LangGraphAdapter
+from aion.langgraph.server.checkpoint.files import LinkedFilesSaver
 from aion.langgraph.server.execution import LangGraphExecutor
+from aion.langgraph.server.store import OwnerScopedStore
 
 
 class TestCanHandle:
@@ -131,6 +135,57 @@ class TestInitializeAgent:
                 await self.adapter.initialize_agent(42, self.config)
 
 
+class TestGraphInputWithoutMessages:
+    """A graph whose input has no ``messages`` field is served, and the log says where its message is."""
+
+    LOGGER = "aion.langgraph.server.adapter"
+
+    class _Topic(TypedDict, total=False):
+        topic: str
+
+    async def _initialized(self, builder: StateGraph, caplog) -> str:
+        from langgraph.checkpoint.memory import InMemorySaver
+
+        adapter = LangGraphAdapter()
+        with patch.object(adapter, "_get_checkpointer", new=AsyncMock(return_value=InMemorySaver())):
+            with caplog.at_level(logging.INFO, logger=self.LOGGER):
+                await adapter.initialize_agent(builder, Mock())
+        return caplog.text
+
+    @staticmethod
+    def _builder(state, **kwargs) -> StateGraph:
+        builder = StateGraph(state, **kwargs)
+        builder.add_node("answer", lambda state: {})
+        builder.add_edge(START, "answer")
+        builder.add_edge("answer", END)
+        return builder
+
+    async def test_a_graph_without_messages_is_served_with_a_note_in_the_log(self, caplog) -> None:
+        text = await self._initialized(self._builder(self._Topic), caplog)
+
+        assert "input has no 'messages' field" in text
+        assert "Thread.from_context(runtime.context).message" in text
+
+    async def test_an_input_schema_without_messages_gets_the_note_too(self, caplog) -> None:
+        text = await self._initialized(self._builder(MessagesState, input_schema=self._Topic), caplog)
+
+        assert "input has no 'messages' field" in text
+
+    async def test_a_graph_with_messages_gets_no_note(self, caplog) -> None:
+        text = await self._initialized(self._builder(MessagesState), caplog)
+
+        assert "'messages' field" not in text
+
+    async def test_a_graph_whose_input_schema_cannot_be_read_gets_no_note(self, caplog) -> None:
+        graph = Mock(spec=Pregel)
+        graph.get_input_jsonschema.side_effect = TypeError("no schema")
+
+        with caplog.at_level(logging.INFO, logger=self.LOGGER):
+            assert await LangGraphAdapter().initialize_agent(graph, Mock()) is graph
+
+        assert "'messages' field" not in caplog.text
+
+
 class TestCompileGraph:
     """_compile_graph handles pre-compiled, compilable, and raw graph objects."""
 
@@ -166,14 +221,16 @@ class TestCompileGraph:
         assert result is graph
 
     async def test_state_graph_with_compile_method_is_compiled(self):
-        """StateGraph with .compile() has it called with a checkpointer."""
+        """StateGraph with .compile() has it called with a checkpointer and a store."""
         checkpointer = Mock()
+        store = Mock()
         compiled = Mock()
         graph = Mock(spec=StateGraph)
         graph.compile = Mock(return_value=compiled)
-        with patch.object(self.adapter, "_get_checkpointer", new=AsyncMock(return_value=checkpointer)):
+        with patch.object(self.adapter, "_get_checkpointer", new=AsyncMock(return_value=checkpointer)), \
+             patch.object(self.adapter, "_get_store", new=AsyncMock(return_value=store)):
             result = await self.adapter._compile_graph(graph, self.config)
-        graph.compile.assert_called_once_with(checkpointer=checkpointer)
+        graph.compile.assert_called_once_with(checkpointer=checkpointer, store=store)
         assert result is compiled
 
     async def test_object_without_compile_is_returned_as_is(self):
@@ -215,7 +272,8 @@ class TestCompiledGraphCheckpointer:
         state = await result.aget_state({"configurable": {"thread_id": "ctx-1"}})
         assert state.values == {}
 
-    async def test_a_graph_compiled_with_its_own_keeps_it(self):
+    async def test_a_graph_compiled_with_its_own_keeps_its_storage(self):
+        """The copy served links files, as the server's checkpointers do, in the same storage."""
         from langgraph.checkpoint.memory import InMemorySaver
 
         own = InMemorySaver()
@@ -223,8 +281,9 @@ class TestCompiledGraphCheckpointer:
         with patch.object(self.adapter, "_get_checkpointer", new=AsyncMock()) as server:
             result = await self.adapter._compile_graph(graph, self.config)
 
-        assert result is graph
-        assert result.checkpointer is own
+        assert isinstance(result.checkpointer, LinkedFilesSaver)
+        assert result.checkpointer.storage is own.storage
+        assert graph.checkpointer is own
         server.assert_not_awaited()
 
     async def test_a_checkpointer_explicitly_turned_off_stays_off(self):
@@ -232,8 +291,26 @@ class TestCompiledGraphCheckpointer:
         with patch.object(self.adapter, "_get_checkpointer", new=AsyncMock()) as server:
             result = await self.adapter._compile_graph(graph, self.config)
 
-        assert result is graph
+        assert result.checkpointer is False and graph.checkpointer is False
         server.assert_not_awaited()
+
+    async def test_a_graph_compiled_without_a_store_gets_the_servers(self):
+        graph = self._agent()
+
+        result = await self.adapter._compile_graph(graph, self.config)
+
+        assert isinstance(result.store, OwnerScopedStore)
+        assert graph.store is None
+
+    async def test_a_graph_compiled_with_its_own_store_keeps_it(self):
+        from langgraph.store.memory import InMemoryStore
+
+        own = InMemoryStore()
+        graph = self._agent(store=own)
+
+        result = await self.adapter._compile_graph(graph, self.config)
+
+        assert result.store is own
 
 
 class TestCreateExecutor:

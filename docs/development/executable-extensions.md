@@ -2,7 +2,8 @@
 
 The server runs every task with an executor from one pool, `TaskExecutorPool`,
 and calls each the same way, through `TaskExecutor`: `stream` for a new task,
-`resume` for a message that continues one, `cancel` to stop its running turn.
+`resume` for a message that continues one, `cancel` to stop its running turn,
+and `aclose` once, at the end of a server shutdown, to release what it holds.
 An executor yields A2A events, which go the standard way
 (`AionEventPipeline`); the turn around them is the server's. The pool holds
 two kinds of executor:
@@ -221,7 +222,8 @@ a `ConversationFile` per file part. A file reaches a task inline or, once
 the server stored it, as an address: `read()` returns the bytes either way
 and keeps them on the object. A stored file is downloaded through a link,
 with no credentials added and never named by its address in an error or a
-log - the address is a download link that carries its own access.
+log: the address itself works only with authorization, and the link is
+issued on behalf of the turn's usage attribution.
 `aion.core.a2a` reads the parts of any message or artifact the same way
 (`text_of`, `data_of`, and `files_of` for its files as `ConversationFile`),
 and `answer_text(task)` gives the text a task answered with, wherever the

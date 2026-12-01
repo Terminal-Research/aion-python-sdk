@@ -7,11 +7,16 @@ and drives the agent. Nothing of that is repeated here.
 
 What stays the server's is everything the Runner is given:
 
-- the session service and the artifact service are the server's own, and
-  no memory service, credential service or plugin is passed;
+- the session, artifact and memory services are the server's own, and no
+  credential service is passed; the memory service is reached through
+  ``TurnMemoryService``, which keeps a gateway conversation's memory to that
+  conversation (``memory_owner``);
+- the agent runs in an ADK ``App``: the agent's own, when the agent was
+  given as one - its plugins, events compaction and context cache run with
+  it - or one the server makes around the agent;
 - every write to the session goes through ``TurnSessionService``, where the
   turn in progress decides whether an event is kept and prepares it, and
-  where a file the event carries inline is stored and kept as a link
+  where a file the event carries inline is stored and kept by its address
   (``session_files``);
 - the invocation context is ``AionInvocationContext``, carrying the Aion
   runtime context of the request;
@@ -24,16 +29,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Optional, Protocol
+from typing import Any, Optional, Protocol, Union
 
 from aion.adk.authoring.invocation import AionInvocationContext
 from aion.adk.server.execution.session_files import kept_in_session, with_content_of
+from aion.core.exceptions import AionError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
+from aion.server.agent.adapters import memory_owner
 from google.adk.agents import BaseAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App, ResumabilityConfig
 from google.adk.artifacts import BaseArtifactService
 from google.adk.events import Event
+from google.adk.memory import BaseMemoryService
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, Session
 
@@ -41,16 +49,20 @@ __all__ = [
     "APP_NAME",
     "RUN_CONFIG",
     "AionRunner",
+    "MemoryOwnerUnavailableError",
     "Turn",
+    "TurnMemoryService",
     "TurnSessionService",
     "build_runner",
     "running_turn",
+    "server_app",
 ]
 
 APP_NAME = "aion_agent"
-"""The name of the ADK ``App`` the agent is wrapped in. ADK requires an
-identifier there; sessions and artifacts are keyed by the Runner's
-``app_name``, which is the Aion agent id."""
+"""The name of the ADK ``App`` the agent runs in, whatever name the agent's
+own App has. ADK requires an identifier there; sessions, memory and
+artifacts are keyed by the Runner's ``app_name``, which is the Aion agent
+id."""
 
 RUN_CONFIG = RunConfig(
     response_modalities=["TEXT"],
@@ -67,6 +79,10 @@ class Turn(Protocol):
 
     def keeps(self, event: Event) -> bool:
         """Prepare ``event`` for the session; False leaves it out of the session."""
+
+    @property
+    def session_id(self) -> Optional[str]:
+        """The session the turn runs in - its A2A context - once the Runner has started it."""
 
 
 _TURN: ContextVar[Optional[Turn]] = ContextVar("aion_adk_turn", default=None)
@@ -95,7 +111,7 @@ class TurnSessionService(BaseSessionService):
     so one place decides what a session holds, whoever writes - the Runner,
     for the user's message and the agent's events, or the server, for what
     the agent sent through the thread. The session service is given a copy
-    of the event with its inline files stored and linked
+    of the event with its inline files stored and named by their address
     (``kept_in_session``); the event goes back to the writer as it was, and
     the invocation's session goes on with its content (``with_content_of``).
     """
@@ -182,6 +198,67 @@ class TurnSessionService(BaseSessionService):
         return [returned.get(id(event), event) for event in events]
 
 
+class MemoryOwnerUnavailableError(AionError, RuntimeError):
+    """A gateway conversation's memory was reached with no conversation to keep it under."""
+
+
+class TurnMemoryService(BaseMemoryService):
+    """The server's memory service as the Runner sees it: each call under the turn's memory owner.
+
+    The Runner names the memory by ``app_name`` and ``user_id``, the agent
+    and the conversation's state owner. A private conversation's memory is
+    its owner's, so the call goes on as it is. A gateway conversation's
+    state owner is shared by every conversation of the receiving agent in
+    its environment, so its memory is the conversation's own:
+    ``memory_owner`` of the state owner and the session the call names, or
+    else the session of the turn in progress. ADK's ``search_memory`` names
+    no session, so outside a turn of the server a gateway conversation's
+    memory is not reached: ``MemoryOwnerUnavailableError``.
+    """
+
+    def __init__(self, inner: BaseMemoryService) -> None:
+        self._inner = inner
+
+    @property
+    def inner(self) -> BaseMemoryService:
+        """The memory service every call is passed on to."""
+        return self._inner
+
+    async def add_session_to_memory(self, session: Session) -> None:
+        owner = memory_owner(session.user_id, session.id)
+        if owner != session.user_id:
+            session = session.model_copy(update={"user_id": owner})
+        await self._inner.add_session_to_memory(session)
+
+    async def search_memory(self, *, app_name: str, user_id: str, query: str) -> Any:
+        return await self._inner.search_memory(app_name=app_name, user_id=_owner(user_id), query=query)
+
+    async def add_events_to_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"], kwargs.get("session_id"))
+        await self._inner.add_events_to_memory(**kwargs)
+
+    async def add_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"])
+        await self._inner.add_memory(**kwargs)
+
+    async def delete_memory(self, **kwargs: Any) -> None:
+        kwargs["user_id"] = _owner(kwargs["user_id"])
+        await self._inner.delete_memory(**kwargs)
+
+
+def _owner(user_id: str, session_id: Optional[str] = None) -> str:
+    """The memory owner of a call for ``user_id``, in the session it names or else the turn's."""
+    turn = _TURN.get()
+    conversation = session_id or (turn.session_id if turn is not None else None)
+    try:
+        return memory_owner(user_id, conversation)
+    except ValueError as error:
+        raise MemoryOwnerUnavailableError(
+            "A conversation through Aion's gateway keeps its memory to itself, and this call names no "
+            "conversation: the memory is reachable only inside a turn of the server"
+        ) from error
+
+
 class AionRunner(Runner):
     """ADK's ``Runner`` whose invocations carry the Aion runtime context."""
 
@@ -203,45 +280,64 @@ class AionRunner(Runner):
         """
         self._app_name_alignment_hint = None
 
-    def _warn_uncached_agent_transfer(self) -> None:
-        """Skip ADK's advice to set a context cache for agents that transfer.
-
-        The server passes no context cache configuration, so the advice
-        cannot be followed here.
-        """
-
 
 def build_runner(
-        agent: BaseAgent,
+        agent: Union[BaseAgent, App, Any],
         *,
         app_name: str,
         session_service: BaseSessionService,
         artifact_service: Optional[BaseArtifactService],
+        memory_service: Optional[BaseMemoryService] = None,
 ) -> AionRunner:
     """Build the Runner that runs ``agent`` for the Aion agent ``app_name``.
+
+    The agent runs in an ADK ``App`` (``server_app``): its own, when it is
+    given as one, so the App's plugins, events compaction and context cache
+    run with it.
 
     Every invocation is resumable, as in an ADK ``App`` with
     ``ResumabilityConfig(is_resumable=True)``: a run that makes a
     long-running tool call - ``request_input``, a tool confirmation, a
-    ``LongRunningFunctionTool`` - stops there, and the reply resumes the same
-    invocation. Without it ADK calls the model again at once and the user is
-    never asked.
+    ``LongRunningFunctionTool`` whose function returns None - stops there,
+    and the reply resumes the same invocation. Without it ADK calls the
+    model again at once and the user is never asked. A long-running function
+    that returns a value does not stop the run: the value is the call's
+    response, as in ADK itself.
 
     Args:
-        agent: The root agent.
-        app_name: The Aion agent id; sessions and artifacts are keyed by it.
+        agent: The root agent or ADK ``Workflow``, or an ADK ``App`` whose
+            ``root_agent`` it is.
+        app_name: The Aion agent id; sessions, memory and artifacts are
+            keyed by it.
         session_service: The server's session service. The Runner writes
             through ``TurnSessionService`` around it.
         artifact_service: The server's artifact service.
+        memory_service: The server's memory service: what the agent keeps
+            for an owner across conversations, which ``load_memory``,
+            ``preload_memory`` and ``search_memory`` read. The agent writes
+            it itself, as in ADK - ``add_session_to_memory`` from a callback.
+            The Runner reaches it through ``TurnMemoryService``.
     """
-    app = App(
-        name=APP_NAME,
-        root_agent=agent,
-        resumability_config=ResumabilityConfig(is_resumable=True),
-    )
     return AionRunner(
-        app=app,
+        app=server_app(agent),
         app_name=app_name,
         session_service=TurnSessionService(session_service),
         artifact_service=artifact_service,
+        memory_service=TurnMemoryService(memory_service) if memory_service is not None else None,
     )
+
+
+def server_app(agent: Union[BaseAgent, App, Any]) -> App:
+    """The ADK ``App`` the server runs ``agent`` in.
+
+    An App given as the agent is kept whole - its root agent, plugins,
+    events compaction and context cache, and whatever else ADK adds to it -
+    except its name, ``APP_NAME``, and resumability, which is always on.
+    An agent or a Workflow given alone runs in an App of its own with
+    nothing else set: ADK runs a Workflow root as it runs one given to the
+    Runner as its ``node``.
+    """
+    resumable = ResumabilityConfig(is_resumable=True)
+    if isinstance(agent, App):
+        return agent.model_copy(update={"name": APP_NAME, "resumability_config": resumable})
+    return App(name=APP_NAME, root_agent=agent, resumability_config=resumable)

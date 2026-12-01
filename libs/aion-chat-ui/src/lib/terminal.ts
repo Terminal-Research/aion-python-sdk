@@ -1,5 +1,20 @@
 import ansiEscapes from "ansi-escapes";
 
+/**
+ * The column count of the terminal Ink renders to, else of the process's stdout, else `fallback`.
+ *
+ * Ink types its stdout as a plain writable stream; the column count is a
+ * property of the terminal stream behind it, read when it has one.
+ */
+export function terminalColumns(stdout: NodeJS.WritableStream | undefined, fallback: number): number {
+	return (stdout as NodeJS.WriteStream | undefined)?.columns ?? process.stdout.columns ?? fallback;
+}
+
+/** Whether the stream Ink renders to is a terminal. */
+export function isTerminal(stdout: NodeJS.WritableStream | undefined): boolean | undefined {
+	return (stdout as NodeJS.WriteStream | undefined)?.isTTY;
+}
+
 export interface TerminalClearRequest {
 	isTTY: boolean | undefined;
 	terminalType: string | undefined;

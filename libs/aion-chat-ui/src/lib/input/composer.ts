@@ -248,12 +248,86 @@ export function deleteComposerTextForward(
 	);
 }
 
+/**
+ * Where a word ends, as the shell sees it: `word` is a run of letters and
+ * digits, as Alt+Backspace, Alt+D and Alt+Left/Right take it, and
+ * `whitespace` everything up to a space, as Ctrl+W takes it.
+ */
+export type ComposerWordBoundary = "word" | "whitespace";
+
+function isWordPart(segment: string, boundary: ComposerWordBoundary): boolean {
+	return boundary === "word" ? /^[\p{L}\p{N}]/u.test(segment) : !/^\s/u.test(segment);
+}
+
+/** The cursor at the start of the word before `cursor`, past the separators between them. */
+function previousWordStart(draft: string, cursor: number, boundary: ComposerWordBoundary): number {
+	const segments = getGraphemeSegments(draft).filter(({ index }) => index < cursor);
+	let position = segments.length;
+	while (position > 0 && !isWordPart(segments[position - 1]!.segment, boundary)) position--;
+	while (position > 0 && isWordPart(segments[position - 1]!.segment, boundary)) position--;
+	return position < segments.length ? segments[position]!.index : cursor;
+}
+
+/** The cursor at the end of the word after `cursor`, past the separators before it. */
+function nextWordEnd(draft: string, cursor: number): number {
+	const segments = getGraphemeSegments(draft).filter(({ index }) => index >= cursor);
+	let position = 0;
+	while (position < segments.length && !isWordPart(segments[position]!.segment, "word")) position++;
+	while (position < segments.length && isWordPart(segments[position]!.segment, "word")) position++;
+	return position < segments.length ? segments[position]!.index : draft.length;
+}
+
+/** Delete the word before the cursor and the separators after it. */
+export function deleteComposerWordBackward(
+	state: ComposerInputState,
+	boundary: ComposerWordBoundary = "word"
+): ComposerInputState {
+	const cursor = normalizeCursor(state.draft, state.cursor);
+	const start = previousWordStart(state.draft, cursor, boundary);
+	if (start === cursor) {
+		return resetPreferredColumn(state, cursor);
+	}
+
+	return createComposerInputState(
+		`${state.draft.slice(0, start)}${state.draft.slice(cursor)}`,
+		start
+	);
+}
+
+/** Delete the separators after the cursor and the word that follows them. */
+export function deleteComposerWordForward(
+	state: ComposerInputState
+): ComposerInputState {
+	const cursor = normalizeCursor(state.draft, state.cursor);
+	const end = nextWordEnd(state.draft, cursor);
+	if (end === cursor) {
+		return resetPreferredColumn(state, cursor);
+	}
+
+	return createComposerInputState(
+		`${state.draft.slice(0, cursor)}${state.draft.slice(end)}`,
+		cursor
+	);
+}
+
+/** Move the cursor to the start of the previous word, or to the end of the next one. */
+export function moveComposerCursorByWord(
+	state: ComposerInputState,
+	direction: -1 | 1
+): ComposerInputState {
+	const cursor = normalizeCursor(state.draft, state.cursor);
+	return resetPreferredColumn(
+		state,
+		direction < 0 ? previousWordStart(state.draft, cursor, "word") : nextWordEnd(state.draft, cursor)
+	);
+}
+
 export function isComposerBackwardDeleteKey(key: {
 	backspace: boolean;
 	delete: boolean;
 }): boolean {
-	// Ink 6 reports the DEL byte emitted by most Backspace keys as `delete`.
-	// Its public key object cannot distinguish that byte from forward Delete.
+	// Backspace arrives as `backspace`, the forward Delete key as `delete`;
+	// no key deletes forward in the composer, so both delete backward.
 	return key.backspace || key.delete;
 }
 

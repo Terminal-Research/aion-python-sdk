@@ -28,7 +28,7 @@ class TraceabilityExtensionV1(A2ABaseModel):
 
     Implements W3C trace context propagation (traceparent/tracestate/baggage).
 
-    Spec: https://docs.aion.to/extensions/aion/traceability/1.0.0
+    Spec: https://docs.aion.to/a2a/extensions/aion/traceability/1.0.0
     """
 
     version: Literal["1.0.0"] = Field(

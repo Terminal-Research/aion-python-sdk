@@ -20,6 +20,7 @@ import {
 	getComposerDraftRows
 } from "../lib/input/composer.js";
 import { COMPOSER_THEME } from "../lib/theme.js";
+import { terminalColumns } from "../lib/terminal.js";
 
 const INPUT_BACKGROUND = COMPOSER_THEME.background;
 const INPUT_FOREGROUND = COMPOSER_THEME.foreground;
@@ -64,6 +65,8 @@ export interface ChatComposerProps {
 	slashCommands: readonly ComposerMenuItem[];
 	selectedSlashCommandIndex: number;
 	slashMenuVisible: boolean;
+	/** The line shown in place of the command menu when no command in it matches the draft. */
+	slashHint?: string;
 	slashSubmenu?: SlashSubmenuView;
 }
 
@@ -199,12 +202,13 @@ export function ChatComposer({
 	slashCommands,
 	selectedSlashCommandIndex,
 	slashMenuVisible,
+	slashHint,
 	slashSubmenu
 }: ChatComposerProps): React.JSX.Element {
 	const { stdout } = useStdout();
 	const cursorAnchorRef = useRef<DOMElement | null>(null);
 	const [viewportWidth, setViewportWidth] = useState(
-		stdout?.columns ?? process.stdout.columns ?? 80
+		terminalColumns(stdout, 80)
 	);
 	const controls = buildControls(draft.length > 0).join("  •  ");
 	const footerLabel = `${
@@ -241,7 +245,7 @@ export function ChatComposer({
 
 	useEffect(() => {
 		const handleResize = (): void => {
-			setViewportWidth(stdout?.columns ?? process.stdout.columns ?? 80);
+			setViewportWidth(terminalColumns(stdout, 80));
 		};
 
 		handleResize();
@@ -414,6 +418,11 @@ export function ChatComposer({
 							{index === selectedFileSuggestionIndex ? "› " : "  "}{label}
 						</Text>
 					))}
+				</Box>
+			) : null}
+			{showSlashList && slashCommands.length === 0 && slashHint ? (
+				<Box>
+					<Text color={SECONDARY_TEXT}>{MENU_INDENT}{slashHint}</Text>
 				</Box>
 			) : null}
 			{showSlashList ? (

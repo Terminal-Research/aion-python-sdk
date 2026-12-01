@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from a2a.types import Message, Part, Role
+from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus
 from google.adk.events import Event
 from google.genai import types
 from google.protobuf import json_format
@@ -13,9 +13,13 @@ from aion.adk.server.execution.pause import (
     DEFAULT_QUESTION,
     INPUT_CALL,
     PendingCall,
+    answered_call,
+    asked_call_id,
     paused_on,
     reply_content,
+    task_waiting_calls,
     waiting_call,
+    waiting_calls,
 )
 from aion.core.constants.a2a import (
     CARD_ACTION_EVENT_PAYLOAD_SCHEMA_V1,
@@ -121,6 +125,120 @@ class TestWaitingCall:
         ]
 
         assert waiting_call(events).call_id == "second"
+
+    def test_calls_waiting_at_once_are_asked_one_at_a_time(self):
+        """Branches asked together: the newest first, then the one before it once that is answered."""
+        asked = [_call_event(INPUT_CALL, {}, call_id="first"), _call_event(INPUT_CALL, {}, call_id="second")]
+
+        assert waiting_call(asked).call_id == "second"
+        assert waiting_call([*asked, _response_event(INPUT_CALL, call_id="second")]).call_id == "first"
+        assert waiting_call(
+            [*asked, _response_event(INPUT_CALL, call_id="second"), _response_event(INPUT_CALL, call_id="first")]
+        ) is None
+
+    def test_the_calls_of_one_invocation_alone(self):
+        other = _call_event(INPUT_CALL, {}, call_id="elsewhere")
+        other.invocation_id = "inv-0"
+        events = [other, _call_event(INPUT_CALL, {}, call_id="here")]
+
+        assert waiting_call(events, invocation_id="inv-1").call_id == "here"
+        assert waiting_call([other], invocation_id="inv-1") is None
+        assert waiting_call([other]).call_id == "elsewhere"
+
+
+class TestAskedCallId:
+    """The call a waiting task's question asks, wherever the server keeps the question."""
+
+    @staticmethod
+    def _question(call_id: str | None) -> Message:
+        question = Message(message_id="q-1", role=Role.ROLE_AGENT, parts=[Part(text="Which city?")])
+        if call_id is not None:
+            question.metadata.update({"interruptId": call_id})
+        return question
+
+    def test_the_question_in_the_tasks_status(self):
+        task = Task(id="t-1", status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED, message=self._question("call-9")))
+
+        assert asked_call_id(task) == "call-9"
+
+    def test_the_question_the_reply_moved_into_the_history(self):
+        """With the reply, the question is the agent's last message of the history, before the reply."""
+        task = Task(
+            id="t-1",
+            status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED),
+            history=[_message("go"), self._question("call-9"), _message("Kyiv")],
+        )
+
+        assert asked_call_id(task) == "call-9"
+
+    def test_a_question_without_an_interrupt_id_names_no_call(self):
+        """An outbox Task's question is no call of the framework's."""
+        task = Task(id="t-1", status=TaskStatus(state=TaskState.TASK_STATE_INPUT_REQUIRED, message=self._question(None)))
+
+        assert asked_call_id(task) is None
+
+    def test_no_task_names_no_call(self):
+        assert asked_call_id(None) is None
+        assert asked_call_id(Task(id="t-1", history=[_message("go")])) is None
+
+
+class TestTaskWaitingCalls:
+    """The calls a task waits on: those of the invocation its question asks from."""
+
+    @staticmethod
+    def _call_of(invocation_id: str, call_id: str) -> Event:
+        event = _call_event(CONFIRMATION_CALL, {}, call_id=call_id)
+        event.invocation_id = invocation_id
+        return event
+
+    def test_a_call_another_task_left_waiting_is_not_this_tasks(self):
+        """A cancelled task's confirmation still waits in the session; the later task's reply does not answer it."""
+        events = [self._call_of("inv-cancelled", "deploy"), self._call_of("inv-now", "question")]
+
+        assert [call.call_id for call in task_waiting_calls(events, "question")] == ["question"]
+
+    def test_the_calls_one_invocation_asked_at_once_wait_together(self):
+        events = [
+            self._call_of("inv-cancelled", "deploy"),
+            self._call_of("inv-now", "first"),
+            self._call_of("inv-now", "second"),
+        ]
+
+        assert [call.call_id for call in task_waiting_calls(events, "second")] == ["first", "second"]
+
+    def test_a_task_whose_question_names_no_call_waits_on_none(self):
+        """A task the outbox left waiting resumes as an ordinary turn, whatever else waits in the session."""
+        assert task_waiting_calls([self._call_of("inv-cancelled", "deploy")], None) == []
+
+    def test_a_task_whose_call_was_answered_waits_on_none(self):
+        events = [
+            self._call_of("inv-cancelled", "deploy"),
+            self._call_of("inv-now", "question"),
+            _response_event(CONFIRMATION_CALL, call_id="question"),
+        ]
+
+        assert task_waiting_calls(events, "question") == []
+
+
+class TestAnsweredCall:
+    """The waiting call a reply answers: the one it names under ``interruptId``, else the one asked."""
+
+    WAITING = waiting_calls([_call_event(INPUT_CALL, {}, call_id="first"), _call_event(INPUT_CALL, {}, call_id="second")])
+
+    @staticmethod
+    def _naming(call_id: str) -> Message:
+        message = _message("yes")
+        message.metadata.update({"interruptId": call_id})
+        return message
+
+    def test_a_reply_naming_no_call_answers_the_one_asked(self):
+        assert answered_call(self.WAITING, _message("yes")).call_id == "second"
+
+    def test_a_reply_answers_the_waiting_call_it_names(self):
+        assert answered_call(self.WAITING, self._naming("first")).call_id == "first"
+
+    def test_a_reply_naming_a_call_that_does_not_wait_answers_none(self):
+        assert answered_call(self.WAITING, self._naming("gone")) is None
 
 
 class TestQuestion:

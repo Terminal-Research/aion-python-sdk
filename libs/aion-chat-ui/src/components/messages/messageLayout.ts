@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStdout } from "ink";
+import { terminalColumns } from "../../lib/terminal.js";
 
 function findSoftBreakIndex(value: string, width: number): number | undefined {
 	const searchEnd = Math.min(value.length - 1, width);
@@ -54,12 +55,12 @@ export function wrapToWidth(value: string, width: number): string[] {
 export function useTerminalWidth(): number {
 	const { stdout } = useStdout();
 	const [viewportWidth, setViewportWidth] = useState(
-		stdout?.columns ?? process.stdout.columns ?? 80
+		terminalColumns(stdout, 80)
 	);
 
 	useEffect(() => {
 		const handleResize = (): void => {
-			setViewportWidth(stdout?.columns ?? process.stdout.columns ?? 80);
+			setViewportWidth(terminalColumns(stdout, 80));
 		};
 
 		handleResize();

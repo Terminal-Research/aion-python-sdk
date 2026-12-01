@@ -14,7 +14,8 @@ resume is not the failure ``fail`` covers: the task has already been paused,
 stored and taken on again, and it is that history the closing task has to
 keep while it reports the crash.
 
-ADK has no interrupt primitive, so these scenarios run on LangGraph only.
+A reply answers only the question of the task it is sent to: a question a
+cancelled task of the same context left behind stays unanswered.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from a2a.types import TaskState
 
 from tests.scenarios.commands import (
     FAIL_MESSAGE,
+    OUTBOX_PAUSE_QUESTION,
     ask_answer_text,
     ask_question,
     ask_twice_answer_text,
@@ -111,6 +113,32 @@ async def test_the_question_and_the_final_reply_each_end_the_history_once(
     without_history = await client.get_task(closing.task_id, history_length=0)
     assert list(without_history.history) == []
     assert without_history.status.message.message_id == ids[-1]
+
+
+@pytest.mark.command("ask")
+async def test_a_reply_answers_only_the_question_of_its_own_task(client: ScenarioClient) -> None:
+    """A question of a cancelled task is not answered by the reply to a later task of the context.
+
+    The first task pauses on ``ask`` and is cancelled while it waits. A later
+    task of the same context asks through the outbox, with no interrupt
+    behind it, and the reply to that task runs as its next turn: the
+    cancelled question stays unanswered.
+    """
+    cancelled = final_task(await client.send("ask"))
+    assert cancelled.state == "INPUT_REQUIRED"
+    assert (await client.cancel(cancelled.task_id)).status.state == TaskState.TASK_STATE_CANCELED
+
+    asked = final_task(await client.send("outbox-pause", context_id=cancelled.context_id))
+    assert asked.state == "INPUT_REQUIRED"
+    assert asked.task_id != cancelled.task_id
+    assert OUTBOX_PAUSE_QUESTION in asked.text
+
+    replied = await client.send("echo answered", task_id=asked.task_id, context_id=asked.context_id)
+
+    assert final_task(replied).state == "COMPLETED"
+    texts = reply_texts(replied)
+    assert echo_text("answered") in texts
+    assert ask_answer_text("echo answered") not in texts
 
 
 @pytest.mark.command("ask-twice")

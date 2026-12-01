@@ -2,11 +2,15 @@
 
 ADK pauses a run on a long-running tool call: a call whose id is in the
 event's ``long_running_tool_ids`` and which no function response has
-answered yet. ``LongRunningFunctionTool``, the built-in ``request_input``
-tool, ``tool_context.request_confirmation`` (``adk_request_confirmation``)
-and ``tool_context.request_credential`` (``adk_request_credential``) all
-end that way. The agent returns, and the call waits in the session until a
-function response with its id arrives.
+answered yet. A ``LongRunningFunctionTool`` whose function returns None,
+the built-in ``request_input`` tool, ``tool_context.request_confirmation``
+(``adk_request_confirmation``) and ``tool_context.request_credential``
+(``adk_request_credential``) all end that way, and so does a workflow node
+that yields ``RequestInput`` or asks for confirmation
+(``adk_request_input``). The agent returns, and the
+call waits in the session until a function response with its id arrives.
+A long-running function that returns a value answers its own call, so the
+run goes on without a pause, as in ADK itself.
 
 On the A2A side the pause looks the way a LangGraph ``interrupt()`` does:
 ``INPUT_REQUIRED`` with a text part asking the question, a data part with
@@ -35,6 +39,13 @@ The question states what its answer may be as a JSON Schema
 resumes: ``request_input``'s own ``response_schema``, and for a confirmation
 either ``ToolConfirmation`` or a string. Any other call states none.
 
+Several calls can wait at once - the branches of a workflow, or of a
+``ParallelAgent``, each asking - and they are asked one at a time, the
+newest first (``waiting_calls``). A reply answers the call it names under
+``interruptId``, and the one asked when it names none (``answered_call``);
+the executor checks it against that call's schema before the run resumes,
+since the server checks a reply against the asked question's alone.
+
 The files the reply carries follow the function response in the same
 content, so the agent's model reads them with the answer.
 """
@@ -45,9 +56,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from a2a.types import Message
+from a2a.types import Message, Role, Task
 from aion.adk.server.transformers.a2a_to_adk import file_part
-from aion.core.a2a import Reply, reply_of
+from aion.core.a2a import Reply, named_question_id, reply_of
 from google.adk.events import Event
 from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
@@ -59,9 +70,13 @@ __all__ = [
     "DEFAULT_QUESTION",
     "INPUT_CALL",
     "PendingCall",
+    "answered_call",
+    "asked_call_id",
     "paused_on",
     "reply_content",
+    "task_waiting_calls",
     "waiting_call",
+    "waiting_calls",
 ]
 
 # The names ADK gives the calls its own pausing tools make.
@@ -156,21 +171,93 @@ def paused_on(last_events: Sequence[Event]) -> Optional[PendingCall]:
     return None
 
 
-def waiting_call(events: Iterable[Event]) -> Optional[PendingCall]:
-    """The long-running call a session still waits on, or None.
+def waiting_calls(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> list[PendingCall]:
+    """The long-running calls a session still waits on, oldest first.
 
-    The newest such call wins; a call is answered once a function response
-    with its id is in the session after it.
+    A call is answered once a function response with its id is in the
+    session after it. Several calls can wait at once - the branches of a
+    workflow, or of a ``ParallelAgent``, each asking - and they are asked
+    one at a time: the newest one still waiting first, and the one before
+    it once that is answered.
+
+    Args:
+        events: The session's events, oldest first.
+        invocation_id: Only the calls of this invocation; every call when None.
     """
-    pending: Optional[PendingCall] = None
+    pending: dict[str, PendingCall] = {}
     for event in events:
         for response in event.get_function_responses():
-            if pending is not None and response.id == pending.call_id:
-                pending = None
-        calls = _long_running_calls(event)
-        if calls:
-            pending = calls[-1]
-    return pending
+            pending.pop(response.id, None)
+        for call in _long_running_calls(event):
+            if invocation_id is None or call.invocation_id == invocation_id:
+                pending[call.call_id] = call
+    return list(pending.values())
+
+
+def waiting_call(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> Optional[PendingCall]:
+    """The long-running call a session waits on that is asked next - the newest of ``waiting_calls`` - or None."""
+    pending = waiting_calls(events, invocation_id=invocation_id)
+    return pending[-1] if pending else None
+
+
+def asked_call_id(task: Optional[Task]) -> Optional[str]:
+    """The id of the call a waiting task's question asks - its ``interruptId`` - or None when it names none.
+
+    The question is the task's status message while the task waits. Once the
+    reply has reached the task the server keeps the question in its history
+    instead, where it is the agent's last message.
+
+    Args:
+        task: The task the reply continues, or None for a new one.
+    """
+    if task is None:
+        return None
+    if task.status.HasField("message"):
+        return named_question_id(task.status.message)
+    question = next((message for message in reversed(task.history) if message.role == Role.ROLE_AGENT), None)
+    return named_question_id(question)
+
+
+def task_waiting_calls(events: Iterable[Event], asked_id: Optional[str]) -> list[PendingCall]:
+    """The calls a task that waits for input waits on, oldest first.
+
+    A task waits on the run it paused: the call its question asks, which the
+    question names under ``interruptId``, and every other call of the same
+    invocation still waiting - the branches of a workflow, or of a
+    ``ParallelAgent``, that asked at once. The calls of other invocations
+    belong to other tasks of the session, a cancelled one's among them, and
+    a reply to this task never answers them. A task whose question names no
+    waiting call - one an outbox Task left waiting - waits on none.
+
+    Args:
+        events: The session's events, oldest first.
+        asked_id: The ``interruptId`` of the task's question
+            (``asked_call_id``), or None when it has none.
+    """
+    if asked_id is None:
+        return []
+    pending = waiting_calls(events)
+    asked = next((call for call in pending if call.call_id == asked_id), None)
+    if asked is None:
+        return []
+    return [call for call in pending if call.invocation_id == asked.invocation_id]
+
+
+def answered_call(waiting: Sequence[PendingCall], message: Optional[Message]) -> Optional[PendingCall]:
+    """The waiting call ``message`` answers, or None when it names a call that does not wait.
+
+    A reply names the call it answers by the call's id under ``interruptId``,
+    the id its question carries; one that names none answers the call asked,
+    the newest one waiting.
+
+    Args:
+        waiting: The calls the session waits on, oldest first (``waiting_calls``).
+        message: The user's A2A message.
+    """
+    named = named_question_id(message)
+    if named is None:
+        return waiting[-1] if waiting else None
+    return next((call for call in waiting if call.call_id == named), None)
 
 
 def _response(call: PendingCall, reply: Reply) -> dict[str, Any]:

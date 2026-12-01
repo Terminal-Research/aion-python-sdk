@@ -1,0 +1,46 @@
+# Changelog
+
+`@terminal-research/aion` is released together with the Python package
+[`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
+
+## 0.2.1 (2026-12-01)
+
+### Features
+
+* offer an update only when the latest release changed the CLI since the installed version, and link to the CLI's changelog at that release
+* open the terminal chat with `aio chat`, and send one message and print the reply with `aio run`
+* install workspace skills by name or UUID with `aio skills`, choose a publisher when names match, and pin or update releases; the installations are shared with the Python `aion`
+* choose a workspace in the chat and in `aio run`, switch it during a chat, and keep saved conversations per workspace
+* sign in with `aio login`, keep settings per environment, and point the chat at a custom development API origin
+* find A2A agents and Aion Chat agents together, and remember the chosen agent and conversation between sessions
+* check npm for a newer version when a chat starts and offer to install it, with its release notes and a choice to skip that version
+* clear the conversation with `/clear`, copy the last answer with `/copy`, leave with `/exit`, and mention files with `#`
+* delete and move by word as in the shell: Alt+Backspace and Ctrl+W delete the word before the cursor, Alt+D the word after it, and Alt+Left/Right move by word ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
+* show under the composer what Enter does with a command the menu does not list: run it, say how it is called, or say that there is no such command ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
+* recall what was sent before with Up and Down, each entry once where it was last sent; the latest 500 are kept in `~/.config/aion/chat-history.jsonl`, and `AION_CHAT_HISTORY=0` keeps none ([#229](https://github.com/Terminal-Research/aion-python-sdk/pull/229))
+* render Markdown in the scrollback, move the cursor in the composer, wrap long lines, and show how long the agent has been working
+* stream answers in sections and show the agent's thinking apart from its answer
+* send a welcome when a conversation starts in a new context
+* talk to agents over A2A 1.0
+* write a log of every chat session and run
+
+### Bug Fixes
+
+* keep the saved conversations and the session logs, which hold the chat's messages, readable by their owner alone; a conversation saved before becomes so when it is next saved ([#230](https://github.com/Terminal-Research/aion-python-sdk/pull/230))
+* keep the chat from freezing and running out of memory after `/clear` or a change of workspace
+* ask to sign in again after an authentication failure
+* keep newer skill installations intact during recovery, and finish bulk updates when a skill becomes unavailable
+* act on what was typed when a key follows it at once: Enter right after `@agent` could reach the composer as it was before the mention, and neither switch the agent nor stop the reply still running ([#228](https://github.com/Terminal-Research/aion-python-sdk/pull/228))
+
+### Documentation
+
+* describe the commands with examples on the npm page, and leave the details to docs.aion.to
+
+### Miscellaneous Chores
+
+* declare the MIT license in the package manifest, as the repository has it
+* run on Ink 8 and React 19.3 ([#228](https://github.com/Terminal-Research/aion-python-sdk/pull/228))
+
+## 0.1.2 (2026-04-21)
+
+First release on npm.

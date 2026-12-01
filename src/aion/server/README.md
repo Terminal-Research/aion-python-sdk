@@ -62,9 +62,14 @@ ADK's session `user_id` - belongs to the conversation (`StateScope`). A
 private conversation is its caller's, and its state owner is that same owner.
 A conversation Aion routes through its gateway, named by a verified
 invocation token, is shared: its state is keyed by the receiving agent
-identity and the edge environment (`aion.gateway:<identity>:<edge>`), so every
-participant's turn sees the same memory, while each task - reading,
-continuing, cancelling it, its push configs - stays its initiator's. Context
+identity and the edge environment (`aion.gateway:<identity>:<edge>`) and the
+context, so every participant's turn sees the same conversation, while each
+task - reading, continuing, cancelling it, its push configs - stays its
+initiator's. What an agent keeps across conversations - a LangGraph store,
+an ADK memory service - is its caller's for a private conversation, in all
+of their conversations, and the conversation's own for a gateway one
+(`memory_owner`): every conversation of the receiving agent in its
+environment, with any user, shares that state owner. Context
 admission keeps a context private or shared, never both (see below).
 A custom resolver is passed to the agent:
 `AionAgent.from_adapter(..., owner_resolver=...)`; it receives the request's
@@ -349,13 +354,15 @@ caller is bound, that is all. Removing the last one makes the deletion durable:
 the reservation becomes `deleting`, and no message is admitted into the context
 until it ends. Then every active task of the context, whoever owns it, is
 cancelled through the ordinary cancellation path, in groups of ten; once all
-are terminal the framework state - LangGraph checkpoints, ADK sessions - is
-deleted under the context holder's state scope, and the tasks, their messages,
-artifacts, versions, journal events (`task_events`) and push configurations,
-the ADK artifact version numbers given in the context and the bindings are
-removed in one storage step. The reservation becomes `deleted`, and the next
+are terminal the framework state - LangGraph checkpoints, ADK sessions and
+the version numbers ADK's artifact service gave - is deleted under the
+context holder's state scope, and the tasks, their messages, artifacts,
+versions, journal events (`task_events`), push configurations and the bindings
+are removed in one storage step. The reservation becomes `deleted`, and the next
 message with that context ID reserves it afresh: a new conversation, with
-nothing of the old one.
+nothing of the old one. What a framework keeps for the user rather than the
+conversation - a LangGraph graph's store, an ADK agent's memory and its
+`user:` state - stays.
 
 **Retention.** A context keeps its whole history for as long as it lives:
 every task, with its messages, artifacts, versions and journal events, and
@@ -642,7 +649,9 @@ and push subscribers all get them:
   artifact and every later one extend it.
 - `aion:reaction` is the agent's latest reaction to a message.
 - `aion:assistant-answer` is given to a task that completes having produced
-  no other artifact in any of its turns: the content of the last message
+  no result in any of its turns - no artifact but its thoughts
+  (`aion:thinking-delta`) and reactions (`aion:reaction`), which are not
+  results (`is_result_artifact`): the content of the last message
   the agent sent in the completing turn, without the message's routing
   target, and that message's id in `aion:sourceMessageId`. A completed task
   without such a message gets none, and the server logs a warning. A failed
@@ -669,7 +678,10 @@ records without a running version, invocation distribution, or trace.
 The model clients' loggers (`LiteLLM`, `LiteLLM Proxy`, `LiteLLM Router` and
 `openai`) are held at `WARNING` whatever `LOG_LEVEL` says: below it they print
 every model request whole, the conversation, its files as base64 and the
-attribution token. Every file the server stores is logged once at `INFO` -
+attribution token. So are the HTTP client's (`httpx`, `httpcore`): at `INFO`
+they print every request's full URL, a stored file's download link with its
+grant among them, and a handler the agent adds itself would print it. Every
+file the server stores is logged once at `INFO` -
 whose it is (`inbound` or `agent`), its name, type and size, the file and
 version the storage service gave it, and the task and context - without its
 link, which carries its own access. A file downloaded because it was not in

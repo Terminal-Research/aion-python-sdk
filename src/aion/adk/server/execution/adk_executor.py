@@ -1,10 +1,11 @@
 """The ADK framework executor: runs an agent through ADK's Runner on the server's own services."""
 
+import asyncio
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING, Union
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 from aion.server.agent.adapters import (
@@ -14,19 +15,25 @@ from aion.server.agent.adapters import (
 )
 from aion.server.agent.exceptions import ExecutionError
 from aion.core.config.models import AgentConfig
+from google.adk.agents import BaseAgent
+from google.adk.apps import App
 from google.adk.artifacts import BaseArtifactService
+from google.adk.memory import BaseMemoryService
 from google.adk.sessions import Session, BaseSessionService
 
 from aion.adk.server.artifacts import ArtifactServiceFactory
 from aion.adk.server.artifacts.backends.a2a import A2AArtifactService
 from aion.adk.server.constants import DEFAULT_USER_ID
+from aion.adk.server.memory import MemoryServiceFactory
 from aion.adk.server.session import SessionServiceFactory
 from aion.adk.server.transformers.a2a_to_adk import ADKTransformer
+from aion.server.a2a.replies import reply_mismatch
 from aion.server.a2a.utils import empty_input_warning, extract_input_preview
+from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
 from .event_converter import ADKToA2AEventConverter
-from .pause import CREDENTIAL_CALL, reply_content, waiting_call
+from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, reply_content, task_waiting_calls
 from .result_handler import ADKExecutionResultHandler
 from .runner import AionRunner, build_runner
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
@@ -47,27 +54,45 @@ logger = logging.getLogger(__name__)
 class ADKExecutor(AgentFrameworkExecutor):
     """The framework executor that runs an ADK agent through ADK's ``Runner``.
 
-    The Runner is given the server's session service and artifact service
-    and nothing else (``runner.build_runner``); what a turn leaves in the
-    session is decided by the turn's ``ADKStreamExecutor``.
+    The Runner is given the server's session, artifact and memory services,
+    and runs the agent in its ADK ``App`` (``runner.build_runner``); what a
+    turn leaves in the session is decided by the turn's ``ADKStreamExecutor``.
+    The Runners are closed with the executor (``aclose``), at the end of a
+    server shutdown.
     """
 
     framework = "adk"
 
     def __init__(
             self,
-            agent: Any,
+            agent: Union[BaseAgent, App, Any],
             config: AgentConfig,
             session_service: Optional[BaseSessionService] = None,
             artifact_service: Optional[BaseArtifactService] = None,
             result_handler: Optional[ADKExecutionResultHandler] = None,
+            memory_service: Optional[BaseMemoryService] = None,
     ):
         self.agent = agent
         self.config = config
         self._session_service = session_service or SessionServiceFactory().create()
         self._artifact_service = artifact_service or ArtifactServiceFactory.create()
+        self._memory_service = memory_service or MemoryServiceFactory.create()
         self._result_handler = result_handler or ADKExecutionResultHandler()
         self._runners: dict[str, AionRunner] = {}
+
+    async def aclose(self) -> None:
+        """Close every Runner built here: the App's plugins, the agent's toolsets, the session writes.
+
+        ADK's ``Runner.close`` closes the toolsets of the agent and its
+        sub-agents - an MCP toolset's connection among them - and the App's
+        plugins, and flushes the session service. A Runner that fails to
+        close is logged; the others are closed all the same.
+        """
+        runners, self._runners = list(self._runners.values()), {}
+        results = await asyncio.gather(*(runner.close() for runner in runners), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                logger.error("Closing an ADK Runner failed", exc_info=result)
 
     def _runner(self, agent_id: str) -> AionRunner:
         """The Runner for the Aion agent ``agent_id``, built once and kept."""
@@ -78,6 +103,7 @@ class ADKExecutor(AgentFrameworkExecutor):
                 app_name=agent_id,
                 session_service=self._session_service,
                 artifact_service=self._artifact_service,
+                memory_service=self._memory_service,
             )
             self._runners[agent_id] = runner
         return runner
@@ -111,10 +137,20 @@ class ADKExecutor(AgentFrameworkExecutor):
         The turn is one run of ADK's Runner. A turn that resumes a task
         paused on a long-running tool call answers that call: the user's
         message becomes its function response, and the Runner resumes the
-        invocation the call belongs to. Any other turn is the user's message
-        in a new invocation, answered by the agent the Runner picks: the
-        root agent, or the sub-agent that spoke last and may hand the
-        conversation back (``transfer_to_agent``).
+        invocation the call belongs to. Only the calls of the invocation the
+        task's question asks from are answered (``task_waiting_calls``): a
+        call another task of the session left waiting, a cancelled task's
+        among them, is never answered by this task's reply. Any other turn
+        is the user's message in a new invocation, answered by the agent the
+        Runner picks: the root agent, or the sub-agent that spoke last and
+        may hand the conversation back (``transfer_to_agent``).
+
+        When several calls wait, the message answers the one it names under
+        ``interruptId`` (``answered_call``). The run does not resume, and the
+        task waits with a question again, when the message names a call that
+        no longer waits - the call asked next is asked again - or when its
+        value does not match the named call's ``responseSchema``, which the
+        server checked no reply against - that call is asked again.
         """
         task_id = context.task_id or str(uuid.uuid4())
         context_id = ADKTransformer.to_session_id(config) or str(uuid.uuid4())
@@ -133,12 +169,19 @@ class ADKExecutor(AgentFrameworkExecutor):
 
             scope = config.require_state_scope()
             session = await self._get_or_create_session(config, context_id)
-            waiting = waiting_call(session.events) if resuming else None
-            if waiting is not None:
-                new_message = reply_content(waiting, context.message)
-                invocation_id = waiting.invocation_id or None
+            waiting = (
+                task_waiting_calls(session.events, asked_call_id(context.current_task)) if resuming else []
+            )
+            answered = answered_call(waiting, context.message) if waiting else None
+            asked_again = self._asked_again(waiting, answered, context) if waiting else None
+            if asked_again is not None:
+                yield converter.generate_pause(asked_again)
+                return
+            if answered is not None:
+                new_message = reply_content(answered, context.message)
+                invocation_id = answered.invocation_id or None
                 logger.info(
-                    f"Answering the paused call {waiting.name} of {waiting.author}: "
+                    f"Answering the paused call {answered.name} of {answered.author}: "
                     f"context_id={context_id}"
                 )
             else:
@@ -169,6 +212,32 @@ class ADKExecutor(AgentFrameworkExecutor):
             raise ExecutionError(f"Failed to stream agent: {e}") from e
         finally:
             self._forget_turn_artifacts(config, context_id)
+
+    @staticmethod
+    def _asked_again(
+            waiting: list[PendingCall],
+            answered: Optional[PendingCall],
+            context: "RequestContext",
+    ) -> Optional[PendingCall]:
+        """The call whose question the task asks again instead of resuming, or None when the reply answers it.
+
+        A reply that names a call which no longer waits leaves the calls as
+        they are, and the call asked next is asked again; one whose value
+        does not match the answered call's ``responseSchema`` asks that call
+        again, as ADK would refuse it when the run resumes.
+        """
+        if answered is None:
+            logger.warning(
+                f"The message answers call {named_question_id(context.message)!r}, which is not waiting; "
+                f"asking call {waiting[-1].call_id!r} again"
+            )
+            return waiting[-1]
+        schema = answered.response_schema
+        mismatch = reply_mismatch(reply_of(context.message).value, schema) if schema is not None else None
+        if mismatch is not None:
+            logger.warning(f"The answer to call {answered.call_id!r} does not fit; asking it again: {mismatch}")
+            return answered
+        return None
 
     def _forget_turn_artifacts(self, config: Optional[ExecutionConfig], session_id: str) -> None:
         """Let the artifact service drop the bytes this turn's artifacts held in memory.
@@ -231,12 +300,14 @@ class ADKExecutor(AgentFrameworkExecutor):
             yield converter.generate_complete()
 
     async def delete_state(self, config: ExecutionConfig) -> None:
-        """Delete the context's ADK session and the artifacts saved under it.
+        """Delete the context's ADK session, the artifacts saved under it and their version numbers.
 
         Keyed as every execution of the context was: the agent as the app,
         the scope's state owner as the user, the context as the session.
         Artifacts kept in the task tables go with the context's tasks; this
-        removes the ones the artifact service still holds in memory.
+        removes the ones the artifact service still holds in memory, and the
+        version numbers it gave in the context, so a context reused
+        afterwards numbers from 0.
         """
         scope = config.require_state_scope()
         session_id = ADKTransformer.to_session_id(config)
@@ -250,6 +321,8 @@ class ADKExecutor(AgentFrameworkExecutor):
                 filename=filename,
                 session_id=session_id,
             )
+        if isinstance(self._artifact_service, A2AArtifactService):
+            await self._artifact_service.forget_context_versions(app_name=scope.agent_id, session_id=session_id)
         session = await self._session_service.get_session(
             app_name=scope.agent_id, user_id=scope.state_owner, session_id=session_id
         )

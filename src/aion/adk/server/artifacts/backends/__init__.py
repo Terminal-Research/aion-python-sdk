@@ -2,7 +2,7 @@
 
 This module provides different storage backends for ADK artifacts:
 - MemoryBackend: In-memory artifact storage (non-persistent)
-- A2ABackend: In-memory storage with DB fallback and TTL eviction
+- A2ABackend: memory-first storage over the context's tasks, with TTL eviction
 
 New backends can be added by implementing the ArtifactServiceBackend interface.
 """

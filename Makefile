@@ -26,7 +26,7 @@ POSTGRES_TEST_URL_IS_EXTERNAL := $(filter environment command line,$(origin POST
 
 .PHONY: help tests tests-unit tests-integration tests-full tests-scenarios tests-scenarios-persistence \
 	tests-scenarios-pg tests-scenarios-distributed \
-	tests-scenarios-dist tests-floors tests-floors-scenarios tests-unit-python tests-unit-versions scenarios-matrix lint-imports release-check release check-env chat-bundle-check \
+	tests-scenarios-dist tests-floors tests-floors-scenarios tests-unit-python tests-unit-versions scenarios-matrix lint-imports release-prepare release-check release check-env chat-bundle-check tests-chat chat-pack-check \
 	dist-build dist-check dist-smoke pg-test-up pg-test-down
 
 # `make help` lists targets in file order, under the `##@` heading above them.
@@ -251,6 +251,10 @@ tests-full: ## Run every test and check of CI and the release workflow
 	$(MAKE) tests-scenarios TAGS= FRAMEWORK= ARGS=
 	$(MAKE) tests-scenarios-persistence FRAMEWORK= ARGS=
 	$(MAKE) tests-scenarios-distributed FRAMEWORK= ARGS=
+	./scripts/release.py npm-version > /dev/null
+	$(MAKE) chat-bundle-check
+	$(MAKE) tests-chat
+	$(MAKE) chat-pack-check
 	$(MAKE) dist-build
 	$(MAKE) dist-check
 	$(MAKE) dist-smoke SMOKE_ARGS=
@@ -307,6 +311,12 @@ chat-bundle-check: $(CHAT_UI)/node_modules/.package-lock.json ## Check that the 
 		echo "Rebuild and stage it: cd $(CHAT_UI) && npm run prepare:python" >&2; \
 		exit 1; \
 	fi
+
+tests-chat: $(CHAT_UI)/node_modules/.package-lock.json ## Run the tests of the aio CLI in libs/aion-chat-ui
+	cd $(CHAT_UI) && npm test
+
+chat-pack-check: $(CHAT_UI)/node_modules/.package-lock.json ## Pack the aio CLI as npm would publish it and check its --version
+	python3 scripts/packaging/cli_pack.py
 
 # The other direction of the compatibility question. Every other target here
 # runs against the newest release in each declared range; this one installs the
@@ -395,15 +405,24 @@ dist-smoke: ## Install the built distributions into clean venvs and use them
 
 ##@ Release
 
-# Two commands that both read the version from pyproject.toml and take none.
-# `release-check` runs check-env, tests, lint-imports, dist-build, dist-check,
-# dist-smoke and tests-scenarios-dist in that order and publishes nothing. `release`
-# runs the same gate after a preflight over git, GitHub and PyPI, asks, and
-# creates the py-v* GitHub Release that starts publish-python.yml - the upload
-# itself happens there, behind the reviewer of the `pypi` environment.
+# Three commands that all read the version from pyproject.toml and take none.
+# One release publishes aionto-sdk to PyPI and @terminal-research/aion
+# (libs/aion-chat-ui) to npm under that version. `release-prepare` writes it,
+# as npm spells it, into the npm package, rebuilds the bundled CLI and, for a
+# final release, names `## Unreleased` in both changelogs after it.
+# `release-check` checks both changelogs and the npm package's version, then runs
+# check-env, tests, lint-imports, chat-bundle-check, tests-chat,
+# chat-pack-check, dist-build, dist-check, dist-smoke and tests-scenarios-dist
+# in that order and publishes nothing. `release` runs the same gate after a
+# preflight over git, GitHub, PyPI and npm, asks, and creates the v* GitHub
+# Release that starts publish-python.yml - the uploads themselves happen
+# there, PyPI's behind the reviewer of the `pypi` environment, then npm's.
 # RELEASE_ARGS goes to the script (`--python 3.12` picks the interpreter for
 # both clean-environment steps); YES=1 answers the prompt for a run without a
 # terminal.
+release-prepare: ## Give the npm package, the bundled CLI and the changelogs the version in pyproject.toml
+	./scripts/release.py prepare
+
 release-check: ## Run every release check without publishing anything
 	./scripts/release.py check $(RELEASE_ARGS)
 

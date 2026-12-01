@@ -249,7 +249,7 @@ class TestConfigurationFieldConstraints:
             max=100,
             min_length=1,
             max_length=255,
-            enum=["a", "b", "c"],
+            enum=[1, 2, 3],
             required=True,
             nullable=False,
             default="hello",
@@ -258,10 +258,57 @@ class TestConfigurationFieldConstraints:
         assert field.max == 100
         assert field.min_length == 1
         assert field.max_length == 255
-        assert field.enum == ["a", "b", "c"]
+        assert field.enum == [1, 2, 3]
         assert field.required is True
         assert field.nullable is False
         assert field.default == "hello"
+
+
+class TestConfigurationFieldEnum:
+    @pytest.mark.parametrize(
+        "field_type,enum,expected",
+        [
+            (ConfigurationType.STRING, ["concise", "detailed"], ["concise", "detailed"]),
+            (None, ["concise"], ["concise"]),
+            (ConfigurationType.INTEGER, [1, 3, 5], [1, 3, 5]),
+            (ConfigurationType.INTEGER, ["1", "3"], [1, 3]),
+            (ConfigurationType.INTEGER, [2.0], [2]),
+            (ConfigurationType.FLOAT, [0.5, 1], [0.5, 1.0]),
+            (ConfigurationType.FLOAT, ["0.5"], [0.5]),
+        ],
+    )
+    def test_enum_values_take_the_field_type(self, field_type, enum, expected):
+        """An enum lists values of the field's type; a number written as a string becomes that number."""
+        field = ConfigurationField(type=field_type, enum=enum)
+        assert field.enum == expected
+        assert [type(value) for value in field.enum] == [type(value) for value in expected]
+
+    @pytest.mark.parametrize(
+        "field_type,enum,message",
+        [
+            (ConfigurationType.STRING, [1], "must be strings for a field of type 'string', got 1"),
+            (ConfigurationType.INTEGER, ["few"], "must be integers for a field of type 'integer', got 'few'"),
+            (ConfigurationType.INTEGER, [1.5], "must be integers for a field of type 'integer', got 1.5"),
+            (ConfigurationType.FLOAT, ["high"], "must be numbers for a field of type 'float', got 'high'"),
+        ],
+    )
+    def test_enum_value_of_another_type_raises(self, field_type, enum, message):
+        """An enum value that is not of the field's type is refused."""
+        with pytest.raises(ValidationError, match=message):
+            ConfigurationField(type=field_type, enum=enum)
+
+    def test_boolean_is_not_an_enum_value(self):
+        """A boolean is not a value of an integer field's enum."""
+        with pytest.raises(ValidationError):
+            ConfigurationField(type=ConfigurationType.INTEGER, enum=[True])
+
+    def test_array_item_enum_takes_the_item_type(self):
+        """The enum of an array's items lists values of the item type."""
+        field = ConfigurationField(
+            type=ConfigurationType.ARRAY,
+            items={"type": "integer", "enum": [1, 2]},
+        )
+        assert field.items.enum == [1, 2]
 
 
 class TestConfigurationFieldModelDump:

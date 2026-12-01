@@ -87,12 +87,12 @@ class TestCollectLlmField:
 class TestCollectIntegerField:
     def test_integer_specific_fields_included(self):
         """collect includes type, min, max, and enum for an integer field."""
-        field = ConfigurationField(type=ConfigurationType.INTEGER, min=1, max=100, enum=["1", "2"])
+        field = ConfigurationField(type=ConfigurationType.INTEGER, min=1, max=100, enum=[1, 2])
         result = _collect({"count": field})["count"]
         assert result["type"] == "integer"
         assert result["min"] == 1
         assert result["max"] == 100
-        assert result["enum"] == ["1", "2"]
+        assert result["enum"] == [1, 2]
 
     def test_integer_has_no_length_fields(self):
         """collect does not include min_length or max_length for an integer field."""
@@ -104,12 +104,13 @@ class TestCollectIntegerField:
 
 class TestCollectFloatField:
     def test_float_specific_fields_included(self):
-        """collect includes type, min, and max for a float field."""
-        field = ConfigurationField(type=ConfigurationType.FLOAT, min=0.0, max=1.0)
+        """collect includes type, min, max, and enum for a float field."""
+        field = ConfigurationField(type=ConfigurationType.FLOAT, min=0.0, max=1.0, enum=[0.25, 0.5])
         result = _collect({"ratio": field})["ratio"]
         assert result["type"] == "float"
         assert result["min"] == 0.0
         assert result["max"] == 1.0
+        assert result["enum"] == [0.25, 0.5]
 
 
 class TestCollectBooleanField:

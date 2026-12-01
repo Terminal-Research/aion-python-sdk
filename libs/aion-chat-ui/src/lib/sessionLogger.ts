@@ -207,10 +207,13 @@ export function createChatSessionLogger(
 	const level = logLevelForEnvironment(options.environmentId);
 
 	try {
-		mkdirSync(path.dirname(logFilePath), { recursive: true });
+		// Outside production the log holds the messages of the chat, so it is
+		// readable by its owner alone, as the saved conversations are.
+		mkdirSync(path.dirname(logFilePath), { recursive: true, mode: 0o700 });
 		const destination = pino.destination({
 			dest: logFilePath,
-			sync: options.sync ?? false
+			sync: options.sync ?? false,
+			mode: 0o600
 		}) as DestinationStream & { flushSync?: () => void };
 		const logger = pino(
 			{
