@@ -15,6 +15,7 @@
 * find A2A agents and Aion Chat agents together, and remember the chosen agent and conversation between sessions
 * check npm for a newer version when a chat starts and offer to install it, with its release notes and a choice to skip that version
 * clear the conversation with `/clear`, copy the last answer with `/copy`, leave with `/exit`, and mention files with `#`
+* recall the messages and commands sent before with Up and Down, in any chat; the history keeps the latest 500 in `~/.config/aion/chat-history.jsonl`, and `AION_CHAT_HISTORY=0` keeps none
 * render Markdown in the scrollback, move the cursor in the composer, wrap long lines, and show how long the agent has been working
 * stream answers in sections and show the agent's thinking apart from its answer
 * send a welcome when a conversation starts in a new context
