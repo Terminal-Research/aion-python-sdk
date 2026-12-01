@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -7,6 +7,7 @@ import { Role } from "@a2a-js/sdk";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+	copyContextSession,
 	loadMostRecentSession,
 	resolveSessionFilePath,
 	saveCompletedExchange
@@ -35,6 +36,33 @@ function buildMessage(messageId: string, role: "user" | "agent"): Message {
 }
 
 describe("sessionStore", () => {
+	it("keeps each conversation's file readable by its owner alone, a file saved before included", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "chat2-sessions-"));
+		tempDirectories.push(directory);
+		const sessionsDirectory = path.join(directory, "sessions");
+		const agentKey = "default-localhost-8000:command-agent";
+		const earlier = resolveSessionFilePath("development", agentKey, "ctx_earlier", sessionsDirectory);
+		mkdirSync(path.dirname(earlier), { recursive: true });
+		writeFileSync(earlier, JSON.stringify({ schemaVersion: 1 }));
+		chmodSync(earlier, 0o644);
+		const snapshot = (contextId: string) => ({
+			environment: "development" as const, agentKey, contextId,
+			messages: [buildMessage(`user-${contextId}`, "user")]
+		});
+
+		saveCompletedExchange(snapshot("ctx_new"), sessionsDirectory);
+		saveCompletedExchange(snapshot("ctx_earlier"), sessionsDirectory);
+		const fresh = resolveSessionFilePath("development", agentKey, "ctx_new", sessionsDirectory);
+		const stored = JSON.parse(readFileSync(fresh, "utf8"));
+		copyContextSession(stored, "default-localhost-8000:other-agent", sessionsDirectory);
+		const copied = resolveSessionFilePath("development", "default-localhost-8000:other-agent", "ctx_new", sessionsDirectory);
+
+		for (const filePath of [fresh, earlier, copied]) {
+			expect(statSync(filePath).mode & 0o777).toBe(0o600);
+		}
+		expect(statSync(path.dirname(copied)).mode & 0o777).toBe(0o700);
+	});
+
 	it("stores completed exchanges in environment and agent-key scoped files", () => {
 		const directory = mkdtempSync(path.join(os.tmpdir(), "chat2-sessions-"));
 		tempDirectories.push(directory);

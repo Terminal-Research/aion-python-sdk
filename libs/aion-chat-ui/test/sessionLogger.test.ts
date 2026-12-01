@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -124,6 +124,7 @@ describe("sessionLogger", () => {
 		logger.flush();
 
 		const events = readJsonl(logger.logFilePath);
+		expect(statSync(logger.logFilePath).mode & 0o777).toBe(0o600);
 		expect(events).toHaveLength(1);
 		expect(events[0]).toMatchObject({
 			level: "debug",
