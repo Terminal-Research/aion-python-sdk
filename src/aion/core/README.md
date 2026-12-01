@@ -72,20 +72,13 @@ An `ArtifactVersion` gives its content without walking protobuf parts: `text`,
 text, whether the artifact holds text, an inline file or a stored one. A
 stored file is downloaded on the first read and kept on the object.
 
-The address a stored file's part holds is not a link to read it by: with
-Aion's storage it is the version's address, which works only with
-authorization. A read does not depend on it: the server reads the file
-through a link issued for the same file on behalf of the turn's sender, for
-as long as the file is stored. A file the storage does not make available to
-the turn's sender - one another participant of a shared conversation stored,
-say - raises `ConversationFileForbiddenError`; a file that is no longer
-stored - past the retention deadline its reference records, 30 days from
-its upload for a conversation's files, or gone by the storage's word -
-raises `ConversationFileRemovedError`; a file whose link the storage
-service did not issue now - it was unavailable, or did not answer in time -
-raises `ConversationFileUnavailableError`, and a later read asks again; a
-file whose link cannot be issued for another reason raises
-`ConversationFileError`, which the other three are kinds of. `await file.link()` gives the working link to code
+For a protected Aion Files address, the SDK requests the content directly.
+Files checks the reader's access on that request. A hosted runtime sends
+its credential and the signed attribution from the current turn when available.
+A denied read raises `ConversationFileForbiddenError`. If the version has
+expired or was removed, the read raises `ConversationFileRemovedError`.
+A temporary failure raises `ConversationFileUnavailableError` and can be
+retried. All three errors extend `ConversationFileError`. `await file.link()` gives the working link to code
 that hands the file, within the turn, to a service that downloads it right away - a transcription or OCR service,
 say - and `file.stored` says where the server keeps the file: `file_id`,
 `version_id`, `access_expires_at`, `retention_expires_at`; it is None for

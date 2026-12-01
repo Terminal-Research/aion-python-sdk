@@ -220,10 +220,11 @@ in-memory and the PostgreSQL stores answer alike.
 An `ArtifactVersion` gives its content by kind: `text`, `data`, and `files`,
 a `ConversationFile` per file part. A file reaches a task inline or, once
 the server stored it, as an address: `read()` returns the bytes either way
-and keeps them on the object. A stored file is downloaded through a link,
-with no credentials added and never named by its address in an error or a
-log: the address itself works only with authorization, and the link is
-issued on behalf of the turn's usage attribution.
+and keeps them on the object. For a protected Aion Files URL, the SDK
+requests the content with the runtime's credential and the turn's signed
+attribution when available. An explicit bearer link carries its own access.
+Downloads from external URLs receive no Aion credentials.
+Errors and logs identify the file by name to avoid exposing bearer links.
 `aion.core.a2a` reads the parts of any message or artifact the same way
 (`text_of`, `data_of`, and `files_of` for its files as `ConversationFile`),
 and `answer_text(task)` gives the text a task answered with, wherever the

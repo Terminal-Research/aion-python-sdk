@@ -8,9 +8,9 @@ Completions takes no file by address at all. ``inline_files``
 replaces every such block with the same block carrying the file's content,
 right before a model request. The graph's state keeps the address: the
 content is put into the request only, never into a checkpoint. A block of a
-stored file names the file too (``aion:file`` in ``extras``), and the file is
-read by that name, through a link issued for the turn whenever the block's
-address is no link that works; the name is left out of the request.
+stored file names it in ``extras`` under ``aion:file``. The conversation uses
+that reference to read the file. For protected Aion Files URLs it requests
+the content directly. The model receives the bytes and no storage reference.
 
 The models ``aion_chat_openai`` and ``aion_chat_model`` build do this on every
 call. A graph that builds its own model calls ``inline_files`` on the
@@ -29,13 +29,9 @@ read it from, and stores it only when it cannot tell which one that is.
 
 Every file of the messages is sent, on every call: a model keeps nothing
 between requests, so a graph that should stop sending an old file leaves its
-message out, as it trims any history. A file larger than
-``AION_MODEL_FILE_MAX_BYTES`` is not read, and a stored file that is not
-available to the turn's sender - in a shared conversation, one another
-participant sent - or no longer stored - the SDK stores a conversation's
-files for 30 days from their upload - is not downloaded: a text note takes
-its block's place,
-and the conversation goes on without the file
+message out, as it trims any history. When a file exceeds
+``AION_MODEL_FILE_MAX_BYTES``, storage denies access, or the file has been
+removed, a text note takes its block's place and the conversation continues
 (``aion.core.agent.left_out_files``). A file that cannot be read fails the
 task with a reason its caller reads (``aion.core.agent.model_files``).
 
@@ -284,7 +280,7 @@ async def inline_files(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     keep the address. Send the copies to the model and return only its answer
     into the state: returned, the copies replace the state's messages and
     bring the files' content into it. A file larger than a model request may
-    carry, a stored file that is not available to the turn's sender, and one
+    carry, a stored file the reader cannot access, and one
     that is no longer stored, is replaced by a text note that says so.
 
     Args:
