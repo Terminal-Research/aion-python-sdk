@@ -327,14 +327,8 @@ class ConversationFileTooLargeError(ConversationFileError):
 class ConversationFileForbiddenError(ConversationFileError):
     """A stored file of the conversation is not available to the sender of the turn.
 
-    The storage service gives access to a stored file only on behalf of its
-    owner: the usage attribution the file was stored under. It refused the
-    attribution the turn runs under - in a shared conversation, the file
-    another participant sent is not available to the others. Raised by
-    ``ConversationFile.read`` and ``ConversationFile.link`` and by the
-    conversation's ``read_file``, ``read_file_at`` and ``file_link``; the
-    file's address is not fetched. The message names the file only, never
-    its address or a link to it.
+    The storage service denied a protected content read or a request for a
+    download link. Membership in a conversation alone gives no file access.
 
     Args:
         label: How the message names the file.
@@ -357,7 +351,7 @@ class ConversationFileRemovedError(ConversationFileError):
     the storage service - or when the storage service answers that the file
     or its version no longer exists. Raised by ``ConversationFile.read`` and
     ``ConversationFile.link`` and by the conversation's ``read_file``,
-    ``read_file_at`` and ``file_link``; the file's address is not fetched.
+    ``read_file_at`` and ``file_link``.
     The message names the file only, never its address or a link to it.
 
     Args:
@@ -372,25 +366,16 @@ class ConversationFileRemovedError(ConversationFileError):
 
 
 class ConversationFileUnavailableError(ConversationFileError):
-    """A stored file of the conversation cannot be read now: no link to it could be issued.
-
-    A stored file is read through a link the storage service issues for the
-    turn's sender, and the file's own address works only with authorization.
-    The storage service did not answer the request for that link - it was
-    unavailable, answered with an error worth retrying, or not within a few
-    seconds - so the file cannot be read now; a later read asks again. The
-    SDK leaves the file alone for a few seconds after such a failure, and a
-    read in that time raises this too. Raised by ``ConversationFile.read``
-    and ``ConversationFile.link`` and by the conversation's ``read_file``,
-    ``read_file_at`` and ``file_link``; the file's address is not fetched.
-    The message names the file only, never its address or a link to it.
+    """The storage service could not serve a file read or issue a requested link.
 
     Args:
         label: How the message names the file.
         media_type: The file's media type, when the part names one.
+        direct_read: The failure occurred while retrieving the content.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, *, direct_read: bool = False) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        super().__init__(f"{described} cannot be read now: no download link could be issued for it. Try again later.")
+        reason = "the storage service is unavailable" if direct_read else "no download link could be issued for it"
+        super().__init__(f"{described} cannot be read now: {reason}. Try again later.")
         self.media_type = media_type

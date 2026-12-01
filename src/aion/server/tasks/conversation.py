@@ -10,20 +10,10 @@ context being deleted, or one another holder presents under the same id,
 reads as empty. Within the context nothing is narrowed to the caller's own
 tasks: the participants of a shared context share the conversation.
 
-A stored file's part keeps the file's address - with Aion's storage the
-version's protected content address, which works only with authorization -
-and names the file under ``aion:file``. The conversation reads such a file
-through a download link the server issues for the same file version on
-behalf of the turn's sender (``aion.server.files.links``). The storage
-service grants one only to the file's owner, the usage attribution it was
-stored under: in a shared context a participant's turn sees the files the
-others sent, and when the storage service refuses its attribution a link to
-one, the read and the link raise ``ConversationFileForbiddenError`` and the
-address is not fetched. A file past the retention deadline its part records,
-or one the storage service says no longer exists, raises
-``ConversationFileRemovedError`` the same way. A storage backend that holds its files in this
-process - the stub one, for development - is asked for the file first
-(``FileStorageBackend.held``).
+A protected Aion version is read through the Files content endpoint with
+the caller's credential and signed turn attribution. Backends can also
+provide bytes held locally. Explicit download links use
+``aion.server.files.links``.
 """
 
 from __future__ import annotations
@@ -205,6 +195,14 @@ class _StoredConversation(Conversation):
         if max_bytes is not None and len(held) > max_bytes:
             raise ConversationFileTooLargeError(part.filename or "file", max_bytes)
         return held
+
+    async def _download_file(self, part: Part, label: str, max_bytes: Optional[int]) -> bytes:
+        if self._storage is not None:
+            content = await self._storage.read_content(part.url, label=label, media_type=part.media_type or None,
+                                                       max_bytes=max_bytes)
+            if content is not None:
+                return content
+        return await super()._download_file(part, label, max_bytes)
 
     async def file_link(self, part: Part) -> str:
         """A link issued for the turn's sender to the file version the part names; the part's address without one.

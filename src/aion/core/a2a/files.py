@@ -13,9 +13,8 @@ address, which works only with authorization; the task keeps no credential.
 The part also names the file itself: under ``aion:file`` in its metadata the
 server writes the file's id, the id of the exact version and when the file
 is removed. Whoever holds those ids and has the right to the file - its
-owner, on whose behalf it was stored - can get a download link to the same
-version; the server does so in everything it hands out and for the files an
-agent reads (``aion.core.agent.conversation``), on behalf of whoever asks.
+owner or a named reader - can read the version directly. Link creation is
+a separate operation the owner can authorize.
 A part that leaves the server with such a link carries it in ``url`` and
 when it stops working in ``accessExpiresAt``; a link gives access to whoever
 holds it.
@@ -54,6 +53,7 @@ and as an answer hands it out, with a link that works for an hour:
 from __future__ import annotations
 
 import mimetypes
+import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Union
@@ -85,6 +85,7 @@ GENERIC_MEDIA_TYPE = "application/octet-stream"
 """The media type that says only "some bytes"; a client sends it when it does not know the file's kind."""
 
 Timestamp = Union[datetime, str, None]
+_CONTENT_PATH = re.compile(r"/files/([A-Za-z0-9_-]+)/versions/([A-Za-z0-9_-]+)/content")
 
 
 def media_type_of(part: Part) -> str:
@@ -126,6 +127,14 @@ class StoredFile:
     access_expires_at: Optional[datetime] = None
     retention_expires_at: Optional[datetime] = None
     byte_size: Optional[int] = None
+
+    @classmethod
+    def at_content_url(cls, url: str, base_url: str) -> Optional[StoredFile]:
+        """Identify an exact protected version at the configured Files origin and base path."""
+        prefix = base_url.rstrip("/")
+        path = url.removeprefix(prefix)
+        match = _CONTENT_PATH.fullmatch(path) if path != url else None
+        return cls.create(*match.groups()) if match else None
 
     @classmethod
     def create(
@@ -377,13 +386,9 @@ class ConversationFile:
         Raises:
             ConversationFileError: The file could not be read (see
                 ``aion.core.runtime.context.conversation.Conversation.read_file``).
-            ConversationFileForbiddenError: The storage service refused a link
-                to the turn's sender: the file is not available to it, and is
-                not downloaded.
-            ConversationFileRemovedError: The file is no longer stored, and is
-                not downloaded.
-            ConversationFileUnavailableError: No link to the stored file could
-                be issued now, and it is not downloaded.
+            ConversationFileForbiddenError: The reader lacks access to the file.
+            ConversationFileRemovedError: The version has expired or was removed.
+            ConversationFileUnavailableError: The service could not serve the read.
             ConversationUnavailableError: The file is stored and no turn is
                 running here.
         """

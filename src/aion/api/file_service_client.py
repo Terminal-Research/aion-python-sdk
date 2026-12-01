@@ -21,6 +21,14 @@ from aion.api.exceptions import (
 )
 from aion.api.http import aion_jwt_manager
 from aion.api.http.client import DEFAULT_HTTP_TIMEOUT_SECONDS
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, StoredFile
+from aion.core.exceptions import (
+    ConversationFileError,
+    ConversationFileForbiddenError,
+    ConversationFileRemovedError,
+    ConversationFileTooLargeError,
+    ConversationFileUnavailableError,
+)
 from aion.core.settings import api_settings
 from aion.core.runtime.context import AionRuntimeContext
 
@@ -460,6 +468,54 @@ class AionFileClient:
             ``{base_url}/files/{file_id}/versions/{version_id}/content``.
         """
         return f"{self._base_url}/files/{file_id}/versions/{version_id}/content"
+
+    def stored_file_at(self, url: str) -> StoredFile | None:
+        """Identify a protected version at this client's configured Files service."""
+        return StoredFile.at_content_url(url, self._base_url)
+
+    async def read_content(
+        self, url: str, *, label: str = "file", media_type: str | None = None,
+        max_bytes: int | None = DEFAULT_MAX_FILE_BYTES,
+    ) -> bytes | None:
+        """Download a protected version with the current credential and turn attribution.
+
+        Args:
+            url: Exact content URL of a version at this Files service.
+            label: Filename to use in errors.
+            media_type: Media type to use in errors when known.
+            max_bytes: Maximum decoded bytes to read, or None for no limit.
+
+        Returns:
+            The content, including empty content, or None for an unrecognized URL.
+
+        Raises:
+            ConversationFileError: The service denied the read, the version is
+                unavailable, or the content exceeded the requested limit.
+        """
+        if self.stored_file_at(url) is None:
+            return None
+        try:
+            headers = aion_file_authorization_headers(await self._jwt_manager.get_token())
+            async with self._http_client.stream("GET", url, headers=headers, follow_redirects=False) as response:
+                status = response.status_code
+                if status in (401, 403):
+                    raise ConversationFileForbiddenError(label, media_type)
+                if status in (404, 410):
+                    raise ConversationFileRemovedError(label, media_type)
+                if status in (408, 425, 429) or status >= 500:
+                    raise ConversationFileUnavailableError(label, media_type, direct_read=True)
+                if not response.is_success:
+                    raise ConversationFileError(f"File {label!r} could not be read (HTTP {status}).", status_code=status)
+                content = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if max_bytes is not None and len(content) + len(chunk) > max_bytes:
+                        raise ConversationFileTooLargeError(label, max_bytes)
+                    content.extend(chunk)
+                return bytes(content)
+        except AionAuthenticationError as error:
+            raise ConversationFileForbiddenError(label, media_type) from error
+        except httpx.RequestError as error:
+            raise ConversationFileUnavailableError(label, media_type, direct_read=True) from error
 
     async def replace(
         self,

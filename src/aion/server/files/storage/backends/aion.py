@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Sequence
@@ -74,15 +73,6 @@ _RETRYABLE_STATUSES = frozenset({408, 425, 429})
 # The Files API's codes for a file, or a version of it, that no longer exists:
 # removed at its retention deadline or before it.
 _REMOVED_CODES = frozenset({"file_expired", "file_not_found"})
-
-# The tail of a content address (``AionFileClient.content_url``), at the very
-# end of the URL. Each id is one path segment of letters, digits, ``-`` and
-# ``_`` - what the Files API's ids are made of - so a dot segment or an
-# escape never becomes an id the server later puts into a request path.
-_CONTENT_ADDRESS_TAIL = re.compile(
-    r"/files/(?P<file_id>[A-Za-z0-9_-]+)/versions/(?P<version_id>[A-Za-z0-9_-]+)/content\Z"
-)
-
 
 class AionFileStorageBackend(FileStorageBackend):
     """Stores agent output as immutable Aion Files and grants access to the exact version.
@@ -168,13 +158,11 @@ class AionFileStorageBackend(FileStorageBackend):
         is known of the file from its address: the reference carries no
         access expiry and no retention.
         """
-        match = _CONTENT_ADDRESS_TAIL.search(url)
-        if match is None:
-            return None
-        file_id, version_id = match["file_id"], match["version_id"]
-        if self._client.content_url(file_id, version_id) != url:
-            return None
-        return StoredFile.create(file_id, version_id)
+        return self._client.stored_file_at(url)
+
+    async def read_content(self, url: str, *, label: str, media_type: str | None, max_bytes: int | None) -> bytes | None:
+        """Read this backend's exact content address as the current turn's reader."""
+        return await self._client.read_content(url, label=label, media_type=media_type, max_bytes=max_bytes)
 
     def stored_address(self, url: str) -> tuple[str, StoredFile] | None:
         """The content address ``url`` leads to, with or without a query, and the file version it names.
