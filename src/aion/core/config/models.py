@@ -6,7 +6,18 @@ Defines Pydantic models for representing configuration fields, schemas, and meta
 import re
 from enum import Enum
 from typing import List, Dict, Any, Optional, Union
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 MODE_MEDIA_TYPES = {
     "text": "text/plain",
@@ -32,12 +43,27 @@ class ConfigurationType(str, Enum):
     OBJECT = "object"
 
 
+_ENUM_VALUES: Dict[ConfigurationType, tuple[TypeAdapter, str]] = {
+    ConfigurationType.STRING: (TypeAdapter(StrictStr), "strings"),
+    ConfigurationType.INTEGER: (TypeAdapter(int), "integers"),
+    ConfigurationType.FLOAT: (TypeAdapter(float), "numbers"),
+}
+"""The type each value of ``enum`` takes in a field of a type that has one,
+and its name for an error message."""
+
+
 class ConfigurationField(BaseModel):
     """Describe one semantic agent configuration field.
 
     ``secret`` is a dedicated top-level field type. It cannot declare literal
     validation metadata or appear inside arrays or objects. Other field types
     always use literal configuration values.
+
+    ``enum`` lists the values a deployer may choose from, in the field's own
+    type: strings for a ``string`` field, integers for an ``integer`` field and
+    numbers for a ``float`` field. A number written as a string, such as
+    ``"3"``, becomes that number in a numeric field. The other types do not use
+    ``enum``.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -61,7 +87,13 @@ class ConfigurationField(BaseModel):
     max_length: Optional[int] = Field(default=None, description="Maximum length for strings/arrays")
 
     # Enum validation
-    enum: Optional[List[str]] = Field(default=None, description="List of allowed values")
+    enum: Optional[List[Union[StrictStr, StrictInt, StrictFloat]]] = Field(
+        default=None,
+        description=(
+            "List of allowed values: strings for a string field, integers for "
+            "an integer field, numbers for a float field"
+        ),
+    )
 
     # Unified validation for arrays and objects
     items: Optional[Union['ConfigurationField', Dict[str, 'ConfigurationField']]] = Field(
@@ -119,6 +151,33 @@ class ConfigurationField(BaseModel):
             if value is not None:
                 raise ValueError(f"Items field is only valid for array and object types, got {field_type}")
             return None
+
+    @model_validator(mode="after")
+    def validate_enum_values(self) -> "ConfigurationField":
+        """Check that each ``enum`` value has the field's type.
+
+        Returns:
+            The configuration field, with numbers written as strings in a
+            numeric field's ``enum`` turned into numbers.
+
+        Raises:
+            ValueError: If a value does not have the field's type.
+        """
+        field_type = self.type or ConfigurationType.STRING
+        if self.enum is None or field_type not in _ENUM_VALUES:
+            return self
+        adapter, kind = _ENUM_VALUES[field_type]
+        values = []
+        for value in self.enum:
+            try:
+                values.append(adapter.validate_python(value))
+            except ValidationError:
+                raise ValueError(
+                    f"enum values must be {kind} for a field of type "
+                    f"'{field_type.value}', got {value!r}"
+                ) from None
+        self.enum = values
+        return self
 
     @model_validator(mode="after")
     def validate_secret_field(self) -> "ConfigurationField":
