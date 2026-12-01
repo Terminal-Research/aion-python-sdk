@@ -3,7 +3,7 @@
 This module provides helper functions to emit custom events during graph execution.
 All events are emitted via LangGraph's custom stream mode.
 
-Architecture (see thread_message_concept.md):
+Architecture:
   Builders (aion.core)  →  emit_* (here, explicit params)  →  Thread (magic wrapper)
 """
 

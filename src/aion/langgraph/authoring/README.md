@@ -31,11 +31,13 @@ from aion.langgraph.authoring import aion_chat_model
 llm = aion_chat_model("model-id-from-control-plane")
 ```
 
-The helper calls LangChain's `init_chat_model` with `model_provider="openai"`,
-`base_url="<AION_API_HOST>/v1"`, and an Aion JWT provider backed by the
-configured `AION_CLIENT_ID` and `AION_CLIENT_SECRET`. Any other keyword
-arguments are passed through to LangChain. Look up available model IDs in the
-Aion control plane model catalog.
+The helper builds a `ChatOpenAI`, as `aion_chat_openai` does, with
+`base_url="<AION_API_HOST>/v1"` and an Aion JWT provider backed by the
+configured `AION_CLIENT_ID` and `AION_CLIENT_SECRET`. With
+`configurable_fields` or `config_prefix` it calls LangChain's
+`init_chat_model` with `model_provider="openai"` and the same connection
+settings instead. Any other keyword arguments are passed through to LangChain.
+Look up available model IDs in the Aion control plane model catalog.
 
 Aion's model service answers every request with a stream, a request that asks
 for none included, which `ChatOpenAI` cannot read as the answer to such a

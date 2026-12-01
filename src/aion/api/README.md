@@ -29,15 +29,13 @@ export AION_CLIENT_SECRET="your-secret"
 ```
 
 Connection settings such as host and port are configured via environment variables.
-You can set additional `AION_`-prefixed environment variables like `AION_API_HOST` or
-`AION_API_KEEP_ALIVE` to customize the configuration. The `aion` CLI loads a `.env`
+You can set `AION_API_HOST` to point the client at another host. The `aion` CLI loads a `.env`
 from the directory it runs in before any command starts:
 
 ```
 AION_CLIENT_ID=your-client-id
 AION_CLIENT_SECRET=your-secret
 AION_API_HOST=https://api.aion.to
-AION_API_KEEP_ALIVE=60
 ```
 
 Code that uses the client without the CLI reads the process environment only; load

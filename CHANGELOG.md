@@ -28,6 +28,7 @@
 
 ### Documentation
 
+* **langgraph:** read the user's text with `.text` in the README's example: a message's `.content` is a list of content blocks, which the example echoed back
 * **adk:** say that a `LongRunningFunctionTool` pauses a run only when its function returns `None` ([15db21f](https://github.com/Terminal-Research/aion-python-sdk/commit/15db21f7a8218e7fc57521ea465492bd17a050da))
 * **files:** say that a stored part keeps the file's protected address, and its download link is issued on behalf of the caller ([15db21f](https://github.com/Terminal-Research/aion-python-sdk/commit/15db21f7a8218e7fc57521ea465492bd17a050da))
 

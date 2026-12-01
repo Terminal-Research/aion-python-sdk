@@ -312,5 +312,6 @@ aion.server
         │   ├── EventConverter     — maps LangGraph events → A2A protocol events
         │   └── ResultHandler      — produces result events from a2a_outbox or structured_response
         ├── CheckpointerFactory    — creates PostgreSQL or memory checkpointer
+        ├── StoreFactory           — creates PostgreSQL or memory store, kept apart per agent and owner (OwnerScopedStore)
         └── Converters             — bidirectional A2A ↔ LangChain content block conversion
 ```
