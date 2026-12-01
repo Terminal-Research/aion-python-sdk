@@ -69,7 +69,7 @@ A LangGraph agent, served over A2A, with four lines of configuration.
 
 
    def reply(state: State) -> dict:
-       question = state["messages"][-1].content
+       question = state["messages"][-1].text
        return {"messages": [AIMessage(content=f"Echo: {question}")]}
 
 
