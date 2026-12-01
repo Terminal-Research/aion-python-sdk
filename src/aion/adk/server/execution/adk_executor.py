@@ -33,7 +33,7 @@ from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
 from .event_converter import ADKToA2AEventConverter
-from .pause import CREDENTIAL_CALL, PendingCall, answered_call, reply_content, waiting_calls
+from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, reply_content, task_waiting_calls
 from .result_handler import ADKExecutionResultHandler
 from .runner import AionRunner, build_runner
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
@@ -137,10 +137,13 @@ class ADKExecutor(AgentFrameworkExecutor):
         The turn is one run of ADK's Runner. A turn that resumes a task
         paused on a long-running tool call answers that call: the user's
         message becomes its function response, and the Runner resumes the
-        invocation the call belongs to. Any other turn is the user's message
-        in a new invocation, answered by the agent the Runner picks: the
-        root agent, or the sub-agent that spoke last and may hand the
-        conversation back (``transfer_to_agent``).
+        invocation the call belongs to. Only the calls of the invocation the
+        task's question asks from are answered (``task_waiting_calls``): a
+        call another task of the session left waiting, a cancelled task's
+        among them, is never answered by this task's reply. Any other turn
+        is the user's message in a new invocation, answered by the agent the
+        Runner picks: the root agent, or the sub-agent that spoke last and
+        may hand the conversation back (``transfer_to_agent``).
 
         When several calls wait, the message answers the one it names under
         ``interruptId`` (``answered_call``). The run does not resume, and the
@@ -166,7 +169,9 @@ class ADKExecutor(AgentFrameworkExecutor):
 
             scope = config.require_state_scope()
             session = await self._get_or_create_session(config, context_id)
-            waiting = waiting_calls(session.events) if resuming else []
+            waiting = (
+                task_waiting_calls(session.events, asked_call_id(context.current_task)) if resuming else []
+            )
             answered = answered_call(waiting, context.message) if waiting else None
             asked_again = self._asked_again(waiting, answered, context) if waiting else None
             if asked_again is not None:
