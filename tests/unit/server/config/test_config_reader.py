@@ -109,6 +109,40 @@ class TestLoadAndValidateConfig:
         with pytest.raises(ConfigurationError):
             reader.load_and_validate_config()
 
+    def test_numeric_fields_list_numbers_in_enum(self, tmp_path):
+        """An integer or float field of aion.yaml lists the numbers a deployer may choose."""
+        reader = _reader(tmp_path, """\
+            aion:
+              agents:
+                my_agent:
+                  path: my.module:Agent
+                  configuration:
+                    max_retries:
+                      type: "integer"
+                      enum: [1, 3, 5]
+                    temperature:
+                      type: "float"
+                      enum: [0.2, 0.7, 1]
+        """)
+        configuration = reader.load_and_validate_config().agents["my_agent"].configuration
+        assert configuration["max_retries"].enum == [1, 3, 5]
+        assert configuration["temperature"].enum == [0.2, 0.7, 1.0]
+
+    def test_an_enum_value_of_another_type_is_refused(self, tmp_path):
+        """aion.yaml is refused when an enum lists a value that is not of the field's type."""
+        reader = _reader(tmp_path, """\
+            aion:
+              agents:
+                my_agent:
+                  path: my.module:Agent
+                  configuration:
+                    max_retries:
+                      type: "integer"
+                      enum: ["few", "many"]
+        """)
+        with pytest.raises(ConfigurationError, match="must be integers for a field of type 'integer', got 'few'"):
+            reader.load_and_validate_config()
+
 
 class TestValidateAgentConfig:
     def test_valid_data_returns_agent_config(self, tmp_path):
