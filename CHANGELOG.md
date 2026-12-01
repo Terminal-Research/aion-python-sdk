@@ -29,7 +29,7 @@
 * **files:** keep a stored file's download link out of the logs ([#201](https://github.com/Terminal-Research/aion-python-sdk/pull/201)) ([80ac9f6](https://github.com/Terminal-Research/aion-python-sdk/commit/80ac9f626152304271d710aafefc2b82143de9a1))
 * **langgraph:** save a file as a link wherever the checkpoint keeps its message - in a model, a dataclass, a `Send` or an `interrupt()` - and in a checkpointer of the graph's own ([#202](https://github.com/Terminal-Research/aion-python-sdk/pull/202)) ([db12545](https://github.com/Terminal-Research/aion-python-sdk/commit/db12545e28b9d7b7ffb74d392e69b1752fdf644f))
 * **cli:** keep newer skill installations intact during recovery, support symlinked host directories on first install, and finish bulk updates when a skill becomes unavailable ([461d7f3](https://github.com/Terminal-Research/aion-python-sdk/commit/461d7f36bdc7741661396d3b11c9661e23783143))
-* **cli:** keep the conversations `aion chat` saves, and its session logs, readable by their owner alone
+* **cli:** keep the conversations `aion chat` saves, and its session logs, readable by their owner alone ([#230](https://github.com/Terminal-Research/aion-python-sdk/pull/230))
 * **cli:** keep `aion chat` from freezing and running out of memory after `/clear` or a change of workspace ([#219](https://github.com/Terminal-Research/aion-python-sdk/pull/219))
 * **cli:** act on what was typed in `aion chat` when a key follows it at once: Enter right after `@agent` could neither switch the agent nor stop the reply still running ([#228](https://github.com/Terminal-Research/aion-python-sdk/pull/228))
 
