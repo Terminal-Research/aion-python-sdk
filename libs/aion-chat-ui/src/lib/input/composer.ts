@@ -252,8 +252,8 @@ export function isComposerBackwardDeleteKey(key: {
 	backspace: boolean;
 	delete: boolean;
 }): boolean {
-	// Ink 6 reports the DEL byte emitted by most Backspace keys as `delete`.
-	// Its public key object cannot distinguish that byte from forward Delete.
+	// Backspace arrives as `backspace`, the forward Delete key as `delete`;
+	// no key deletes forward in the composer, so both delete backward.
 	return key.backspace || key.delete;
 }
 

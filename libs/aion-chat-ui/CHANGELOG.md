@@ -26,6 +26,7 @@
 * keep the chat from freezing and running out of memory after `/clear` or a change of workspace
 * ask to sign in again after an authentication failure
 * keep newer skill installations intact during recovery, and finish bulk updates when a skill becomes unavailable
+* act on what was typed when a key follows it at once: Enter right after `@agent` could reach the composer as it was before the mention, and neither switch the agent nor stop the reply still running
 
 ### Documentation
 
@@ -34,6 +35,7 @@
 ### Miscellaneous Chores
 
 * declare the MIT license in the package manifest, as the repository has it
+* run on Ink 8 and React 19.3
 
 ## 0.1.2 (2026-04-21)
 

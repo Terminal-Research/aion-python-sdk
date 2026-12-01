@@ -156,7 +156,7 @@ import {
 	isTaskContinuationState,
 	isTerminalTaskState
 } from "./lib/taskState.js";
-import { requestTerminalClear } from "./lib/terminal.js";
+import { isTerminal, requestTerminalClear, terminalColumns } from "./lib/terminal.js";
 import { getStoredAccessToken, loginWithWorkOS } from "./lib/workosAuth.js";
 import { SourceCredentials } from "./lib/sourceCredentials.js";
 import { GUEST_HISTORY_WARNING } from "./lib/anonymousSession.js";
@@ -1756,7 +1756,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		clearTranscript();
 		startNewContext(connectedAgentKeyRef.current === selectedContextAgentKey ? clientState : undefined);
 		const terminalClearRequested = requestTerminalClear({
-			isTTY: stdout.isTTY,
+			isTTY: isTerminal(stdout),
 			terminalType: process.env.TERM,
 			write: writeToStdout
 		});
@@ -2113,7 +2113,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		const isSlashSubmenuOpen = Boolean(slashSubmenuId);
 		const isSlashMenuOpen = slashQuery !== undefined && !slashSubmenuId;
 		const composerContentWidth = getComposerContentWidth(
-			stdout?.columns ?? process.stdout.columns ?? 80
+			terminalColumns(stdout, 80)
 		);
 
 		if (key.ctrl && input === "c") {
