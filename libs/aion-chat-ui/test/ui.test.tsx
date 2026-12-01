@@ -38,7 +38,8 @@ function ComposerBackspaceHarness(): React.JSX.Element {
 class TestTerminal extends Writable {
 	readonly columns = 100;
 	readonly rows = 40;
-	// Avoid cli-cursor's process-exit hook; Ink still emits requested cursor moves.
+	// Not a TTY, to avoid cli-cursor's process-exit hook; a test that needs the
+	// cursor moves renders with `interactive: true`, which Ink honours anyway.
 	readonly isTTY = false;
 	output = "";
 
@@ -303,7 +304,8 @@ describe("Ink components", () => {
 			stdin: stdin as unknown as NodeJS.ReadStream,
 			exitOnCtrlC: false,
 			patchConsole: false,
-			maxFps: 120
+			maxFps: 120,
+			interactive: true
 		});
 
 		try {

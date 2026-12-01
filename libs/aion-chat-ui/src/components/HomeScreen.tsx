@@ -3,6 +3,7 @@ import { Box, Text, useStdout } from "ink";
 
 import type { RequestMode, ResponseMode } from "../lib/slashCommands.js";
 import { HOME_THEME } from "../lib/theme.js";
+import { terminalColumns } from "../lib/terminal.js";
 
 const HOME = HOME_THEME;
 
@@ -437,7 +438,7 @@ export function HomeScreen({
 }: HomeScreenProps): React.JSX.Element {
 	const { stdout } = useStdout();
 	const [liveWidth, setLiveWidth] = useState<number>(
-		terminalWidth ?? stdout?.columns ?? process.stdout.columns ?? 120
+		terminalWidth ?? terminalColumns(stdout, 120)
 	);
 	const suffix = discoveredCount === 1 ? "" : "s";
 
@@ -448,7 +449,7 @@ export function HomeScreen({
 		}
 
 		const handleResize = (): void => {
-			setLiveWidth(stdout?.columns ?? process.stdout.columns ?? 120);
+			setLiveWidth(terminalColumns(stdout, 120));
 		};
 
 		handleResize();

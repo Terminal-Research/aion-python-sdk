@@ -49,9 +49,8 @@ export function ChatSession({
 	);
 
 	// <Static> stays mounted for as long as the session is, the empty
-	// conversation included. Ink 6 keeps the root's reference to a <Static>
-	// whose parent was removed and reads its freed layout on the next render,
-	// which can report a size so large that rendering never finishes.
+	// conversation included: the session's scrollback goes through one <Static>,
+	// and the home screen of an empty conversation is drawn beside it.
 	return (
 		<Box flexDirection="column">
 			<Static items={scrollbackItems}>
