@@ -50584,6 +50584,7 @@ var package_default = {
   private: false,
   type: "module",
   description: "Terminal chat UI for Aion agents, published as the aio CLI.",
+  license: "MIT",
   bin: {
     aio: "bin/aio",
     "aion-chat": "bin/aion-chat"
