@@ -216,3 +216,33 @@ export function filterSlashCommands(query: string | undefined): SlashCommandDefi
 				: command.label.slice(1).toLowerCase().startsWith(normalizedQuery)
 		);
 }
+
+/**
+ * How a typed command that names no listed command reads, or the outcome of
+ * parsing one the chat runs from its text.
+ *
+ * `runnable` is a command Enter runs, arguments included; `invalid` carries
+ * what Enter would say about its arguments.
+ */
+export type TypedSlashCommand = "runnable" | { invalid: string } | undefined;
+
+/**
+ * The line the command menu shows when no command in it matches the draft, so
+ * that Enter's outcome is visible before it is pressed: a command that runs
+ * from its text, a known command with arguments it does not take, or a name
+ * that is no command at all. Undefined while the menu lists commands.
+ *
+ * @param draft The composer's draft, a slash command.
+ * @param typed How the chat parses the draft as a command it runs from its text.
+ */
+export function describeUnlistedSlashCommand(draft: string, typed: TypedSlashCommand): string | undefined {
+	const query = getLeadingSlashQuery(draft);
+	if (query === undefined || filterSlashCommands(query).length > 0) return undefined;
+	const name = query.trim().split(/\s+/u)[0] ?? "";
+	if (typed === "runnable") return `Enter runs /${name}.`;
+	if (typed !== undefined) return typed.invalid;
+	const command = SLASH_COMMANDS.find((candidate) => candidate.label.slice(1).toLowerCase() === name.toLowerCase());
+	if (command?.id === "session") return "Use /session retry <source-key> or /session new <source-key>.";
+	if (command) return `${command.label} takes no arguments.`;
+	return `No command /${name}. Esc clears it.`;
+}

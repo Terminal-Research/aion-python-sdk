@@ -65,6 +65,8 @@ export interface ChatComposerProps {
 	slashCommands: readonly ComposerMenuItem[];
 	selectedSlashCommandIndex: number;
 	slashMenuVisible: boolean;
+	/** The line shown in place of the command menu when no command in it matches the draft. */
+	slashHint?: string;
 	slashSubmenu?: SlashSubmenuView;
 }
 
@@ -200,6 +202,7 @@ export function ChatComposer({
 	slashCommands,
 	selectedSlashCommandIndex,
 	slashMenuVisible,
+	slashHint,
 	slashSubmenu
 }: ChatComposerProps): React.JSX.Element {
 	const { stdout } = useStdout();
@@ -415,6 +418,11 @@ export function ChatComposer({
 							{index === selectedFileSuggestionIndex ? "› " : "  "}{label}
 						</Text>
 					))}
+				</Box>
+			) : null}
+			{showSlashList && slashCommands.length === 0 && slashHint ? (
+				<Box>
+					<Text color={SECONDARY_TEXT}>{MENU_INDENT}{slashHint}</Text>
 				</Box>
 			) : null}
 			{showSlashList ? (

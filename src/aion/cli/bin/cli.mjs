@@ -54165,6 +54165,7 @@ function ChatComposer({
   slashCommands,
   selectedSlashCommandIndex,
   slashMenuVisible,
+  slashHint,
   slashSubmenu
 }) {
   const { stdout } = useStdout();
@@ -54327,6 +54328,10 @@ function ChatComposer({
         label
       ))
     ] }) : null,
+    showSlashList && slashCommands.length === 0 && slashHint ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Text, { color: SECONDARY_TEXT, children: [
+      MENU_INDENT,
+      slashHint
+    ] }) }) : null,
     showSlashList ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Box_default, { flexDirection: "column", children: slashCommands.map((command, index) => {
       const isSelected = index === selectedSlashCommandIndex;
       const color = isSelected ? SELECTION_HIGHLIGHT : PRIMARY_TEXT;
@@ -57918,6 +57923,17 @@ function filterSlashCommands(query) {
   return [...SLASH_COMMANDS].sort((left, right) => left.label.localeCompare(right.label)).filter(
     (command) => normalizedQuery.length === 0 ? true : command.label.slice(1).toLowerCase().startsWith(normalizedQuery)
   );
+}
+function describeUnlistedSlashCommand(draft, typed) {
+  const query = getLeadingSlashQuery(draft);
+  if (query === void 0 || filterSlashCommands(query).length > 0) return void 0;
+  const name = query.trim().split(/\s+/u)[0] ?? "";
+  if (typed === "runnable") return `Enter runs /${name}.`;
+  if (typed !== void 0) return typed.invalid;
+  const command = SLASH_COMMANDS.find((candidate) => candidate.label.slice(1).toLowerCase() === name.toLowerCase());
+  if (command?.id === "session") return "Use /session retry <source-key> or /session new <source-key>.";
+  if (command) return `${command.label} takes no arguments.`;
+  return `No command /${name}. Esc clears it.`;
 }
 
 // src/lib/agents/model.ts
@@ -61833,6 +61849,14 @@ function ChatApp({ options: options2 }) {
   const slashCommands = (0, import_react44.useMemo)(() => {
     return filterSlashCommands(slashQuery);
   }, [slashQuery]);
+  const slashHint = (0, import_react44.useMemo)(() => {
+    if (slashQuery === void 0 || slashCommands.length > 0) return void 0;
+    const typed = parseExactSlashCommand(draft);
+    return describeUnlistedSlashCommand(
+      draft,
+      typed === void 0 ? void 0 : typed.kind === "invalid" ? { invalid: typed.message } : "runnable"
+    );
+  }, [draft, slashQuery, slashCommands.length]);
   const slashSubmenu = (0, import_react44.useMemo)(() => {
     const command = getSlashCommandById(slashSubmenuId);
     if (!command) {
@@ -63347,6 +63371,7 @@ Available environments: ${AION_ENVIRONMENT_IDS.join(", ")}`
         })),
         selectedSlashCommandIndex: selectedSlashIndex,
         slashMenuVisible: slashQuery !== void 0,
+        slashHint,
         slashSubmenu
       }
     )

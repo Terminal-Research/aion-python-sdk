@@ -153,6 +153,7 @@ import {
 } from "./lib/pushListener.js";
 import {
 	clearLeadingSlashDraft,
+	describeUnlistedSlashCommand,
 	filterSlashCommands,
 	formatAgentSourcesList,
 	getLeadingSlashQuery,
@@ -741,6 +742,15 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const slashCommands = useMemo(() => {
 		return filterSlashCommands(slashQuery);
 	}, [slashQuery]);
+
+	const slashHint = useMemo(() => {
+		if (slashQuery === undefined || slashCommands.length > 0) return undefined;
+		const typed = parseExactSlashCommand(draft);
+		return describeUnlistedSlashCommand(
+			draft,
+			typed === undefined ? undefined : typed.kind === "invalid" ? { invalid: typed.message } : "runnable"
+		);
+	}, [draft, slashQuery, slashCommands.length]);
 
 	const slashSubmenu = useMemo(() => {
 		const command = getSlashCommandById(slashSubmenuId);
@@ -2420,6 +2430,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				}))}
 				selectedSlashCommandIndex={selectedSlashIndex}
 				slashMenuVisible={slashQuery !== undefined}
+				slashHint={slashHint}
 				slashSubmenu={slashSubmenu}
 			/>
 		</Box>
