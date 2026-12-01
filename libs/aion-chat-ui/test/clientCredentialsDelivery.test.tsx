@@ -123,7 +123,7 @@ describe("client credential delivery (controlled receiver, not SDK authenticatio
 		await vi.waitFor(() => expect(state.settings.environments.development.controlPlaneOrigin).toBe("https://dev.example.test"));
 		await vi.waitFor(() => expect(calls.some((call) => call.url === "https://dev.example.test/auth/anonymous-sessions")).toBe(true));
 		await vi.waitFor(() => expect(state.settings.environments.development.agents[agentKey]?.credentialScope).toBe("guest:00000000-0000-4000-8000-000000000002"));
-		expect(oldPrompt.signal.aborted).toBe(true);
+		await vi.waitFor(() => expect(oldPrompt.signal.aborted).toBe(true));
 		finish(oldPrompt, "Retired origin reply");
 		await enter("new origin prompt");
 		await vi.waitFor(() => expect(calls.some((call) => call.body?.params.message.parts?.[0]?.text === "new origin prompt")).toBe(true));
@@ -273,7 +273,7 @@ describe("client credential delivery (controlled receiver, not SDK authenticatio
 		rpcReply = undefined;
 		await enter("/clear");
 		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("Controlled reply"));
-		expect(oldPrompt.signal.aborted).toBe(true);
+		await vi.waitFor(() => expect(oldPrompt.signal.aborted).toBe(true));
 		const welcome = calls.filter((call) => call.body?.method)[1]!;
 		expect(welcome.body!.params.message.contextId).not.toBe(oldPrompt.body!.params.message.contextId);
 		finish(oldPrompt, "Stale response");
