@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-301 scenarios in 55 files, 675 runs across 2 frameworks: 614 run, 60 skipped, 1 independent of the framework.
+302 scenarios in 55 files, 677 runs across 2 frameworks: 616 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -79,7 +79,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `streaming` | streamed answers, thoughts, unary send | 18 | `make tests-scenarios TAGS=streaming` |
 | `events` | event order, ids, outbox, get_task agreement | 30 | `make tests-scenarios TAGS=events` |
 | `terminal_states` | COMPLETED, FAILED, CANCELED, INPUT_REQUIRED | 12 | `make tests-scenarios TAGS=terminal_states` |
-| `interrupts` | INPUT_REQUIRED and resume | 21 | `make tests-scenarios TAGS=interrupts` |
+| `interrupts` | INPUT_REQUIRED and resume | 22 | `make tests-scenarios TAGS=interrupts` |
 | `errors` | failures that must stay reported, not crash the server | 11 | `make tests-scenarios TAGS=errors` |
 | `artifacts` | artifact and card emission | 11 | `make tests-scenarios TAGS=artifacts` |
 | `files` | inline file parts: stored, rejected, or passed through | 20 | `make tests-scenarios TAGS=files` |
@@ -318,16 +318,17 @@ Interrupt pauses a task for user input; resume delivers the answer.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L51 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L60 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L77 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L91 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L116 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L135 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L151 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L168 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L193 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The next request is answered normally.](core/test_interrupts.py#L214 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L53 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L62 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L79 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L93 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [A question of a cancelled task is not answered by the reply to a later task of the context.](core/test_interrupts.py#L118 "test_a_reply_answers_only_the_question_of_its_own_task") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L144 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L163 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L179 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L196 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L221 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The next request is answered normally.](core/test_interrupts.py#L242 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_outbox.py`
 
@@ -806,7 +807,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `outbox-pause` | Leave the task waiting for input through an A2A Task in the outbox | `events`, `interrupts` | 1 | ✓ | ✓ |
 | `outbox-after-reply` | Reply through the thread, then return an A2A Message through the outbox | `events` | 1 | ✓ | ✓ |
 | `outbox-failed-after-reply` | Reply through the thread, then fail through an A2A Task in the outbox | `events`, `terminal_states` | 1 | ✓ | ✓ |
-| `ask` | Ask a question, then quote the answer | `interrupts` | 13 | ✓ | ✓ |
+| `ask` | Ask a question, then quote the answer | `interrupts` | 14 | ✓ | ✓ |
 | `ask-twice` | Ask two questions in a row | `interrupts` | 3 | ✓ | ✓ |
 | `ask-fail` | Ask a question, then fail on the answer | `interrupts`, `errors` | 3 | ✓ | ✓ |
 | `ask-value` | Ask a question with options, then report what the answer gave as JSON | `interrupts` | 9 | ✓ | ✓ |

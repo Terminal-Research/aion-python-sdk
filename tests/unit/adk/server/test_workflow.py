@@ -13,7 +13,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from a2a.types import Message, Part, Role, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from a2a.types import Message, Part, Role, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from google.adk.events import Event
 from google.adk.memory import InMemoryMemoryService
 from google.adk.sessions import InMemorySessionService
@@ -63,7 +63,11 @@ def runtime():
 
 
 class _Turns:
-    """The turns of one task on a workflow, as the server runs them."""
+    """The turns of one task on a workflow, as the server runs them.
+
+    The server resumes a task with the task as it keeps it: its last status,
+    whose message is the question the task waits with.
+    """
 
     def __init__(self, workflow) -> None:
         self.executor = ADKExecutor(
@@ -71,6 +75,7 @@ class _Turns:
             artifact_service=A2AArtifactService(), memory_service=InMemoryMemoryService(),
         )
         self.turn = 0
+        self.task: Task | None = None
 
     async def send(self, text: str, *, answering: str | None = None) -> list:
         """Send ``text``; ``answering`` names the question it answers under ``interruptId``."""
@@ -78,10 +83,14 @@ class _Turns:
         message = Message(message_id=f"m-{self.turn}", role=Role.ROLE_USER, parts=[Part(text=text)])
         if answering is not None:
             message.metadata.update({"interruptId": answering})
-        request = Mock(task_id="t-1", context_id="ctx-1", message=message)
+        request = Mock(task_id="t-1", context_id="ctx-1", message=message, current_task=self.task)
         run = self.executor.stream if self.turn == 0 else self.executor.resume
         self.turn += 1
-        return [event async for event in run(request, config)]
+        events = [event async for event in run(request, config)]
+        statuses = [event for event in events if isinstance(event, TaskStatusUpdateEvent)]
+        if statuses:
+            self.task = Task(id="t-1", context_id="ctx-1", status=statuses[-1].status)
+        return events
 
 
 def _texts(events: list) -> list[str]:

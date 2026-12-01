@@ -21,7 +21,7 @@ from unittest.mock import Mock
 
 import google.adk
 import pytest
-from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
+from a2a.types import Message, Part, Role, Task, TaskState, TaskStatusUpdateEvent
 from google.adk.agents import LlmAgent, ParallelAgent
 from google.adk.memory import InMemoryMemoryService
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
@@ -95,11 +95,13 @@ def runtime():
     AionRuntimeContextRegistry.clear_provider()
 
 
-async def _send(executor: ADKExecutor, turn: int, text: str) -> list:
+async def _send(executor: ADKExecutor, turn: int, text: str, *, after: list | None = None) -> list:
+    """Send ``text`` as turn ``turn``; ``after`` is the turn before, whose last status the server resumes the task with."""
     config = ExecutionConfig(task_id="t-1", context_id="ctx-1", state_scope=StateScope(agent_id="agent", owner_scope="owner"))
     request = Mock(
         task_id="t-1", context_id="ctx-1",
         message=Message(message_id=f"m-{turn}", role=Role.ROLE_USER, parts=[Part(text=text)]),
+        current_task=Task(id="t-1", context_id="ctx-1", status=_end(after).status) if after else None,
     )
     run = executor.stream if turn == 0 else executor.resume
     return [event async for event in run(request, config)]
@@ -136,14 +138,15 @@ async def test_the_questions_of_parallel_sub_agents_are_asked_one_at_a_time(runt
         memory_service=InMemoryMemoryService(),
     )
 
-    first_agent = _asked_by(await _send(executor, 0, "plan the day"))
+    planned = await _send(executor, 0, "plan the day")
+    first_agent = _asked_by(planned)
     assert first_agent in {"left", "right"}
     other_agent = "right" if first_agent == "left" else "left"
 
-    after_one = await _send(executor, 1, "rest")
+    after_one = await _send(executor, 1, "rest", after=planned)
     assert _texts(after_one) == [_answer(first_agent, "rest")]
     assert _asked_by(after_one) == other_agent
 
-    done = await _send(executor, 2, "walk")
+    done = await _send(executor, 2, "walk", after=after_one)
     assert _texts(done) == [_answer(other_agent, "walk")]
     assert _end(done).status.state == TaskState.TASK_STATE_COMPLETED
