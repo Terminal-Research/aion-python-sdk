@@ -14,6 +14,7 @@
 
 * **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal
 * **files:** read sender-supplied bearer links within their turn and keep the grants out of task history
+* **cli:** preserve a skill's release pin when another host uses the same installation directory
 
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 

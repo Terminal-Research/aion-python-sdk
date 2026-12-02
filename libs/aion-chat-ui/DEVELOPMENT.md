@@ -276,11 +276,15 @@ The ZIP contains a root `SKILL.md` and the package's relative paths. The CLI
 checks the archive and each member against the release manifest before it
 replaces any destination. Project records live in `.aion/skills`. User
 records live in the `aion/skills` directory under `XDG_STATE_HOME` or
-`~/.local/state`. Both clients read the same records.
+`~/.local/state`. Both clients read the same `installations.json`. Format 2
+records the installed release, optional pin and hosts once per destination.
+On first use, the CLI combines format 1 host rows for the same directory
+and skill name. Update both clients if they share this registry.
 
 Use `skills update` to replace managed copies, including local edits. An
 occupied path for a different or unknown skill requires `--force`. Install
-with `--release <id>` to pin the release. An ordinary update skips the pin.
+with `--release <id>` to pin the release. Adding a host to a pinned
+destination keeps its release. An ordinary update skips that destination.
 A successful `skills update --force` advances the pin to the latest release.
 When a skill has been deleted or its access has been revoked, a bulk update
 keeps its local copy, updates the other available skills, and exits with an

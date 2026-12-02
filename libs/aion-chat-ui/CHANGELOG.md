@@ -16,6 +16,7 @@
 ### Bug Fixes
 
 * check the active login before sending to a hosted agent after a workspace switch in another terminal
+* preserve a skill's release pin when another host uses the same installation directory
 
 ## 0.2.1 (2026-12-01)
 

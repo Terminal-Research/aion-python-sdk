@@ -65087,6 +65087,24 @@ function canonicalDirectory(directory) {
     return path6.join(canonicalDirectory(parent), path6.basename(directory));
   }
 }
+function migrateRegistry(legacy) {
+  const locations = /* @__PURE__ */ new Map();
+  for (const { host, ...row } of legacy.locations) {
+    const target = path6.join(row.directory, row.name);
+    const existing = locations.get(target);
+    if (!existing) {
+      locations.set(target, { ...row, entryId: row.entryId ?? "", hosts: [host] });
+      continue;
+    }
+    if (existing.origin !== row.origin || existing.skillId !== row.skillId || existing.entryId && row.entryId && existing.entryId !== row.entryId || existing.releaseId !== row.releaseId || existing.archiveSha256 !== row.archiveSha256 || existing.copy !== row.copy || existing.pin && row.pin && existing.pin !== row.pin) {
+      throw new Error(`Conflicting skill installation records for ${target}. Check installations.json before updating.`);
+    }
+    if (!existing.hosts.includes(host)) existing.hosts.push(host);
+    if (!existing.entryId && row.entryId) existing.entryId = row.entryId;
+    existing.pin ??= row.pin;
+  }
+  return { ...legacy, version: 2, locations: [...locations.values()] };
+}
 function destinations(global2) {
   const base = global2 ? os4.homedir() : process.cwd();
   const shared = path6.join(base, ".agents", "skills");
@@ -65124,18 +65142,25 @@ var Installations = class {
       retries: { retries: 20, minTimeout: 120, maxTimeout: 700 }
     });
     try {
-      const registry = await json(this.recordPath, { version: 1, locations: [] });
-      if (registry.version !== 1 || !Array.isArray(registry.locations)) throw new Error("Unknown skill installation record.");
+      const saved = await json(this.recordPath, { version: 2, locations: [] });
+      if (saved.version !== 1 && saved.version !== 2 || !Array.isArray(saved.locations)) {
+        throw new Error("Unknown skill installation record.");
+      }
       const journal = await json(this.journalPath, null);
       if (journal) {
         if (!uuid.test(journal.id) || !Array.isArray(journal.swaps) || journal.swaps.some((swap) => !swap.entryId)) throw new Error("Invalid skill transaction record.");
         const targets = journal.swaps.map((swap) => this.target(swap));
-        await this.withTargetLocks(targets, () => this.finishJournal(journal, registry));
+        await this.withTargetLocks(targets, () => this.finishJournal(journal, saved.transaction));
       }
-      for (const row of registry.locations) {
-        const directory = this.dirs[row.host];
-        if (row.directory !== directory && canonicalDirectory(row.directory) === directory && await entryId(path6.join(directory, row.name)) === row.entryId) row.directory = directory;
+      const configured = new Set(Object.values(this.dirs));
+      for (const row of saved.locations) {
+        if (configured.has(row.directory)) continue;
+        const directory = canonicalDirectory(row.directory);
+        if (row.directory !== directory && await entryId(path6.join(directory, row.name)) === row.entryId) row.directory = directory;
       }
+      const registry = saved.version === 1 ? migrateRegistry(saved) : saved;
+      if (saved.version === 1) await save(this.recordPath, registry);
+      if (journal) await this.cleanObjects(registry);
       return await work(registry);
     } finally {
       await release();
@@ -65173,8 +65198,8 @@ var Installations = class {
     return path6.join(path6.dirname(target), `.aion-${path6.basename(target)}-${id}.${suffix}`);
   }
   /** Finish under the destination locks. A newer occupant keeps ownership of its path. */
-  async finishJournal(journal, registry) {
-    const committed = registry.transaction === journal.id;
+  async finishJournal(journal, transaction) {
+    const committed = transaction === journal.id;
     for (const swap of journal.swaps) {
       const target = this.target(swap);
       const stage = this.tmp(target, journal.id, "new");
@@ -65222,60 +65247,76 @@ var Installations = class {
   async replace(catalog, skill, releaseId, byPath, registry, options2) {
     const id = randomUUID7();
     const swaps = [];
-    let newInstallation = false;
-    const locations = registry.locations.filter((row) => !byPath.has(path6.join(row.directory, row.name)));
+    const changedReleases = /* @__PURE__ */ new Set();
+    const selected = [];
     for (const [target, requested] of byPath) {
-      const previous = registry.locations.filter((row) => path6.join(row.directory, row.name) === target);
+      const known = registry.locations.find((row) => path6.join(row.directory, row.name) === target && row.origin === catalog.origin && row.skillId === skill.id);
       const identity = await entryId(target);
-      const known = previous.find((row) => row.origin === catalog.origin && row.skillId === skill.id);
-      const ours = known?.entryId === identity ? known : void 0;
-      const exists = identity !== void 0;
-      newInstallation ||= !exists || ours?.releaseId !== releaseId;
-      if (exists && !ours && !options2.force) throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
-      const members = /* @__PURE__ */ new Set([...requested, ...known ? previous.map((p) => p.host) : []]);
-      const copy = options2.copy || !!known?.copy;
-      for (const host of members) locations.push({
-        host,
+      const ours = identity !== void 0 && known?.entryId === identity ? known : void 0;
+      if (identity !== void 0 && !ours && !options2.force) {
+        throw new Error(`Destination is occupied: ${target}. Replacement requires --force.`);
+      }
+      const pin = options2.pin ?? (options2.advancePin && known?.pin ? releaseId : known?.pin);
+      const location = {
         directory: path6.dirname(target),
+        name: skill.canonicalName,
+        hosts: [.../* @__PURE__ */ new Set([...known?.hosts ?? [], ...requested])],
         origin: catalog.origin,
         skillId: skill.id,
-        name: skill.canonicalName,
-        releaseId,
-        archiveSha256: ours?.archiveSha256 || "",
-        entryId: identity || "",
-        pin: options2.pin ?? (options2.advancePin && known?.pin ? releaseId : void 0),
-        copy
-      });
-      if (options2.force || !exists || ours?.releaseId !== releaseId || options2.copy && !ours.copy) {
-        swaps.push({ host: requested[0], directory: path6.dirname(target), name: skill.canonicalName });
+        releaseId: pin ?? releaseId,
+        pin,
+        archiveSha256: ours?.archiveSha256 ?? "",
+        entryId: identity ?? "",
+        copy: options2.copy || !!known?.copy
+      };
+      selected.push(location);
+      const changed = ours?.releaseId !== location.releaseId;
+      if (changed) changedReleases.add(location.releaseId);
+      if (changed || options2.force || options2.copy && !ours?.copy) {
+        swaps.push({ host: requested[0], directory: location.directory, name: location.name, location });
       }
     }
-    const next = { ...registry, transaction: id, locations };
+    const untouched = registry.locations.filter((row) => !byPath.has(path6.join(row.directory, row.name)));
+    const next = { ...registry, transaction: id, locations: [...untouched, ...selected] };
     const journal = { id, swaps: [] };
     let journalWritten = false;
     const objects = path6.join(this.stateDir, "objects");
-    const object = path6.join(objects, id);
     try {
       if (swaps.length) {
-        const content = await catalog.download(skill, releaseId);
         await fs3.mkdir(objects, { recursive: true });
-        await materialize(object, content.members);
-        for (const location of locations) {
-          if (location.origin === catalog.origin && location.skillId === skill.id && byPath.has(path6.join(location.directory, location.name))) location.archiveSha256 = content.sha256;
-        }
-        for (const swap of swaps) {
+        const releases = /* @__PURE__ */ new Map();
+        for (const { location, ...swap } of swaps) {
+          const selectedRelease = location.releaseId;
+          let object = releases.get(selectedRelease);
+          if (!object) {
+            const content = await catalog.download(skill, selectedRelease);
+            const operationId = releases.size === 0 ? id : randomUUID7();
+            object = { directory: path6.join(objects, operationId), sha256: content.sha256 };
+            await materialize(object.directory, content.members);
+            releases.set(selectedRelease, object);
+            if (changedReleases.has(selectedRelease)) {
+              next.pending = [...next.pending ?? [], {
+                origin: catalog.origin,
+                workspace: catalog.reportWorkspace,
+                reporter: catalog.reporter,
+                skillId: skill.id,
+                releaseId: selectedRelease,
+                operationId,
+                occurredAt: (/* @__PURE__ */ new Date()).toISOString()
+              }];
+            }
+          }
+          location.archiveSha256 = object.sha256;
           const target = this.target(swap);
           await fs3.mkdir(swap.directory, { recursive: true });
           const stage = this.tmp(target, id, "new");
-          if (locations.find((l) => l.host === swap.host && l.skillId === skill.id && l.origin === catalog.origin)?.copy) {
-            await fs3.cp(object, stage, { recursive: true, errorOnExist: true, force: false });
-          } else await fs3.symlink(object, stage, "junction");
+          if (location.copy) {
+            await fs3.cp(object.directory, stage, { recursive: true, errorOnExist: true, force: false });
+          } else await fs3.symlink(object.directory, stage, "junction");
           const identity = await entryId(stage);
           if (!identity) throw new Error("The staged installation disappeared.");
+          location.entryId = identity;
           journal.swaps.push({ ...swap, entryId: identity });
-          for (const row of locations) {
-            if (row.directory === swap.directory && row.name === swap.name) row.entryId = identity;
-          }
         }
         await save(this.journalPath, journal);
         journalWritten = true;
@@ -65292,25 +65333,14 @@ var Installations = class {
           await fs3.rename(this.tmp(target, id, "new"), target);
         }
       }
-      if (newInstallation) {
-        next.pending = [...registry.pending || [], {
-          origin: catalog.origin,
-          workspace: catalog.reportWorkspace,
-          reporter: catalog.reporter,
-          skillId: skill.id,
-          releaseId,
-          operationId: id,
-          occurredAt: (/* @__PURE__ */ new Date()).toISOString()
-        }];
-      }
       await save(this.recordPath, next);
       Object.assign(registry, next);
     } finally {
-      if (journalWritten) await this.finishJournal(journal, registry);
+      if (journalWritten) await this.finishJournal(journal, registry.transaction);
       for (const swap of swaps) await fs3.rm(this.tmp(this.target(swap), id, "new"), { recursive: true, force: true });
       await this.cleanObjects(registry);
     }
-    for (const [target] of byPath) console.log(`${skill.canonicalName} ${releaseId} \u2192 ${target}`);
+    for (const row of selected) console.log(`${row.name} ${row.releaseId} \u2192 ${path6.join(row.directory, row.name)}`);
   }
   async cleanObjects(registry) {
     const directory = path6.join(this.stateDir, "objects");
@@ -65335,7 +65365,8 @@ skills update [installed-id-or-name] [options]
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
-      --release ID    Install and pin this exact release. Ordinary updates skip it.
+      --release ID    Install and pin this release at each selected destination.
+                      Hosts sharing a destination share its pin. Ordinary updates skip it.
       --force         Replace occupied destinations. On update, advance a pin to the
                       latest release and save that pin only after a successful update.
 `;
@@ -65430,7 +65461,7 @@ async function runSkills(argv) {
     }
     const installedSelector = selector?.toLowerCase();
     const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
-    const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!installedSelector || row[field] === installedSelector) && (!requested.length || requested.includes(row.host)));
+    const matches = registry.locations.filter((row) => row.origin === catalog.origin && (!installedSelector || row[field] === installedSelector) && (!requested.length || row.hosts.some((host) => requested.includes(host))));
     const ids = [...new Set(matches.map((r) => r.skillId))];
     if (selector && !ids.length) throw new Error("No matching installation in this scope.");
     if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
@@ -65438,13 +65469,16 @@ async function runSkills(argv) {
     const unavailable = [];
     for (const id of ids) {
       const rows = matches.filter((r) => r.skillId === id);
-      const active = rows.filter((row) => {
+      const active = rows.flatMap((row) => {
+        const selected = row.hosts.filter((host) => !requested.length || requested.includes(host));
         if (row.pin && !values.force) {
-          console.log(`Skipped ${row.name} (${row.host}), pinned to ${row.pin}.`);
-          return false;
+          console.log(`Skipped ${row.name} (${selected.join(", ")}), pinned to ${row.pin}.`);
+          return [];
         }
-        if (local.dirs[row.host] !== row.directory) throw new Error(`Restore the configured host directory ${row.directory} before update.`);
-        return true;
+        if (selected.some((host) => local.dirs[host] !== row.directory)) {
+          throw new Error(`Restore the configured host directory ${row.directory} before update.`);
+        }
+        return selected;
       });
       if (!active.length) continue;
       try {
@@ -65453,7 +65487,7 @@ async function runSkills(argv) {
           catalog,
           skill,
           skill.releaseId,
-          active.map((r) => r.host),
+          active,
           registry,
           { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
         );
