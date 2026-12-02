@@ -31,6 +31,7 @@ from .event_preprocessor import LangGraphEventPreprocessor
 from .result_handler import ExecutionResultHandler
 from .stream_executor import StreamExecutor, StreamResult
 from .transformer import LangGraphTransformer
+from .unfinished_calls import appends_messages, closing_results
 
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
@@ -69,7 +70,11 @@ class LangGraphExecutor(AgentFrameworkExecutor):
             context: "RequestContext",
             config: Optional[ExecutionConfig] = None,
     ) -> AsyncIterator[AgentEvent]:
-        """Run the graph from scratch and stream A2A events."""
+        """Run the graph on the user's message and stream A2A events.
+
+        A tool call an earlier turn of the context left without a result is
+        answered with an error ahead of the message (``_close_unfinished_calls``).
+        """
         context_id = context.context_id
         converter = LangGraphA2AConverter(
             task_id=context.task_id,
@@ -92,6 +97,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
                 snapshot = await self.compiled_graph.aget_state(lg_config)
                 if not snapshot.values and not snapshot.next:
                     await self._refuse_legacy_state(config)
+                lg_inputs = self._close_unfinished_calls(lg_inputs, snapshot, context_id)
 
             runtime_context = await AionRuntimeContextRegistry.aget_current_context()
             stream_exec = StreamExecutor(self.compiled_graph, converter, self._preprocessor)
@@ -262,6 +268,34 @@ class LangGraphExecutor(AgentFrameworkExecutor):
         except Exception as e:
             logger.error(f"Failed to get state: {e}")
             raise StateRetrievalError(f"Failed to retrieve state: {e}") from e
+
+    def _close_unfinished_calls(
+            self,
+            lg_inputs: dict[str, Any],
+            snapshot: StateSnapshot,
+            context_id: Optional[str],
+    ) -> dict[str, Any]:
+        """The turn's input, with an error result ahead of the user's message for each tool call left without one.
+
+        An earlier turn of the context leaves a call without a result when it
+        was cancelled while the tool ran or waited on ``interrupt()``, or when
+        the tool raised; a model service refuses the conversation until the
+        call has one (``unfinished_calls``). The results go into the graph's
+        ``messages`` only when that field adds what the turn writes.
+        """
+        values = snapshot.values if isinstance(snapshot.values, dict) else {}
+        messages = values.get("messages")
+        if not isinstance(messages, list) or not appends_messages(self.compiled_graph):
+            return lg_inputs
+        results = closing_results(messages)
+        if not results:
+            return lg_inputs
+        calls = ", ".join(f"{result.name} ({result.tool_call_id})" for result in results)
+        logger.info(
+            f"Answering {len(results)} tool call(s) an earlier turn left without a result: "
+            f"context_id={context_id}, calls={calls}"
+        )
+        return {**lg_inputs, "messages": [*results, *lg_inputs.get("messages", [])]}
 
     async def _refuse_legacy_state(self, config: ExecutionConfig) -> None:
         """Refuse a context whose only state was saved under the context_id alone.

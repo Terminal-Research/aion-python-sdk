@@ -59,10 +59,12 @@ from tests.scenarios.agents.native_script import (
     ModelTurn,
     UserMessage,
     append_progress,
+    broken_tool,
     count_call,
     get_weather,
     model_turn,
     refuse_files,
+    refuse_unanswered_calls,
     report_text,
     ticker,
     tokens,
@@ -155,6 +157,20 @@ def _media_types(contents: list[types.Content]) -> list[Optional[str]]:
     return types_
 
 
+def _conversation(contents: list[types.Content]) -> list[tuple[str, Optional[str]]]:
+    """The request's contents as ``refuse_unanswered_calls`` reads them, part by part."""
+    pieces: list[tuple[str, Optional[str]]] = []
+    for content in contents:
+        for part in content.parts or []:
+            if part.function_call is not None:
+                pieces.append(("call", part.function_call.id))
+            elif part.function_response is not None:
+                pieces.append(("result", part.function_response.id))
+            else:
+                pieces.append(("message", None))
+    return pieces
+
+
 def _turn(request: LlmRequest) -> ModelTurn:
     """Read the request's contents the way the script needs them."""
     contents = request.contents or []
@@ -189,6 +205,7 @@ class ScriptedLlm(BaseLlm):
         self, llm_request: LlmRequest, stream: bool = False
     ) -> AsyncGenerator[LlmResponse, None]:
         refuse_files(_media_types(llm_request.contents or []))
+        refuse_unanswered_calls(_conversation(llm_request.contents or []))
         turn = _turn(llm_request)
         final: list[types.Part] = []
         if turn.thought:
@@ -443,8 +460,8 @@ def _build_agent(*, model: Optional[BaseLlm] = None, **kwargs: Any) -> LlmAgent:
         model=model or ScriptedLlm(),
         instruction=INSTRUCTION,
         tools=[
-            get_weather, ticker, save_report, remember, count_call, confirm_action, confirm_with_card, state_files,
-            snapshot, recall_memory,
+            get_weather, ticker, broken_tool, save_report, remember, count_call, confirm_action, confirm_with_card,
+            state_files, snapshot, recall_memory,
             FunctionTool(delete_cache, require_confirmation=True),
             FunctionTool(drop_table, require_confirmation=True),
             sign_in,

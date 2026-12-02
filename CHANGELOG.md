@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+* **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+* **adk:** answer a function call an earlier turn left without a response with an error response in the session before the next turn; a turn cancelled while a tool ran, or a tool that raised, made every later turn of the conversation fail on google-adk before 2.12 ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+
 ### Miscellaneous Chores
 
 * **adk:** drop the `aion.adk_artifact_versions` table, unused since 0.2.1; a server of 0.2.0 cannot delete a context on a database this release migrated ([#234](https://github.com/Terminal-Research/aion-python-sdk/pull/234))

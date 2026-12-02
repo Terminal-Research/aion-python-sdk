@@ -50,10 +50,12 @@ from tests.scenarios.agents.native_script import (
     ModelTurn,
     UserMessage,
     append_progress,
+    broken_tool,
     count_call,
     get_weather,
     model_turn,
     refuse_files,
+    refuse_unanswered_calls,
     ticker,
     tokens,
 )
@@ -104,6 +106,19 @@ def _media_types(messages: Sequence[BaseMessage]) -> list[Optional[str]]:
     ]
 
 
+def _conversation(messages: Sequence[BaseMessage]) -> list[tuple[str, Optional[str]]]:
+    """The messages as ``refuse_unanswered_calls`` reads them: the calls, the results, everything else."""
+    pieces: list[tuple[str, Optional[str]]] = []
+    for message in messages:
+        if isinstance(message, ToolMessage):
+            pieces.append(("result", message.tool_call_id))
+            continue
+        pieces.append(("message", None))
+        if isinstance(message, AIMessage):
+            pieces.extend(("call", call["id"]) for call in message.tool_calls)
+    return pieces
+
+
 def _turn(messages: Sequence[BaseMessage]) -> ModelTurn:
     """Read the conversation the way the script needs it."""
     latest = max(index for index, message in enumerate(messages) if isinstance(message, HumanMessage))
@@ -145,6 +160,7 @@ class ScriptedChatModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         refuse_files(_media_types(messages))
+        refuse_unanswered_calls(_conversation(messages))
         turn = _turn(messages)
         if turn.fail_after is not None:
             raise ModelFailure(FAILURE_TEXT)
@@ -156,6 +172,7 @@ class ScriptedChatModel(BaseChatModel):
         self, messages, stop=None, run_manager=None, **kwargs
     ) -> AsyncIterator[ChatGenerationChunk]:
         refuse_files(_media_types(messages))
+        refuse_unanswered_calls(_conversation(messages))
         turn = _turn(messages)
         for piece in tokens(turn.thought):
             yield ChatGenerationChunk(
@@ -238,6 +255,7 @@ def _tools() -> list:
     return [
         tool(get_weather),
         tool(ticker),
+        tool(broken_tool),
         tool(confirm_action),
         tool(count_call),
         tool(state_files),
