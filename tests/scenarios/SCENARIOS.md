@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-302 scenarios in 55 files, 677 runs across 2 frameworks: 616 run, 60 skipped, 1 independent of the framework.
+304 scenarios in 55 files, 681 runs across 2 frameworks: 620 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -92,7 +92,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 19 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 80 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 82 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -552,15 +552,17 @@ A native agent failing or being cancelled halfway through its work.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The chunks already streamed reach the client before the outcome, which is FAILED on the wire.](native/test_failure_and_cancel.py#L64 "test_a_model_failing_after_its_first_chunks_fails_the_task") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [``tasks/get`` agrees: FAILED, the partial answer in the stream-delta artifact, none of it in the history.](native/test_failure_and_cancel.py#L78 "test_the_failed_task_keeps_the_partial_answer_as_its_artifact") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The failed run does not go on behind the outcome and answer later.](native/test_failure_and_cancel.py#L94 "test_nothing_arrives_after_the_failure") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [What the model had fully said arrived whole; the task keeps the section it failed in.](native/test_failure_and_cancel.py#L106 "test_a_section_ended_before_the_failure_reached_the_client_whole") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [A response that is an error and nothing else: FAILED, saying which error, and no answer.](native/test_failure_and_cancel.py#L134 "test_a_model_answering_with_an_error_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [The words streamed before the error arrived and stay in the task; they are not its answer.](native/test_failure_and_cancel.py#L150 "test_a_response_cut_off_by_an_error_fails_the_task_and_keeps_what_was_streamed") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [The model's stream stops: the progress it writes per word stops growing.](native/test_failure_and_cancel.py#L207 "test_a_cancel_stops_the_model_mid_stream") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The tool the framework is running stops too, not only the stream.](native/test_failure_and_cancel.py#L218 "test_a_cancel_stops_the_running_tool") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The context is not left broken: the saved state of the cancelled run](native/test_failure_and_cancel.py#L229 "test_the_next_turn_after_a_cancel_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The chunks already streamed reach the client before the outcome, which is FAILED on the wire.](native/test_failure_and_cancel.py#L69 "test_a_model_failing_after_its_first_chunks_fails_the_task") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [``tasks/get`` agrees: FAILED, the partial answer in the stream-delta artifact, none of it in the history.](native/test_failure_and_cancel.py#L83 "test_the_failed_task_keeps_the_partial_answer_as_its_artifact") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The failed run does not go on behind the outcome and answer later.](native/test_failure_and_cancel.py#L99 "test_nothing_arrives_after_the_failure") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [What the model had fully said arrived whole; the task keeps the section it failed in.](native/test_failure_and_cancel.py#L111 "test_a_section_ended_before_the_failure_reached_the_client_whole") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A response that is an error and nothing else: FAILED, saying which error, and no answer.](native/test_failure_and_cancel.py#L139 "test_a_model_answering_with_an_error_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The words streamed before the error arrived and stay in the task; they are not its answer.](native/test_failure_and_cancel.py#L155 "test_a_response_cut_off_by_an_error_fails_the_task_and_keeps_what_was_streamed") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The model's stream stops: the progress it writes per word stops growing.](native/test_failure_and_cancel.py#L212 "test_a_cancel_stops_the_model_mid_stream") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The tool the framework is running stops too, not only the stream.](native/test_failure_and_cancel.py#L223 "test_a_cancel_stops_the_running_tool") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The context is not left broken: the saved state of the cancelled run](native/test_failure_and_cancel.py#L234 "test_the_next_turn_after_a_cancel_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The turn after a tool raised is answered, whether the framework failed the task or answered the call itself.](native/test_failure_and_cancel.py#L249 "test_the_next_turn_after_a_failing_tool_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A task cancelled while its tool waits for the user's answer leaves the next turn answered.](native/test_failure_and_cancel.py#L259 "test_the_next_turn_after_a_cancelled_question_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_framework_features.py`
 

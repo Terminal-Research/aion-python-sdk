@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+* **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+* **adk:** answer a function call an earlier turn left without a response with an error response in the session before the next turn; a turn cancelled while a tool ran, or a tool that raised, made every later turn of the conversation fail on google-adk before 2.12 ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 
 ### Features
