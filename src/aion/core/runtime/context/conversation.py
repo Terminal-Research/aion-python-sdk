@@ -30,7 +30,7 @@ from aion.core.a2a.artifacts import ARTIFACT_VERSION_KEY
 from aion.core.a2a.content import conversation_messages, data_of, text_of
 from aion.core.a2a.enums import ArtifactId
 from aion.core.a2a.file_contents import content_key, file_contents
-from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, ConversationFile, StoredFile, file_content_ids, files_of
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, ConversationFile, StoredFile, files_of
 from aion.core.exceptions import ConversationFileError, ConversationFileTooLargeError, ConversationUnavailableError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 
@@ -199,11 +199,9 @@ def select_artifacts(
 async def fetch_file(url: str, *, label: str, max_bytes: Optional[int] = DEFAULT_MAX_FILE_BYTES) -> bytes:
     """Download a file from its address into memory.
 
-    The address is fetched as it is given, with no credentials of the
-    agent's added. For a stored file that is the link ``Conversation.file_link``
-    gives - one the server issued for the turn's sender, which carries its
-    own access - and otherwise the address a message holds. Only public
-    addresses are fetched, every redirect included
+    The GET uses the supplied address and carries no agent credentials.
+    The address can be public or carry its own download grant.
+    The file transport checks the destination and each redirect
     (``aion.core.http.file_transport``): the address may come from whoever
     sent the message, and the server does not reach into its own network for
     them. Errors name the file by ``label``, never by its address, which may
@@ -514,9 +512,9 @@ class Conversation(ABC):
         A stored file's part keeps the file's address, which works only with
         the storage's authorization. A conversation read from a server gives
         a link the server issues for the same file version on behalf of the
-        turn's sender, for as long as the file is stored; the storage service
-        issues one only to the file's owner, the usage attribution it was
-        stored under. This default knows only the part and gives its address.
+        turn's sender. Aion Files requires ``FileUpdate`` in the owner's scope
+        to issue the bearer link. The default implementation returns the
+        part's address.
 
         A conversation read from a server knows a file that is no longer
         stored: one past the retention deadline its part records, without
@@ -544,10 +542,11 @@ class Conversation(ABC):
         """The bytes of a file part of a message or an artifact.
 
         Inline content and bytes already held for the turn are returned directly.
-        For a protected Aion version, Files checks the authenticated GET.
-        A hosted runtime sends its credential and the current turn's signed
-        attribution when available. External URLs and explicit download links
-        use ordinary file delivery. Successful downloads are kept for the turn.
+        The default downloads from the address returned by :meth:`file_link`
+        without adding credentials. The agent runtime reads a protected Aion
+        content URL with its credential and the current turn's signed attribution.
+        A supplied bearer link carries its own access. Successful downloads
+        are kept for the turn.
 
         Args:
             part: A part that carries a file, ``raw`` or ``url``.
@@ -556,7 +555,8 @@ class Conversation(ABC):
         Raises:
             ConversationFileError: The part carries no file, its address
                 answered with an error or not at all, or the file is larger
-                than ``max_bytes``.
+                than ``max_bytes``. For an HTTP error from a bearer link, ``status_code``
+                contains the HTTP status.
             ConversationFileForbiddenError: The reader lacks access.
             ConversationFileRemovedError: The version is missing or expired.
             ConversationFileUnavailableError: The service could not serve the request.
@@ -579,18 +579,6 @@ class Conversation(ABC):
         return content
 
     async def _download_file(self, part: Part, label: str, max_bytes: Optional[int]) -> bytes:
-        from aion.core.settings import api_settings
-
-        if file_content_ids(part.url, api_settings.http_url):
-            if not api_settings.has_credentials:
-                return await fetch_file(part.url, label=label, max_bytes=max_bytes)
-            from aion.api.file_service_client import AionFileClient
-
-            async with AionFileClient() as files:
-                content = await files.read_content(part.url, label=label, media_type=part.media_type or None,
-                                                   max_bytes=max_bytes)
-                if content is not None:
-                    return content
         return await fetch_file(await self.file_link(part), label=label, max_bytes=max_bytes)
 
     async def read_file_at(

@@ -70,12 +70,15 @@ def content_key(part: Part) -> Optional[str]:
 class FileContents:
     """The file contents of one turn, by identity; shared with the threads the turn runs code in."""
 
-    def __init__(self, *, keeps: bool = True) -> None:
+    def __init__(self, *, keeps: bool = True, supplied_links: Optional[dict[str, str]] = None) -> None:
         """
         Args:
             keeps: False for the one outside a turn, which keeps nothing.
+            supplied_links: Download links the sender supplied for exact file
+                addresses. They belong only to this request.
         """
         self._keeps = keeps
+        self._supplied_links = dict(supplied_links or {}) if keeps else {}
         self._entries: dict[str, bytes] = {}
         self._keys_by_url: dict[str, str] = {}
         self._too_large: set[str] = set()
@@ -89,6 +92,10 @@ class FileContents:
         """The content kept under ``key``, or None."""
         with self._lock:
             return self._entries.get(key)
+
+    def supplied_link_for(self, url: str) -> Optional[str]:
+        """The bearer link this request supplied for the exact address, if any."""
+        return self._supplied_links.get(url)
 
     def get_by_url(self, url: str) -> Optional[bytes]:
         """The content of the file ``url`` was seen to address, or None."""

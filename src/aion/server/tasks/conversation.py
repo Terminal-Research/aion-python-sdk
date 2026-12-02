@@ -10,10 +10,9 @@ context being deleted, or one another holder presents under the same id,
 reads as empty. Within the context nothing is narrowed to the caller's own
 tasks: the participants of a shared context share the conversation.
 
-A protected Aion version is read through the Files content endpoint with
-the caller's credential and signed turn attribution. Backends can also
-provide bytes held locally. Explicit download links use
-``aion.server.files.links``.
+Reads use locally held bytes first. A supplied bearer link authorizes its
+own GET. A protected Aion content URL uses the runtime's credential and the
+turn's signed attribution. Files reports when that identity lacks access.
 """
 
 from __future__ import annotations
@@ -24,15 +23,19 @@ from typing import TYPE_CHECKING, Iterable, Optional
 from a2a.server.owner_resolver import OwnerResolver
 from a2a.types import Message, Part, Task
 
-from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES
+from aion.api.file_service_client import AionFileClient
+from aion.core.a2a.file_contents import file_contents
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, file_content_ids
 from aion.core.exceptions import ConversationFileTooLargeError
 from aion.core.runtime.context.conversation import (
     ArtifactVersion,
     Conversation,
     check_role,
     check_window,
+    fetch_file,
 )
-from aion.server.files.links import StoredFileLinks
+from aion.core.settings import api_settings
+from aion.server.files.links import StoredFileLinks, bearer_link_target
 from aion.server.tasks.admission import ContextHolder, holder_of
 from aion.server.tasks.context_artifacts import ContextArtifacts
 from aion.server.tasks.context_runs import ContextRuns
@@ -57,11 +60,11 @@ class StoredConversations:
             versions of one.
         owner_resolver: Resolves a call's owner, as the task store does; it
             gives the holder a caller was admitted as.
-        file_links: Issues a download link to a stored file, on behalf of
-            the turn's sender, whose part's address is no link that works;
-            omitted, a file is read through the address its part holds.
-        storage: The storage files are stored through, asked first for a file
-            it holds in this process.
+        file_links: Issues links for explicit sharing and for storage backends
+            that deliver their files through a link.
+        storage: The backend that can hold a file locally or read it directly.
+            The runtime can read Aion Files with its configured credential even
+            when file uploads are disabled.
     """
 
     def __init__(
@@ -197,11 +200,22 @@ class _StoredConversation(Conversation):
         return held
 
     async def _download_file(self, part: Part, label: str, max_bytes: Optional[int]) -> bytes:
+        supplied = file_contents().supplied_link_for(part.url)
+        if supplied is not None or bearer_link_target(part.url, self._storage) is not None:
+            return await fetch_file(supplied or part.url, label=label, max_bytes=max_bytes)
+
+        media_type = part.media_type or None
         if self._storage is not None:
-            content = await self._storage.read_content(part.url, label=label, media_type=part.media_type or None,
-                                                       max_bytes=max_bytes)
+            content = await self._storage.read_content(part.url, label=label, media_type=media_type, max_bytes=max_bytes)
             if content is not None:
                 return content
+        if file_content_ids(part.url, api_settings.http_url) is not None:
+            if api_settings.has_credentials:
+                async with AionFileClient() as files:
+                    content = await files.read_content(part.url, label=label, media_type=media_type, max_bytes=max_bytes)
+                    if content is not None:
+                        return content
+            return await fetch_file(part.url, label=label, max_bytes=max_bytes)
         return await super()._download_file(part, label, max_bytes)
 
     async def file_link(self, part: Part) -> str:

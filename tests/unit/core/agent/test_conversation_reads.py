@@ -28,6 +28,7 @@ from aion.core.agent.testing import InMemoryConversation, use_conversation
 from aion.core.a2a.files import ConversationFile
 from aion.core.http import file_transport
 from aion.core.runtime.context.conversation import fetch_file
+from aion.core.settings import api_settings
 
 PDF_URL = "https://files.test/report.pdf"
 CREATED_AT = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -303,6 +304,8 @@ def addresses(monkeypatch):
     table: dict[str, httpx.Response] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        assert "Authorization" not in request.headers
+        assert "Aion-Usage-Attribution" not in request.headers
         # The download reaches the address that was checked; the host it named is in `Host`.
         named = request.url.copy_with(host=request.headers["host"])
         return table.get(str(named), httpx.Response(404))
@@ -363,6 +366,20 @@ async def test_the_default_read_of_a_stored_part_downloads_it(addresses) -> None
     with use_conversation(Bare()) as bare:
         assert await ConversationFile(Part(url=PDF_URL, filename="report.pdf")).read() == b"%PDF"
         assert await bare.read_file(Part(raw=b"inline")) == b"inline"
+
+
+async def test_the_base_conversation_downloads_a_files_url_without_credentials(addresses, monkeypatch) -> None:
+    class Bare(InMemoryConversation):
+        read_file = conversation.Conversation.read_file
+
+    monkeypatch.setattr(api_settings, "_http_url", "https://files.test")
+    monkeypatch.setattr(api_settings, "client_id", "test-client")
+    monkeypatch.setattr(api_settings, "client_secret", "test-secret")
+    url = "https://files.test/files/example/content"
+    addresses[url] = httpx.Response(200, content=b"public file")
+
+    with use_conversation(Bare()) as bare:
+        assert await bare.read_file(Part(url=url)) == b"public file"
 
 
 # -- stored files and their links ---------------------------------------------------

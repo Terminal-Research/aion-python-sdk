@@ -72,13 +72,18 @@ An `ArtifactVersion` gives its content without walking protobuf parts: `text`,
 text, whether the artifact holds text, an inline file or a stored one. A
 stored file is downloaded on the first read and kept on the object.
 
-For a protected Aion Files address, the SDK requests the content directly.
-Files checks the reader's access on that request. A hosted runtime sends
-its credential and the signed attribution from the current turn when available.
-A denied read raises `ConversationFileForbiddenError`. If the version has
-expired or was removed, the read raises `ConversationFileRemovedError`.
-A temporary failure raises `ConversationFileUnavailableError` and can be
-retried. All three errors extend `ConversationFileError`. `await file.link()` gives the working link to code
+For a protected Aion Files address, the agent runtime requests content with its
+credential and the current turn's signed attribution when available. Files checks
+the reader's access on that GET. If Files denies access, the read raises
+`ConversationFileForbiddenError`. A missing or expired version raises
+`ConversationFileRemovedError`. A temporary failure raises
+`ConversationFileUnavailableError`. The agent can retry the read. All three errors extend `ConversationFileError`.
+
+The agent can use a sender's bearer link to a specific Aion file version during
+that turn. Task history keeps the version URL. If the link returns an HTTP error,
+`ConversationFileError.status_code` contains the status.
+
+`await file.link()` gives the working link to code
 that hands the file, within the turn, to a service that downloads it right away - a transcription or OCR service,
 say - and `file.stored` says where the server keeps the file: `file_id`,
 `version_id`, `access_expires_at`, `retention_expires_at`; it is None for

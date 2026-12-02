@@ -306,10 +306,11 @@ that of a caller the file does not belong to, carries the part's address,
 which does not download without authorization: the open item
 `file-link-authority` in [open-items.md](open-items.md).
 
-Reading a protected version with `Conversation.read_file` uses an authenticated
-content GET. Files checks the owner or the named reader for the active turn.
-Outside a turn a hosted runtime reads as its deployment daemon. Explicit
-`file_link` and outbound delivery still use the link-issuance path above.
+The Python runtime reads a protected content URL with an authenticated GET, including when uploads are disabled.
+Files checks owner or named-reader access for the turn. A denied read raises `ConversationFileForbiddenError`.
+An exact-version bearer link supplied in a message is held in the request's `FileContents` for that turn.
+The task keeps the version URL, so a later turn needs its own read access. Explicit `file_link` and outbound
+link delivery use the link-issuance path above.
 
 A handler method that answers with a task, a message or an event passes it
 through `_with_working_links` with its call context, and a read declares its

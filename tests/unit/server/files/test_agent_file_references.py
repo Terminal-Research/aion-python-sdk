@@ -37,9 +37,15 @@ from google.genai import types as genai_types
 
 from aion.adk.authoring.transformers import convert_genai_part_to_a2a_part
 from aion.api import AionFileClient
+from aion.core.a2a.file_contents import keeping_file_contents
 from aion.core.a2a.files import STORED_FILE_KEY, StoredFile
+from aion.core.agent.testing import use_conversation
+from aion.core.exceptions import ConversationFileForbiddenError
+from aion.core.http import file_transport
 from aion.core.runtime.context import AionRuntimeExtensions
+from aion.core.settings import api_settings
 from aion.langgraph.server.converters.lc_to_a2a import LcToA2AConverter
+from aion.server.agent.execution.request_executor import _request_file_contents
 from aion.server.core.app.handlers.request_preprocessors import (
     FilePartPreprocessor,
     PreprocessingContext,
@@ -51,6 +57,7 @@ from aion.server.files.storage import (
     FileUploadManager,
     StubFileStorageBackend,
 )
+from aion.server.tasks.conversation import StoredConversations
 
 from tests.unit.support.files import upload_context
 
@@ -280,6 +287,61 @@ class TestCallersParts:
         inbound = await self._inbound(Part(url=url, filename="report.pdf"), role)
 
         assert (inbound.url, StoredFile.of(inbound)) == (ADDRESS, REFERENCE)
+
+    @pytest.mark.parametrize("uploads", [True, False], ids=["aion-storage", "no-upload-backend"])
+    async def test_an_inbound_bearer_link_authorizes_only_the_turn_that_received_it(self, uploads, monkeypatch):
+        bearer = f"{ADDRESS}?grant=from-sender"
+        anonymous_requests = []
+        protected_requests = []
+
+        async def download(request):
+            assert "Authorization" not in request.headers
+            assert "Aion-Usage-Attribution" not in request.headers
+            anonymous_requests.append((request.method, str(request.url)))
+            return httpx.Response(200, content=b"report")
+
+        async def protected(request):
+            assert request.headers["Authorization"] == "Bearer token"
+            protected_requests.append((request.method, str(request.url)))
+            return httpx.Response(403)
+
+        monkeypatch.setattr(file_transport, "async_file_transport", lambda: httpx.MockTransport(download))
+        monkeypatch.setattr(api_settings, "_http_url", BASE_URL)
+        monkeypatch.setattr(api_settings, "client_id", "test-client")
+        monkeypatch.setattr(api_settings, "client_secret", "test-secret")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(protected)) as http:
+            files = AionFileClient(jwt_manager=StaticTokenManager(), base_url=BASE_URL, http_client=http)
+            monkeypatch.setattr("aion.server.tasks.conversation.AionFileClient", lambda: files)
+            storage = FileUploadManager(AionFileStorageBackend(files)) if uploads else None
+            preprocessor = FilePartPreprocessor(A2AFileTransformer(storage))
+            conversations = StoredConversations(
+                task_store=None, context_runs=None, context_artifacts=None, owner_resolver=lambda _: None,
+                file_links=StoredFileLinks(storage), storage=storage,
+            )
+            sent = SendMessageRequest(message=agent_message(Part(url=bearer), role=Role.ROLE_USER))
+            call_context = SimpleNamespace(requested_extensions=set(), state={})
+            await preprocessor.process(sent, PreprocessingContext(AionRuntimeExtensions({}), call_context))
+            part = sent.message.parts[0]
+            assert part.url == ADDRESS
+            assert b"from-sender" not in sent.SerializeToString()
+            current_task = Task(id=sent.message.task_id, context_id=sent.message.context_id, history=[sent.message])
+
+            first = conversations.for_turn(call_context, current_task)
+            contents = _request_file_contents(SimpleNamespace(call_context=call_context))
+            with use_conversation(first), keeping_file_contents(contents):
+                assert await first.read_file(part) == b"report"
+                assert await first.read_file(part) == b"report"
+            assert protected_requests == []
+
+            other_context = SimpleNamespace(requested_extensions=set(), state={})
+            later_task = Task(id="turn-2", context_id=current_task.context_id)
+            later = conversations.for_turn(other_context, later_task)
+            contents = _request_file_contents(SimpleNamespace(call_context=other_context))
+            with use_conversation(later), keeping_file_contents(contents):
+                with pytest.raises(ConversationFileForbiddenError):
+                    await later.read_file(current_task.history[0].parts[0])
+        assert anonymous_requests == [("GET", bearer)]
+        assert protected_requests == [("GET", ADDRESS)]
 
     async def test_a_reference_of_the_callers_own_is_replaced_by_the_one_its_address_names(self):
         part = Part(url=ADDRESS, filename="report.pdf")

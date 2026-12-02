@@ -11,22 +11,20 @@ anyone who holds it, and ``StoredFileLinks`` supplies one in two places:
   push notification - leaves with working links: ``refresh`` puts one in
   place of every part's address that does not work, in a copy, and the
   stored task stays as it was written;
-* an agent reading a file of its conversation gets a link that works:
-  ``link_for``.
+* an agent explicitly requesting a shareable link uses ``link_for``. A
+  storage backend can also use link delivery for its files.
 
 A link is asked for on behalf of the usage attribution of the request it is
 for - the request's scope, which the server keeps on the call context under
 ``FILE_LINK_SCOPE_KEY`` (``link_scope_of``) - or of the turn an agent reads
 in; with neither, on behalf of the deployment's daemon. The Aion Files API
-grants a link to the file's owner - the identity of the usage attribution
-it was stored under - and refuses the daemon and anyone else. A link is a
+checks ``FileUpdate`` in the file owner's scope before issuing a link. A link is a
 credential to whoever holds it, so it is handed out only on behalf of the
 attribution it was issued to: the link a file was stored with
 (``FileUploadManager.on_stored``) and every link issued later are
 remembered for that attribution - by a digest of its carrier, never the
 carrier itself - and reused for it until shortly before they expire.
-Another attribution asks for its own, and is granted one only if the file
-is its owner's.
+Another attribution asks for its own and is checked independently.
 
 Issuing is best effort: a storage backend that issues no links, a refusal,
 a timeout or a file past its retention leaves the part with the address it
@@ -69,6 +67,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional, Sequence, TypeVar, Union
+from urllib.parse import parse_qs
 
 from a2a.types import Artifact, Part, TaskStatus
 
@@ -80,6 +79,7 @@ from aion.core.exceptions import (
     ConversationFileUnavailableError,
 )
 from aion.core.runtime.context import get_aion_runtime_context
+from aion.core.settings import api_settings
 from aion.server.files.a2a.part_transformer import part_fields
 from aion.server.files.storage import (
     FileUploadErrorCode,
@@ -91,7 +91,7 @@ from aion.server.files.storage import (
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["FILE_LINK_SCOPE_KEY", "FRESH_LINK_MARGIN", "StoredFileLinks", "link_scope_of"]
+__all__ = ["FILE_LINK_SCOPE_KEY", "FRESH_LINK_MARGIN", "StoredFileLinks", "bearer_link_target", "link_scope_of"]
 
 FILE_LINK_SCOPE_KEY = "aion.file_link_scope"
 """Where a request keeps, in ``call_context.state``, the scope the links of its answer are asked for in."""
@@ -117,6 +117,20 @@ _Asker = Optional[str]
 """Who asked for a link: a digest of the usage attribution's carrier, or None for the deployment's daemon."""
 _Held = tuple[str, str, _Asker]
 """A file version and the attribution a link to it was issued to."""
+
+
+def bearer_link_target(url: str, storage: Optional[FileUploadManager]) -> Optional[tuple[str, StoredFile]]:
+    """The exact stored version a supplied bearer link addresses, including when uploads are disabled."""
+    url = url.partition("#")[0]
+    address, _, query = url.partition("?")
+    if not query or not parse_qs(query).get("grant"):
+        return None
+    if storage is not None:
+        target = storage.stored_address(url)
+        if target is not None and target[0] == address:
+            return target
+    stored = StoredFile.at_content_url(address, api_settings.http_url)
+    return (address, stored) if stored is not None else None
 
 
 def link_scope_of(call_context: Any) -> Optional[UploadContext]:
