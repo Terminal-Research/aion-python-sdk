@@ -71,7 +71,8 @@ MIGRATIONS: tuple[str, ...] = (
     )
     """,
     # The numbers given while the table was in the SDK's own schema, so none
-    # of them is given again. TODO(drop-aion-adk-artifact-versions)
+    # of them is given again. SDK revision 011 drops that table before these
+    # migrations run, so on a database migrated after it there is nothing to copy.
     f"""
     DO $copy$
     BEGIN
