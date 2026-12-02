@@ -32,10 +32,15 @@ export class CatalogRequestError extends Error {
 
 /** Bind all reads and archive verification to the authenticated control plane. */
 export class SkillCatalog {
-	constructor(readonly origin: string, readonly workspace: string, readonly reporter: string, private readonly token: string) {}
+	constructor(
+		readonly origin: string,
+		private readonly token: string,
+		readonly reporter: string,
+		readonly reportWorkspace?: string
+	) {}
 
 	async request(path: string, init: RequestInit = {}): Promise<Response> {
-		const res = await fetch(`${this.origin}/skills/${this.workspace}/${path}`, {
+		const res = await fetch(`${this.origin}/skills/${path}`, {
 			...init, redirect: "error", signal: AbortSignal.timeout(60_000),
 			headers: { ...init.headers, Authorization: `Bearer ${this.token}` }
 		});
@@ -62,8 +67,7 @@ export class SkillCatalog {
 			if (!page.hasMore || !page.items.length) break;
 			offset += page.items.length;
 		}
-		return [...found.values()].sort((a, b) =>
-			Number(b.organizationId === this.workspace) - Number(a.organizationId === this.workspace));
+		return [...found.values()];
 	}
 	async download(skill: CatalogSkill, releaseId: string): Promise<{ members: ArchiveMember[]; sha256: string }> {
 		if (!uuid.test(skill.id) || !uuid.test(releaseId) || !validName(skill.canonicalName)) {
@@ -121,20 +125,19 @@ function unpack(bytes: Uint8Array, pins: Record<string, Pin>): ArchiveMember[] {
 	});
 }
 
-export async function connectCatalog(selector?: string): Promise<SkillCatalog> {
+export async function connectCatalog(): Promise<SkillCatalog> {
 	const { settings } = loadChatSettings();
 	const env = settings.selectedEnvironment;
 	const config = settings.environments[env];
 	const origin = getControlPlaneApiBaseUrl(env, config.controlPlaneOrigin);
-	const token = process.env.AION_USER_API_KEY ||
-		await getStoredAccessToken(env, { controlPlaneOrigin: config.controlPlaneOrigin });
-	if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
 	const apiKey = process.env.AION_USER_API_KEY;
-	const keyScope = apiKey && digest(Buffer.from(apiKey));
-	if (keyScope && selector && uuid.test(selector)) return new SkillCatalog(origin, selector, keyScope, token);
+	if (apiKey) {
+		return new SkillCatalog(origin, apiKey, digest(Buffer.from(apiKey)));
+	}
+	const token = await getStoredAccessToken(env, { controlPlaneOrigin: config.controlPlaneOrigin });
+	if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
 	const account = await fetchRegistryAccount({ environmentId: env, accessToken: token,
 		graphQLUrl: getGraphQLHttpUrl(env, config.controlPlaneOrigin) });
 	const scope = registryAccountScope(env, account.userId, config.controlPlaneOrigin);
-	const workspace = resolveWorkspace(account, { selector, savedWorkspaceId: config.registryAccounts?.[scope]?.workspaceId });
-	return new SkillCatalog(origin, workspace.id, keyScope || scope, token);
+	return new SkillCatalog(origin, token, scope, resolveWorkspace(account).id);
 }

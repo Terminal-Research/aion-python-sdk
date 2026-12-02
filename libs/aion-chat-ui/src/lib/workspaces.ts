@@ -43,13 +43,13 @@ export function resolveWorkspace(
 		}
 		throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
 	}
-	const id = options.savedWorkspaceId ?? account.homeWorkspaceId;
+	const id = options.savedWorkspaceId ?? account.activeWorkspaceId;
 	const workspace = account.workspaces.find((item) => item.id === id);
 	if (workspace) return workspace;
 	throw new WorkspaceSelectionError(
 		options.savedWorkspaceId !== undefined
-			? "Your saved workspace is no longer available. Use /workspace or --workspace to select another."
-			: "No home workspace is available. Use /workspace or --workspace to select a workspace.",
+			? "Your saved workspace is no longer available. Use /workspace to select another."
+			: "Aion could not confirm the active workspace for this login. Sign in again.",
 		account
 	);
 }

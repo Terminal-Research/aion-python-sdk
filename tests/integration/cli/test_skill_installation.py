@@ -28,6 +28,7 @@ class Catalog:
         self.cwd = directory
         self.aio_launcher = aio_launcher
         self.workspace, self.skill = str(uuid4()), str(uuid4())
+        self.key_workspaces = {"local-fixture": self.workspace, "other-workspace-key": str(uuid4())}
         self.publisher = str(uuid4())
         self.skills, self.releases, self.requests = {}, {}, []
         self.withdrawn = set()
@@ -38,42 +39,53 @@ class Catalog:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
+            def workspace(self):
+                scheme, _, key = self.headers.get("Authorization", "").partition(" ")
+                return owner.key_workspaces.get(key) if scheme == "Bearer" else None
+
             def do_GET(self):
                 parts = urlsplit(self.path).path.strip("/").split("/")
-                owner.requests.append(tuple(parts))
-                if self.headers.get("Authorization") != "Bearer local-fixture":
+                if self.workspace() is None:
                     return self.send_error(401)
-                if parts[:1] != ["skills"]:
+                owner.requests.append(tuple(parts))
+                if len(parts) < 2 or parts[0] != "skills":
                     return self.send_error(404)
-                if parts[2] == "search":
+                if parts == ["skills", "search"]:
                     items = [s for s in owner.skills.values() if s["id"] not in owner.withdrawn]
                     return self.reply({"items": items, "hasMore": False})
-                if parts[2] == "resolve":
+                if parts == ["skills", "resolve"]:
                     name = parse_qs(urlsplit(self.path).query)["name"][0].lower()
                     matches = [s for s in owner.skills.values()
                                if name in (s["canonicalName"].lower(), s["displayName"].lower())]
+                    matches.sort(key=lambda skill: skill["organizationId"] != self.workspace())
                     return self.reply({"items": matches, "hasMore": False})
-                item = owner.skills.get(parts[2])
+                item = owner.skills.get(parts[1])
                 if not item:
                     return self.send_error(404)
-                if len(parts) == 3:
+                if len(parts) == 2:
                     return self.reply(item)
-                release = owner.releases.get(parts[4])
+                if len(parts) not in (4, 5) or parts[2] != "releases":
+                    return self.send_error(404)
+                release = owner.releases.get(parts[3])
                 if not release or release[0]["skillId"] != item["id"]:
                     return self.send_error(404)
-                if len(parts) == 5:
+                if len(parts) == 4:
                     return self.reply(release[0])
+                if parts[4] != "archive":
+                    return self.send_error(404)
                 return self.reply(b"corrupt" if owner.corrupt else release[1])
 
             def do_POST(self):
                 parts = urlsplit(self.path).path.strip("/").split("/")
-                if self.headers.get("Authorization") != "Bearer local-fixture":
+                workspace = self.workspace()
+                if workspace is None:
                     return self.send_error(401)
-                if parts[-1] != "install-reports" or parts[4] not in owner.releases:
+                if (len(parts) != 5 or parts[::2] != ["skills", "releases", "install-reports"]
+                        or parts[3] not in owner.releases):
                     return self.send_error(404)
                 event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                owner.reports.append((parts[1], parts[2], parts[4], event))
-                self.send_response(404 if parts[4] in owner.denied_reports else 503 if owner.fail_report else 202)
+                owner.reports.append((workspace, parts[1], parts[3], event))
+                self.send_response(404 if parts[3] in owner.denied_reports else 503 if owner.fail_report else 202)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
@@ -134,7 +146,7 @@ class Catalog:
         return result.stdout + result.stderr
 
     def skills_command(self, client, *args, **kwargs):
-        return self.run(client, "skills", *args, "--workspace", self.workspace, **kwargs)
+        return self.run(client, "skills", *args, **kwargs)
 
     @property
     def data(self):
@@ -174,8 +186,8 @@ def test_addressed_install_during_withdrawal(catalog, first, other):
     c.skills_command(first, "install", "Example", "-a", "codex", "-y")
     c.skills_command(other, "install", c.skill, "--release", c.release, "-a", "claude-code", "-y")
     assert {r["releaseId"] for r in c.data["locations"]} == {c.release}
-    assert any(req[2] == "resolve" for req in c.requests)
-    assert not any(req[2] == "search" for req in c.requests)
+    assert any(req[1] == "resolve" for req in c.requests)
+    assert not any(req[1] == "search" for req in c.requests)
     assert c.reports[0][2] == c.release
 
 
@@ -185,15 +197,15 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
     namesake_id = str(uuid4())
     namesake_release = c.publish("namesake", namesake_id, canonical_name=c.skill)
     c.skills_command(first, "install", f" {c.skill.upper()} ", "-a", "codex", "-y")
-    assert c.requests[0] == ("skills", c.workspace, c.skill)
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert c.requests[0] == ("skills", c.skill)
+    assert {req[1] for req in c.requests} == {c.skill}
 
     c.skills_command(other, "install", namesake_id, "--release", namesake_release.upper(),
                      "-a", "claude-code", "-y")
     updated_release = c.publish("updated original")
     c.requests.clear()
     c.skills_command(other, "update", c.skill)
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert {req[1] for req in c.requests} == {c.skill}
     records = {r["skillId"]: r for r in c.data["locations"]}
     assert records[c.skill]["releaseId"] == updated_release
     assert records[namesake_id]["releaseId"] == records[namesake_id]["pin"] == namesake_release
@@ -202,13 +214,24 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
 
     c.requests.clear()
     c.skills_command(first, "update", "  EXAMPLE  ")
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert {req[1] for req in c.requests} == {c.skill}
 
     missing_id = str(uuid4())
     c.skills[namesake_id]["displayName"] = missing_id
     c.requests.clear()
     c.skills_command(first, "install", missing_id, "-a", "codex", "-y", ok=False)
-    assert c.requests == [("skills", c.workspace, missing_id)]
+    assert c.requests == [("skills", missing_id)]
+
+
+@pytest.mark.parametrize("client", ["aio", "aion"])
+def test_workspace_override_and_invalid_api_key_fail_before_catalog_access(catalog, client):
+    for command in ("install", "update"):
+        error = catalog.skills_command(client, command, catalog.skill, "--workspace", str(uuid4()), ok=False)
+        assert "--workspace" in error
+    error = catalog.skills_command(client, "install", catalog.skill, "-a", "codex",
+                                   env={"AION_USER_API_KEY": "invalid-key"}, ok=False)
+    assert "HTTP 401" in error
+    assert not catalog.requests
 
 
 def test_blank_selector_cannot_advance_pinned_installations(catalog):
@@ -247,7 +270,7 @@ def test_pin_update_across_clients(catalog, first, other):
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
     old = (roots[0] / "SKILL.md").read_bytes()
     newer = c.publish("second")
-    c.workspace = str(uuid4())
+    c.env["AION_USER_API_KEY"] = "other-workspace-key"
     assert "Skipped" in c.skills_command(other, "update")
     assert (roots[0] / "SKILL.md").read_bytes() == old
     c.corrupt = True
@@ -362,7 +385,16 @@ def test_reports_follow_committed_installs_and_replay_across_clients(catalog, fi
     assert len(c.reports) == 1 and len(c.data["pending"]) == 1
     assert (c.cwd / ".agents/skills/example/SKILL.md").is_file()
     original = c.reports[0]
+    assert original[0] == c.workspace
+    registry = c.data
+    assert "workspace" not in registry["pending"][0]
+    if first == "aion":
+        # Reports saved by older clients include the workspace UUID.
+        registry["pending"][0]["workspace"] = c.workspace
+        (c.cwd / ".aion/skills/installations.json").write_text(json.dumps(registry))
     c.fail_report = False
+    c.skills_command(other, "update", env={"AION_USER_API_KEY": "other-workspace-key"})
+    assert c.reports == [original] and c.data["pending"] == registry["pending"]
     c.skills_command(other, "update")
     assert c.reports == [original, original] and c.data["pending"] == []
     old = original[3]

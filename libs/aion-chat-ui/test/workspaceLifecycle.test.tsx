@@ -102,7 +102,7 @@ beforeEach(() => {
 		const request = new Request(input, init);
 		const body = request.method === "POST" && request.headers.has("Content-Type") ? await request.json() : undefined;
 		if (request.url.endsWith("/api/graphql")) {
-			if (body.query.includes("LoginBootstrap")) return Response.json({ data: { login: {} } });
+			if (body.query.includes("LoginBootstrap")) return Response.json({ data: { login: { activeOrganizationId: "home" } } });
 			if (body.query.includes("CurrentUser")) {
 				membershipCalls++;
 				await holdMembership?.();
@@ -251,9 +251,9 @@ it("supports the workspace picker and revalidates the chosen membership", async 
 	expect(membershipCalls).toBe(3);
 });
 
-it.each([undefined, "revoked"])("opens a picker for an invalid startup choice (%s) without sending a greeting elsewhere", async (workspace) => {
+it("opens a picker for an invalid saved choice without sending a greeting elsewhere", async () => {
 	state.settings.environments.production.registryAccounts![accountScope].workspaceId = "revoked";
-	app = render(<ChatApp options={{ ...options, workspace }} />);
+	app = render(<ChatApp options={options} />);
 	await vi.waitFor(() => expect(app!.lastFrame()).toContain("Terminal Research"));
 	expect(rpc).toHaveLength(0); expect(catalogs).toEqual([]);
 	await act(async () => app!.stdin.write("3"));
@@ -320,10 +320,10 @@ it("invalidates pending choices when login changes the authenticated account", a
 	expect(state.settings.environments.production.selectedAgentKey).toBeUndefined();
 });
 
-it.each([undefined, "home"])("serializes startup selection (%s) with later workspace commands", async (workspace) => {
+it("serializes startup discovery with later workspace commands", async () => {
 	const pending = deferred();
 	holdMembership = () => pending.promise;
-	app = render(<ChatApp options={{ ...options, workspace }} />);
+	app = render(<ChatApp options={options} />);
 	await vi.waitFor(() => expect(membershipCalls).toBe(1));
 	await enter("/workspace team");
 	expect(membershipCalls).toBe(1);

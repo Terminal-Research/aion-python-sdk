@@ -118,23 +118,19 @@ The picker lists your home workspace and current memberships. Names match exactl
 ignoring case and surrounding spaces; use the workspace ID when names are duplicated.
 The selected workspace appears above the composer. Use `@` to choose an agent.
 
-Both launchers accept the same startup option:
+The composer remembers your catalog choice for each account, environment and API origin.
+When there is no saved choice, it opens the workspace of your login. If a membership
+changes, use the picker to select an available workspace.
+
+Headless chat starts a fresh conversation. It looks up hosted agents in the workspace of
+the launcher's login. To change that workspace in the standalone CLI before sending a message:
 
 ```bash
-aio chat --env production --workspace "Terminal Research"
-aion chat --env production --workspace "Terminal Research"
-aion chat run --env production --workspace "Terminal Research" --agent @nflstats "Hello"
+aio workspace "Terminal Research"
+aio run --agent @nflstats "Hello"
 ```
 
-Interactive choices persist per account, environment and API origin. Chat uses your
-saved workspace by default. If there is no saved selection, it uses your home workspace.
-A removed membership requires a new choice. An empty catalog identifies its workspace.
-An explicit workspace choice never selects a local agent as a substitute.
-
-A headless `run --workspace` overrides only that request and starts a fresh conversation.
-It never opens a picker or changes your interactive workspace or conversation.
-`--workspace` cannot be combined with `--url`. An explicit `--url` discovers only that
-endpoint and does not need workspace membership lookup.
+With `--url`, the client connects directly to that endpoint.
 
 Wait for the current reply and its save to finish before switching workspaces.
 Chat accepts one switch at a time through catalog loading, connection and history
@@ -266,8 +262,8 @@ If a name matches several skills, choose from the list of publishers, workspaces
 and skill IDs. In scripts, use the skill ID to select a specific match.
 During withdrawal, you can still install by exact name or ID until the 72-hour
 deadline or earlier deletion, if the skill is enabled and your workspace has access.
-Use `--workspace` to select a workspace by name or ID. For unattended use,
-set `AION_USER_API_KEY` to a user API key and supply the workspace ID.
+The CLI uses the workspace of your login. For unattended use, set
+`AION_USER_API_KEY` to a user API key issued by the workspace.
 
 `aio skills install <skill> -a codex -a claude-code` installs the current
 release in the project. Deep Agents and Codex can share `.agents/skills`.

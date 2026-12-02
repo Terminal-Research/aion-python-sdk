@@ -80,7 +80,7 @@ describe("explicit development origin", () => {
 			expect(String(input)).toBe(`${origin}/api/graphql`);
 			expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-account");
 			const { query } = JSON.parse(String(init?.body));
-			if (query.includes("LoginBootstrap")) return Response.json({ data: { login: { nextRoute: null } } });
+			if (query.includes("LoginBootstrap")) return Response.json({ data: { login: { activeOrganizationId: "org", nextRoute: null } } });
 			if (query.includes("CurrentUser")) return Response.json({ data: { user: { id: "u", homeOrganization: { id: "org" }, agentIdentity: { id: "me", organizationId: "org", a2aUrl: null } } } });
 			return Response.json({ data: { agentIdentityDetails: [] } });
 		});

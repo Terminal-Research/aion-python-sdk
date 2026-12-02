@@ -12,7 +12,7 @@ export interface Location {
 	releaseId: string; archiveSha256: string; entryId: string; pin?: string; copy: boolean; directory: string;
 }
 interface InstallReport {
-	origin: string; workspace: string; reporter: string; skillId: string; releaseId: string;
+	origin: string; workspace?: string; reporter: string; skillId: string; releaseId: string;
 	operationId: string; occurredAt: string;
 }
 export interface Registry { version: 1; transaction?: string; locations: Location[]; pending?: InstallReport[] }
@@ -118,8 +118,9 @@ export class Installations {
 	/** Replay only the original account and workspace, with the original key and time. */
 	async report(catalog: SkillCatalog, registry: Registry): Promise<void> {
 		for (const item of [...(registry.pending || [])]) {
-			if (item.origin !== catalog.origin || item.workspace !== catalog.workspace ||
-				item.reporter !== catalog.reporter) continue;
+			if (item.origin !== catalog.origin || item.reporter !== catalog.reporter) continue;
+			// A key belongs to one workspace. A signed-in account can switch workspaces.
+			if (catalog.reportWorkspace !== undefined && item.workspace !== catalog.reportWorkspace) continue;
 			if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
 			try {
 				await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
@@ -251,7 +252,7 @@ export class Installations {
 				}
 			}
 			if (newInstallation) {
-				next.pending = [...(registry.pending || []), { origin: catalog.origin, workspace: catalog.workspace,
+				next.pending = [...(registry.pending || []), { origin: catalog.origin, workspace: catalog.reportWorkspace,
 					reporter: catalog.reporter, skillId: skill.id, releaseId, operationId: id, occurredAt: new Date().toISOString() }];
 			}
 			await save(this.recordPath, next);

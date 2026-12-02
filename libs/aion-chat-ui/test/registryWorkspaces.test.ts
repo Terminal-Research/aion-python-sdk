@@ -37,9 +37,9 @@ describe("registry workspaces", () => {
 	});
 
 	it("normalizes memberships and deduplicates the home workspace", async () => {
-		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: {} }))
+		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
 			.mockResolvedValueOnce(respond({ user: { ...user, memberships: [{ organization: team }, { organization: home }] } }));
-		expect(await fetchRegistryAccount(options(fetchImpl))).toEqual({ userId: "user", homeWorkspaceId: "home", workspaces: [home, team] });
+		expect(await fetchRegistryAccount(options(fetchImpl))).toEqual({ userId: "user", homeWorkspaceId: "home", activeWorkspaceId: team.id, workspaces: [home, team] });
 		expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body)).query).toContain("memberships");
 	});
 	it("accepts nullable membership and home fields without inventing membership", async () => {

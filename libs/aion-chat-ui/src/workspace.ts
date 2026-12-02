@@ -28,7 +28,10 @@ export async function runWorkspaceCommand(
 			return lines.join("\n");
 		}
 		const workspace = resolveWorkspace(account, { selector });
+		const name = workspaceLabel(workspace.name);
+		const label = name ? `${name} (${workspace.id})` : workspace.id;
 		if (workspace.id !== activeOrganizationId || !login.organizationId) {
+			console.error(`Switching to ${label}...`);
 			const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
 			await login.switchOrganization(organizationId, async (accessToken) => {
 				const confirmed = await runLoginBootstrap({ ...request, accessToken });
@@ -38,11 +41,10 @@ export async function runWorkspaceCommand(
 			});
 		}
 		const accountScope = registryAccountScope(environmentId, account.userId, controlPlaneOrigin);
-		const name = workspaceLabel(workspace.name) || workspace.id;
 		const warning = updateChatSettings((current) =>
 			selectLoginWorkspace(current, environmentId, { accountScope, id: workspace.id }), settingsPath);
-		if (warning) throw new Error(`Logged into ${name}, but could not save the default workspace. ${warning}`);
-		return `Logged into ${name}.`;
+		if (warning) throw new Error(`${label} is active, but the chat preference could not be saved. ${warning}`);
+		return `${label} is your active workspace.`;
 	});
 	if (output === undefined) throw new Error("Run aio login to sign in before choosing a workspace.");
 	return output;

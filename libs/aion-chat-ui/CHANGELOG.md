@@ -5,9 +5,13 @@
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
+
 ### Features
 
-* list signed-in workspaces and switch the active login by name or UUID with `aio workspace`
+* list workspaces and confirm the active workspace name and UUID after switching with `aio workspace`
 
 ## 0.2.1 (2026-12-01)
 

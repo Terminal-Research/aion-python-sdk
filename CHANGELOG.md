@@ -2,9 +2,13 @@
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **cli:** remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
+
 ### Features
 
-* **cli:** list signed-in workspaces and switch the active login by name or UUID with `aio workspace`
+* **cli:** list workspaces and confirm the active workspace name and UUID after switching with `aio workspace`
 
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 

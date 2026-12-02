@@ -13,7 +13,6 @@ skills update [installed-id-or-name] [options]
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
-      --workspace ID  Select the Aion workspace by name or ID.
       --release ID    Install and pin this exact release. Ordinary updates skip it.
       --force         Replace occupied destinations. On update, advance a pin to the
                       latest release and save that pin only after a successful update.
@@ -76,7 +75,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
 		agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
 		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
-		release: { type: "string" }, workspace: { type: "string" }
+		release: { type: "string" }
 	} });
 	const selector = positionals[0]?.trim();
 	if (selector === "") throw new Error("The skill name or ID cannot be blank.");
@@ -86,7 +85,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 	const local = new Installations(!!values.global);
 	const requested = parseHosts(values.agent || []);
 	const yes = !!values.yes;
-	const catalog = await connectCatalog(values.workspace);
+	const catalog = await connectCatalog();
 	await local.run(async registry => {
 		if (action === "install") {
 			const skill = await selectSkill(await catalog.find(selector), yes);

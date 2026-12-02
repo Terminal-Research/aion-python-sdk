@@ -12,7 +12,8 @@ it and names the agent server extras when it is missing.
 
 `aion skills install <skill> --agent codex` installs a workspace catalog
 release in the current project. Use `aion skills update` to update installed
-release IDs. Python uses the same verified archive installer and records as
+release IDs. The command uses the workspace from `/login` inside `aion chat`, or the
+workspace that issued `AION_USER_API_KEY` for unattended use. Python uses the same verified archive installer and records as
 the standalone npm CLI. See [`aion skills`](https://docs.aion.to/sdk/python/commands/skills) for every option.
 
 ### `aion serve`

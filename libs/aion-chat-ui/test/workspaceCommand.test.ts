@@ -15,9 +15,11 @@ let directory: string;
 beforeEach(async () => {
 	directory = await mkdtemp(path.join(os.tmpdir(), "aio-workspace-test-"));
 	vi.stubEnv("XDG_CONFIG_HOME", directory);
+	vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(async () => {
 	vi.unstubAllEnvs();
+	vi.restoreAllMocks();
 	await rm(directory, { recursive: true, force: true });
 });
 
@@ -59,9 +61,11 @@ function device(organizations = [home, team]) {
 		const { query, variables } = JSON.parse(String(init?.body));
 		const operationName = getOperationAST(parse(query))?.name?.value;
 		switch (operationName) {
-			case "LoginBootstrap": return json({ data: { login: {
-				activeOrganizationId: activeIds.get(token) === home.id ? home.id : options.confirmedId ?? activeIds.get(token)
-			} } });
+			case "LoginBootstrap":
+				expect(variables.token).toBe(token);
+				return json({ data: { login: {
+					activeOrganizationId: activeIds.get(token) === home.id ? home.id : options.confirmedId ?? activeIds.get(token)
+				} } });
 			case "CurrentUser": return json({ data: { user: {
 				id: "user", homeOrganization: home, memberships: organizations.map(organization => ({ organization })),
 				agentIdentity: { id: "personal-agent" }
@@ -102,21 +106,28 @@ describe("aio workspace", () => {
 		expect(d.prepared).toEqual([]);
 		expect(d.requested).toEqual([null]);
 		expect(d.preference()).toBeUndefined();
-		await expect(d.run(namesake.id.toUpperCase())).resolves.toBe("Logged into Personal Workspace.");
+		expect(console.error).not.toHaveBeenCalled();
+		await expect(d.run(namesake.id.toUpperCase())).resolves.toBe(
+			`${namesake.name} (${namesake.id}) is your active workspace.`
+		);
+		expect(console.error).toHaveBeenCalledWith(`Switching to ${namesake.name} (${namesake.id})...`);
 		expect(d.prepared).toEqual([namesake.id]);
 		expect(d.preference()).toBe(namesake.id);
 	});
 
 	it("switches by name, retains the organization on later refreshes and avoids a redundant switch", async () => {
 		const d = device();
-		await expect(d.run("research")).resolves.toBe("Logged into Research.");
+		const confirmation = `${team.name} (${team.id}) is your active workspace.`;
+		await expect(d.run("research")).resolves.toBe(confirmation);
+		expect(console.error).toHaveBeenCalledWith(`Switching to ${team.name} (${team.id})...`);
 		expect(d.prepared).toEqual([team.id]);
 		expect(d.requested).toEqual([null, "org_" + team.id]);
 		expect(d.preference()).toBe(team.id);
 		await getStoredAccessToken("production", { ...d.auth, forceRefresh: true });
 		expect(d.requested.at(-1)).toBe("org_" + team.id);
 		await expect(d.run()).resolves.toContain(`${team.name}  ${team.id}  (current)`);
-		await d.run(team.id);
+		await expect(d.run(team.id)).resolves.toBe(confirmation);
+		expect(console.error).toHaveBeenCalledTimes(1);
 		expect(d.prepared).toEqual([team.id]);
 	});
 

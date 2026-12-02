@@ -239,6 +239,7 @@ describe("discoverAgentSources", () => {
 						JSON.stringify({
 							data: {
 								login: {
+									activeOrganizationId: "org-1",
 									nextRoute: null,
 									email: null,
 									name: null
@@ -383,7 +384,7 @@ describe("discoverAgentSources", () => {
 		const network = vi.fn<typeof fetch>(async (_input, init) => {
 			const { query } = JSON.parse(String(init?.body)) as { query: string };
 			if (query.includes("query LoginBootstrap")) {
-				return Response.json({ data: { login: { nextRoute: null } } });
+				return Response.json({ data: { login: { activeOrganizationId: "org-1", nextRoute: null } } });
 			}
 			if (query.includes("query CurrentUser")) {
 				return Response.json({ data: { user: {
@@ -476,7 +477,7 @@ describe("discoverAgentSources", () => {
 			const body = JSON.parse(String(init?.body)) as { query: string };
 			if (body.query.includes("query LoginBootstrap")) {
 				return new Response(
-					JSON.stringify({ data: { login: { nextRoute: null, email: null, name: null } } }),
+					JSON.stringify({ data: { login: { activeOrganizationId: "org-1", nextRoute: null, email: null, name: null } } }),
 					{ status: 200 }
 				);
 			}
@@ -643,7 +644,7 @@ describe("discoverAgentSources", () => {
 			const body = JSON.parse(String(init?.body)) as { query: string };
 			if (body.query.includes("query LoginBootstrap")) {
 				return new Response(
-					JSON.stringify({ data: { login: { nextRoute: null, email: null, name: null } } }),
+					JSON.stringify({ data: { login: { activeOrganizationId: "org-1", nextRoute: null, email: null, name: null } } }),
 					{ status: 200 }
 				);
 			}

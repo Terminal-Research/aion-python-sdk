@@ -471,7 +471,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const [discoveredAgents, setDiscoveredAgents] = useState<DiscoveredAgentRecord[]>([]);
 	const [registrySelection, setRegistrySelection] = useState<RegistrySelection>();
 	const [workspaceAccount, setWorkspaceAccount] = useState<RegistryAccount>();
-	const workspaceSelectorRef = useRef(options.workspace);
 	const discoveryLifetimeRef = useRef(new AbortController());
 	const connectionAbortRef = useRef<AbortController | undefined>(undefined);
 	const workspaceConnectionRef = useRef<{ agentKey: string; operation: ChatOperation; finish(): void } | undefined>(undefined);
@@ -697,7 +696,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const reloadEnvironmentState = (environmentId: AionEnvironmentId, origin?: string): void => {
 		operationGate.cancel();
 		discoveryLifetimeRef.current.abort();
-		workspaceSelectorRef.current = undefined;
 		setRegistrySelection(undefined);
 		setWorkspaceAccount(undefined);
 		setSlashSubmenuId(undefined);
@@ -850,7 +848,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const refreshAgentDiscovery = async ({
 		announceExplicitSourceErrors = true,
 		isClosed = () => false,
-		workspaceSelector = workspaceSelectorRef.current,
+		workspaceSelector,
 		workspaceChange
 	}: {
 		announceExplicitSourceErrors?: boolean;
@@ -925,7 +923,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			setRegistrySelection(discovery.registry);
 			setWorkspaceAccount(discovery.workspaceAccount);
 			if (discovery.workspaceAccount && !discovery.registry) setSlashSubmenuId("workspace");
-			if (discovery.registry) workspaceSelectorRef.current = undefined;
 			const currentEnvironment = chatSettingsRef.current.environments[selectedEnvironment];
 			const nextSources = Object.fromEntries(
 				discovery.sources.map((source) => [source.sourceKey, source])
@@ -1056,7 +1053,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		credentials,
 		controlPlaneApiBaseUrl,
 		options.agentId,
-		options.workspace,
 		options.headers,
 		options.token,
 		reconnectNonce,

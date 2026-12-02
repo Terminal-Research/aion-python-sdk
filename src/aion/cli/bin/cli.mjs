@@ -50338,7 +50338,6 @@ Options:
       --env <environment> [origin]  production, staging, or development; saves selection
                                    Optional HTTP(S) API origin for development only
   -u, --url, --host <endpoint>   Agent or proxy URL to connect to
-      --workspace <name-or-id>   Workspace whose registry catalog to search
       --agent-id <agent-id>      Agent identifier for proxy-aware routing
       --token <token>            Bearer token for the explicit --url endpoint
       --header <key=value>       Repeatable custom HTTP header for the explicit --url endpoint
@@ -50375,7 +50374,6 @@ Message input:
 
 Agent selection:
       --agent <selector>         Discovered agent handle, display id, identity id, or agent key
-      --workspace <name-or-id>   Workspace whose registry catalog to search
       --agent-id <agent-id>      Agent identifier for proxy-aware routing with --url
   -u, --url, --host <endpoint>   Explicit A2A endpoint or proxy URL
 
@@ -50499,7 +50497,6 @@ function readEnvironmentFlag(argv, index) {
 function parseArgs(argv) {
   let environment = {};
   let url;
-  let workspace;
   let agentId;
   let token;
   let pushNotifications = false;
@@ -50518,11 +50515,6 @@ function parseArgs(argv) {
       case "--host":
       case "-u":
         url = requireValue(argv, index, arg);
-        index += 1;
-        break;
-      case "--workspace":
-        workspace = requireValue(argv, index, arg).trim();
-        if (!workspace) throw new Error("--workspace requires a name or ID.");
         index += 1;
         break;
       case "--agent-id":
@@ -50560,10 +50552,8 @@ function parseArgs(argv) {
         throw new Error(`Unknown argument '${arg}'`);
     }
   }
-  if (workspace !== void 0 && url !== void 0) throw new Error("--workspace cannot be combined with --url; choose a registry workspace or a direct endpoint.");
   return {
     ...environment,
-    ...workspace !== void 0 ? { workspace } : {},
     ...url ? { url } : {},
     agentId,
     token,
@@ -50576,7 +50566,6 @@ function parseRunArgs(argv) {
   let newSession = false;
   let environment = {};
   let url;
-  let workspace;
   let agentId;
   let agentSelector;
   let token;
@@ -50600,11 +50589,6 @@ function parseRunArgs(argv) {
       case "--host":
       case "-u":
         url = requireValue(argv, index, arg);
-        index += 1;
-        break;
-      case "--workspace":
-        workspace = requireValue(argv, index, arg).trim();
-        if (!workspace) throw new Error("--workspace requires a name or ID.");
         index += 1;
         break;
       case "--agent-id":
@@ -50667,10 +50651,8 @@ function parseRunArgs(argv) {
         messageArgs.push(arg);
     }
   }
-  if (workspace !== void 0 && url !== void 0) throw new Error("--workspace cannot be combined with --url; choose a registry workspace or a direct endpoint.");
   return {
     ...environment,
-    ...workspace !== void 0 ? { workspace } : {},
     ...url ? { url } : {},
     agentId,
     agentSelector,
@@ -50706,11 +50688,10 @@ function parseCliArgs(argv) {
       normalized.push(...argv.slice(index));
       break;
     }
-    if (arg.startsWith("--workspace=")) normalized.push("--workspace", arg.slice(12));
-    else if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
+    if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
     else {
       normalized.push(arg);
-      if (["--workspace", "--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
+      if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
         normalized.push(argv[++index]);
       }
     }
@@ -58109,11 +58090,11 @@ function resolveWorkspace(account, options2 = {}) {
     }
     throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
   }
-  const id = options2.savedWorkspaceId ?? account.homeWorkspaceId;
+  const id = options2.savedWorkspaceId ?? account.activeWorkspaceId;
   const workspace = account.workspaces.find((item) => item.id === id);
   if (workspace) return workspace;
   throw new WorkspaceSelectionError(
-    options2.savedWorkspaceId !== void 0 ? "Your saved workspace is no longer available. Use /workspace or --workspace to select another." : "No home workspace is available. Use /workspace or --workspace to select a workspace.",
+    options2.savedWorkspaceId !== void 0 ? "Your saved workspace is no longer available. Use /workspace to select another." : "Aion could not confirm the active workspace for this login. Sign in again.",
     account
   );
 }
@@ -59465,7 +59446,8 @@ async function fetchRegistryAccount(options2) {
     hasLoginEmail: Boolean(bootstrap.loginEmail),
     hasLoginName: Boolean(bootstrap.loginName)
   });
-  return fetchCurrentRegistryAccount(options2);
+  const account = await fetchCurrentRegistryAccount(options2);
+  return { ...account, activeWorkspaceId: bootstrap.activeOrganizationId ?? void 0 };
 }
 async function fetchCurrentRegistryAccount(options2) {
   const currentUser = await executeGraphQL({
@@ -61848,7 +61830,6 @@ function ChatApp({ options: options2 }) {
   const [discoveredAgents, setDiscoveredAgents] = (0, import_react44.useState)([]);
   const [registrySelection, setRegistrySelection] = (0, import_react44.useState)();
   const [workspaceAccount, setWorkspaceAccount] = (0, import_react44.useState)();
-  const workspaceSelectorRef = (0, import_react44.useRef)(options2.workspace);
   const discoveryLifetimeRef = (0, import_react44.useRef)(new AbortController());
   const connectionAbortRef = (0, import_react44.useRef)(void 0);
   const workspaceConnectionRef = (0, import_react44.useRef)(void 0);
@@ -62056,7 +62037,6 @@ function ChatApp({ options: options2 }) {
   const reloadEnvironmentState = (environmentId, origin) => {
     operationGate.cancel();
     discoveryLifetimeRef.current.abort();
-    workspaceSelectorRef.current = void 0;
     setRegistrySelection(void 0);
     setWorkspaceAccount(void 0);
     setSlashSubmenuId(void 0);
@@ -62182,7 +62162,7 @@ function ChatApp({ options: options2 }) {
   const refreshAgentDiscovery = async ({
     announceExplicitSourceErrors = true,
     isClosed = () => false,
-    workspaceSelector = workspaceSelectorRef.current,
+    workspaceSelector,
     workspaceChange
   } = {}) => {
     discoveryLifetimeRef.current.abort();
@@ -62250,7 +62230,6 @@ function ChatApp({ options: options2 }) {
       setRegistrySelection(discovery.registry);
       setWorkspaceAccount(discovery.workspaceAccount);
       if (discovery.workspaceAccount && !discovery.registry) setSlashSubmenuId("workspace");
-      if (discovery.registry) workspaceSelectorRef.current = void 0;
       const currentEnvironment = chatSettingsRef.current.environments[selectedEnvironment];
       const nextSources = Object.fromEntries(
         discovery.sources.map((source) => [source.sourceKey, source])
@@ -62362,7 +62341,6 @@ ${message}` : `Agent source discovery failed: ${message}`
     credentials,
     controlPlaneApiBaseUrl,
     options2.agentId,
-    options2.workspace,
     options2.headers,
     options2.token,
     reconnectNonce,
@@ -64193,7 +64171,7 @@ async function runHeadless(options2, dependencies = {}) {
   const controlPlaneOrigin = environmentSettings.controlPlaneOrigin;
   const accountToken = () => controlPlaneOrigin ? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin }) : getStoredAccessTokenImpl(selectedEnvironment);
   const explicitSourceKey = options2.url ? createExplicitAgentSource(options2.url).sourceKey : void 0;
-  const runtimeSources = options2.url ? [createExplicitAgentSource(options2.url)] : options2.workspace !== void 0 ? [createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)] : mergeAgentSources(
+  const runtimeSources = options2.url ? [createExplicitAgentSource(options2.url)] : mergeAgentSources(
     environmentSettings.agentSources,
     selectedEnvironment,
     options2.url,
@@ -64218,7 +64196,6 @@ async function runHeadless(options2, dependencies = {}) {
     usesPersistedContext: false
   });
   try {
-    if (options2.workspace !== void 0 && options2.url !== void 0) throw new Error("--workspace cannot be combined with --url.");
     if (options2.newSession) {
       const source = runtimeSources.find((item) => item.sourceKey === explicitSourceKey);
       if (!source) throw new Error("--new-session requires --url to choose the guest source.");
@@ -64228,18 +64205,15 @@ async function runHeadless(options2, dependencies = {}) {
     const discovery = await discoverAgentSourcesImpl(runtimeSources, fetchImpl, {
       environmentId: selectedEnvironment,
       controlPlaneOrigin,
-      workspaceSelector: options2.workspace,
-      registryPreferences: environmentSettings.registryAccounts,
       controlPlaneAccessTokenProvider: accountToken,
       graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)),
       sourceFetchImpl: (source) => credentials.fetch(source),
       logger
     });
     writeDiscoveryErrors(discovery, stderr);
-    if (!options2.url && !discovery.registry && (options2.workspace !== void 0 || discovery.workspaceAccount)) {
-      throw new Error("Workspace selection failed. Choose an accessible workspace with --workspace.");
+    if (!options2.url && !discovery.registry && discovery.workspaceAccount) {
+      throw new Error("Workspace selection failed. Check the active workspace for this login.");
     }
-    if (options2.workspace !== void 0) discovery.agents = discovery.agents.filter((agent) => agent.source.type === "registry");
     const registry = discovery.registry;
     const savedRegistryKey = registry ? environmentSettings.registryAccounts?.[registry.accountScope]?.selectedAgentKeys?.[registry.workspace.id] : void 0;
     const savedDirect = discovery.agents.find((agent) => agent.source.type !== "registry" && agent.agentKey === environmentSettings.selectedAgentKey);
@@ -64831,18 +64805,18 @@ var CatalogRequestError = class extends Error {
   status;
 };
 var SkillCatalog = class {
-  constructor(origin, workspace, reporter, token) {
+  constructor(origin, token, reporter, reportWorkspace) {
     this.origin = origin;
-    this.workspace = workspace;
-    this.reporter = reporter;
     this.token = token;
+    this.reporter = reporter;
+    this.reportWorkspace = reportWorkspace;
   }
   origin;
-  workspace;
-  reporter;
   token;
+  reporter;
+  reportWorkspace;
   async request(path8, init = {}) {
-    const res = await fetch(`${this.origin}/skills/${this.workspace}/${path8}`, {
+    const res = await fetch(`${this.origin}/skills/${path8}`, {
       ...init,
       redirect: "error",
       signal: AbortSignal.timeout(6e4),
@@ -64870,7 +64844,7 @@ var SkillCatalog = class {
       if (!page.hasMore || !page.items.length) break;
       offset += page.items.length;
     }
-    return [...found.values()].sort((a, b) => Number(b.organizationId === this.workspace) - Number(a.organizationId === this.workspace));
+    return [...found.values()];
   }
   async download(skill, releaseId) {
     if (!uuid.test(skill.id) || !uuid.test(releaseId) || !validName(skill.canonicalName)) {
@@ -64922,24 +64896,24 @@ function unpack(bytes, pins) {
     return { path: path8, bytes: content, executable: pin.executable };
   });
 }
-async function connectCatalog(selector) {
+async function connectCatalog() {
   const { settings } = loadChatSettings();
   const env3 = settings.selectedEnvironment;
   const config = settings.environments[env3];
   const origin = getControlPlaneApiBaseUrl(env3, config.controlPlaneOrigin);
-  const token = process.env.AION_USER_API_KEY || await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
-  if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
   const apiKey = process.env.AION_USER_API_KEY;
-  const keyScope = apiKey && digest2(Buffer.from(apiKey));
-  if (keyScope && selector && uuid.test(selector)) return new SkillCatalog(origin, selector, keyScope, token);
+  if (apiKey) {
+    return new SkillCatalog(origin, apiKey, digest2(Buffer.from(apiKey)));
+  }
+  const token = await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
+  if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
   const account = await fetchRegistryAccount({
     environmentId: env3,
     accessToken: token,
     graphQLUrl: getGraphQLHttpUrl(env3, config.controlPlaneOrigin)
   });
   const scope = registryAccountScope(env3, account.userId, config.controlPlaneOrigin);
-  const workspace = resolveWorkspace(account, { selector, savedWorkspaceId: config.registryAccounts?.[scope]?.workspaceId });
-  return new SkillCatalog(origin, workspace.id, keyScope || scope, token);
+  return new SkillCatalog(origin, token, scope, resolveWorkspace(account).id);
 }
 
 // src/skills/installations.ts
@@ -65058,7 +65032,8 @@ var Installations = class {
   /** Replay only the original account and workspace, with the original key and time. */
   async report(catalog, registry) {
     for (const item of [...registry.pending || []]) {
-      if (item.origin !== catalog.origin || item.workspace !== catalog.workspace || item.reporter !== catalog.reporter) continue;
+      if (item.origin !== catalog.origin || item.reporter !== catalog.reporter) continue;
+      if (catalog.reportWorkspace !== void 0 && item.workspace !== catalog.reportWorkspace) continue;
       if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
       try {
         await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
@@ -65208,7 +65183,7 @@ var Installations = class {
       if (newInstallation) {
         next.pending = [...registry.pending || [], {
           origin: catalog.origin,
-          workspace: catalog.workspace,
+          workspace: catalog.reportWorkspace,
           reporter: catalog.reporter,
           skillId: skill.id,
           releaseId,
@@ -65248,7 +65223,6 @@ skills update [installed-id-or-name] [options]
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
-      --workspace ID  Select the Aion workspace by name or ID.
       --release ID    Install and pin this exact release. Ordinary updates skip it.
       --force         Replace occupied destinations. On update, advance a pin to the
                       latest release and save that pin only after a successful update.
@@ -65316,8 +65290,7 @@ async function runSkills(argv) {
     yes: { type: "boolean", short: "y" },
     copy: { type: "boolean" },
     force: { type: "boolean" },
-    release: { type: "string" },
-    workspace: { type: "string" }
+    release: { type: "string" }
   } });
   const selector = positionals[0]?.trim();
   if (selector === "") throw new Error("The skill name or ID cannot be blank.");
@@ -65327,7 +65300,7 @@ async function runSkills(argv) {
   const local = new Installations(!!values.global);
   const requested = parseHosts(values.agent || []);
   const yes = !!values.yes;
-  const catalog = await connectCatalog(values.workspace);
+  const catalog = await connectCatalog();
   await local.run(async (registry) => {
     if (action === "install") {
       const skill = await selectSkill(await catalog.find(selector), yes);
@@ -65403,7 +65376,10 @@ async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
       return lines.join("\n");
     }
     const workspace = resolveWorkspace(account, { selector });
+    const name = workspaceLabel(workspace.name);
+    const label = name ? `${name} (${workspace.id})` : workspace.id;
     if (workspace.id !== activeOrganizationId || !login.organizationId) {
+      console.error(`Switching to ${label}...`);
       const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
       await login.switchOrganization(organizationId, async (accessToken) => {
         const confirmed = await runLoginBootstrap({ ...request, accessToken });
@@ -65413,10 +65389,9 @@ async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
       });
     }
     const accountScope = registryAccountScope(environmentId, account.userId, controlPlaneOrigin);
-    const name = workspaceLabel(workspace.name) || workspace.id;
     const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, { accountScope, id: workspace.id }), settingsPath);
-    if (warning) throw new Error(`Logged into ${name}, but could not save the default workspace. ${warning}`);
-    return `Logged into ${name}.`;
+    if (warning) throw new Error(`${label} is active, but the chat preference could not be saved. ${warning}`);
+    return `${label} is your active workspace.`;
   });
   if (output === void 0) throw new Error("Run aio login to sign in before choosing a workspace.");
   return output;

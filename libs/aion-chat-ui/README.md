@@ -84,7 +84,7 @@ Name a skill by its catalog name or ID.
 | --- | --- |
 | `AION_CHAT_UPDATE_CHECK=0` | Turns off the update check `aio chat` runs at startup. |
 | `AION_CHAT_HISTORY=0` | Keeps no history of what you send in `aio chat`. |
-| `AION_USER_API_KEY` | Lets `aio skills` install without signing in; pass the workspace ID with `--workspace`. |
+| `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
 | `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
 
 ## Documentation

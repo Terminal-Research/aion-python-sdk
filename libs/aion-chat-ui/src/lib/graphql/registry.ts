@@ -28,6 +28,7 @@ export type RegistryWorkspace = NonNullable<
 
 export interface RegistryAccount {
 	userId: string;
+	activeWorkspaceId?: string;
 	homeWorkspaceId?: string;
 	workspaces: RegistryWorkspace[];
 }
@@ -235,7 +236,8 @@ export async function fetchRegistryAccount(
 		hasLoginEmail: Boolean(bootstrap.loginEmail),
 		hasLoginName: Boolean(bootstrap.loginName)
 	});
-	return fetchCurrentRegistryAccount(options);
+	const account = await fetchCurrentRegistryAccount(options);
+	return { ...account, activeWorkspaceId: bootstrap.activeOrganizationId ?? undefined };
 }
 
 /** Load current memberships after login has finished provisioning the user. */
