@@ -10,6 +10,10 @@
 
 * **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
+### Bug Fixes
+
+* **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal
+
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 
 ### Features

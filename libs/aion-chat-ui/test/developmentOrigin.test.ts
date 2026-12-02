@@ -12,6 +12,7 @@ import { createDefaultLocalAgentSource, createDefaultRegistryAgentSource, mergeA
 import { discoverAgentSources } from "../src/lib/agents/discovery.js";
 import { SourceCredentials } from "../src/lib/sourceCredentials.js";
 import { getStoredAccessToken } from "../src/lib/workosAuth.js";
+import { isolateChatConfig } from "./isolatedChatConfig.js";
 
 const origin = "https://dev.example.test";
 
@@ -111,7 +112,8 @@ describe("explicit development origin", () => {
 		} finally { credentials.dispose(); }
 	});
 
-	it("partitions account cache and keychain keys by origin without reusing a previous login", async () => {
+	it("partitions account cache and keychain keys by origin without reusing a previous login", async ({ onTestFinished }) => {
+		onTestFinished(await isolateChatConfig());
 		const firstOrigin = "https://auth-a.test";
 		const secondOrigin = "https://auth-b.test";
 		const store = { getRefreshToken: vi.fn(async (_environment: string, selected?: string) => selected === firstOrigin ? "refresh-a" : undefined), setRefreshToken: vi.fn(async () => {}), deleteRefreshToken: vi.fn(async () => {}) };

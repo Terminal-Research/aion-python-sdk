@@ -13,6 +13,10 @@
 
 * list workspaces and switch the active login by name or UUID with `aio workspace` or `/workspace` in chat
 
+### Bug Fixes
+
+* check the active login before sending to a hosted agent after a workspace switch in another terminal
+
 ## 0.2.1 (2026-12-01)
 
 ### Features

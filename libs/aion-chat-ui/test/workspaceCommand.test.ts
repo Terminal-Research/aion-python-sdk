@@ -1,37 +1,34 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { getOperationAST, parse } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadChatSettings, resolveChatSettingsPath } from "../src/lib/chatSettings.js";
+import { createDefaultRegistryAgentSource } from "../src/lib/agents/model.js";
+import { loadChatSettings, resolveAionConfigDirectory, resolveChatSettingsPath } from "../src/lib/chatSettings.js";
+import { registryTokenScopes, SourceCredentials } from "../src/lib/sourceCredentials.js";
 import { getStoredAccessToken } from "../src/lib/workosAuth.js";
 import { runWorkspaceCommand } from "../src/workspace.js";
+import { isolateChatConfig } from "./isolatedChatConfig.js";
 
 const home = { id: "019ea602-925f-7d7d-b319-2f257e59b000", name: "Personal Workspace" };
 const team = { id: "019ea602-925f-7d7d-b319-2f257e59b001", name: "Research" };
 const namesake = { id: "019ea602-925f-7d7d-b319-2f257e59b002", name: "Personal Workspace" };
-let directory: string;
 
-beforeEach(async () => {
-	directory = await mkdtemp(path.join(os.tmpdir(), "aio-workspace-test-"));
-	vi.stubEnv("XDG_CONFIG_HOME", directory);
+beforeEach(isolateChatConfig);
+beforeEach(() => {
 	vi.spyOn(console, "error").mockImplementation(() => {});
 });
-afterEach(async () => {
-	vi.unstubAllEnvs();
-	vi.restoreAllMocks();
-	await rm(directory, { recursive: true, force: true });
-});
+afterEach(() => { vi.restoreAllMocks(); });
 
 /** An unscoped refresh defaults to home. Each success invalidates the previous token. */
 function device(organizations = [home, team]) {
-	let validRefresh = "initial-" + directory;
+	let validRefresh = "initial-" + resolveAionConfigDirectory();
 	let stored: string | undefined = validRefresh;
 	const requested: (string | null)[] = [];
 	const prepared: string[] = [];
 	const activeIds = new Map<string, string>();
 	const options = {
-		readiness: "Ready", confirmedId: undefined as string | undefined, denySwitch: false, ignoreSelection: false
+		readiness: "Ready", confirmedId: undefined as string | undefined, denySwitch: false,
+		ignoreSelection: false, defaultOrganization: "org_home"
 	};
 	const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 	const fetchImpl: typeof fetch = async (input, init) => {
@@ -49,8 +46,9 @@ function device(organizations = [home, team]) {
 			const selected = form.get("organization_id");
 			requested.push(selected);
 			if (selected && options.denySwitch) return json({ error: "sso_required" }, 403);
-			const org = options.ignoreSelection ? "org_home" : selected ?? "org_home";
-			const token = "header." + Buffer.from(JSON.stringify({ org_id: org, n: requested.length })).toString("base64url") + ".sig";
+			const org = options.ignoreSelection ? "org_home" : selected ?? options.defaultOrganization;
+			const claims = { iss: "https://id.example", sub: "user", org_id: org, n: requested.length };
+			const token = "header." + Buffer.from(JSON.stringify(claims)).toString("base64url") + ".sig";
 			activeIds.set(token, org === "org_home" ? home.id : org.slice(4));
 			validRefresh += "-rotated";
 			return json({ access_token: token, refresh_token: validRefresh });
@@ -129,6 +127,69 @@ describe("aio workspace", () => {
 		await expect(d.run(team.id)).resolves.toBe(confirmation);
 		expect(console.error).toHaveBeenCalledTimes(1);
 		expect(d.prepared).toEqual([team.id]);
+	});
+
+	it("checks the shared login before sending from an open chat", async () => {
+		const d = device();
+		// The shell and chat have independent access-token caches and one saved login.
+		vi.resetModules();
+		const chatAuth = await import("../src/lib/workosAuth.js");
+		const accountToken = () => chatAuth.getStoredAccessToken("production", d.auth);
+		const startingToken = (await accountToken())!;
+		const source = createDefaultRegistryAgentSource("production");
+		const transport = vi.fn<typeof fetch>(async () => new Response(null, { status: 200 }));
+		const credentials = new SourceCredentials({
+			environmentId: "production", cli: { headers: {} }, accountToken, fetch: transport
+		});
+		const sendFrom = (token: string) => credentials.fetch(source, undefined, registryTokenScopes(token).workspace);
+
+		await d.run();
+		const refreshCount = d.requested.length;
+		expect(await accountToken()).toBe(startingToken);
+		expect(d.requested).toHaveLength(refreshCount);
+
+		await d.run(team.id);
+		await expect(sendFrom(startingToken)(source.url)).rejects.toThrow("The login workspace changed");
+		expect(transport).not.toHaveBeenCalled();
+		const switchedToken = (await accountToken())!;
+		expect(d.requested.at(-1)).toBe("org_" + team.id);
+		await sendFrom(switchedToken)(source.url);
+		expect(new Headers(transport.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer " + switchedToken);
+
+		await d.auth.credentialStore.deleteRefreshToken();
+		await expect(sendFrom(switchedToken)(source.url)).rejects.toThrow("requires an account");
+		expect(transport).toHaveBeenCalledTimes(1);
+	});
+
+	it("observes a changed workspace on an unscoped refresh from another process", async () => {
+		const d = device();
+		vi.resetModules();
+		const chatAuth = await import("../src/lib/workosAuth.js");
+		const chatToken = () => chatAuth.getStoredAccessToken("production", d.auth);
+		const startingScope = registryTokenScopes((await chatToken())!).workspace;
+
+		d.options.defaultOrganization = "org_" + team.id;
+		const renewed = await getStoredAccessToken("production", { ...d.auth, forceRefresh: true });
+		const renewedScope = registryTokenScopes(renewed!).workspace;
+		expect(renewedScope).not.toBe(startingScope);
+		expect(registryTokenScopes((await chatToken())!).workspace).toBe(renewedScope);
+		expect(d.requested).toEqual([null, null, null]);
+	});
+
+	it("keeps the selected workspace when a saved login predates cache tracking", async () => {
+		const d = device();
+		await d.run(team.id);
+		const directory = path.join(resolveAionConfigDirectory(), "workos-sessions");
+		const [name] = await readdir(directory);
+		const file = path.join(directory, name);
+		const { organizationId, tokenHashes } = JSON.parse(await readFile(file, "utf8"));
+		await writeFile(file, JSON.stringify({ organizationId, tokenHashes }));
+
+		const count = d.requested.length;
+		const token = await getStoredAccessToken("production", d.auth);
+		expect(d.requested.slice(count)).toEqual(["org_" + team.id]);
+		expect(await getStoredAccessToken("production", d.auth)).toBe(token);
+		expect(d.requested).toHaveLength(count + 1);
 	});
 
 	it("rejects an unknown name, failed preparation or interactive sign-in without selecting a workspace", async () => {

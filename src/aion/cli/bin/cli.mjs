@@ -60172,29 +60172,34 @@ async function withWorkOSSessionState(profile, work) {
   });
   try {
     return await work({
-      async organizationFor(token) {
+      async loginFor(token) {
+        const tokenHash = digest(token);
         try {
           const binding = JSON.parse(await readFile(file, "utf8"));
-          if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string") {
+          if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string" || binding.loginId !== void 0 && typeof binding.loginId !== "string" || binding.workspaceScope !== void 0 && typeof binding.workspaceScope !== "string") {
             throw new Error("Invalid workspace binding");
           }
-          return binding.tokenHashes.includes(digest(token)) ? binding.organizationId : void 0;
+          if (!binding.tokenHashes.includes(tokenHash)) return { loginId: tokenHash };
+          return {
+            loginId: binding.loginId ?? tokenHash,
+            organizationId: binding.organizationId || void 0,
+            workspaceScope: binding.workspaceScope
+          };
         } catch (error) {
-          if (error.code === "ENOENT") return void 0;
+          if (error.code === "ENOENT") return { loginId: tokenHash };
           throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
         }
       },
-      async save(token, organizationId, previousToken) {
-        if (!organizationId) {
-          await rm(file, { force: true });
-          return;
-        }
+      async save(token, workspaceScope, organizationId, previous) {
+        const loginId = previous?.loginId ?? randomUUID4();
         const tokenHashes = [digest(token)];
-        if (previousToken && previousToken !== token) tokenHashes.push(digest(previousToken));
+        if (previous && previous.token !== token) tokenHashes.push(digest(previous.token));
+        const binding = { loginId, workspaceScope, organizationId: organizationId ?? "", tokenHashes };
         const temporary = `${file}.${randomUUID4()}.tmp`;
         try {
-          await writeFile(temporary, JSON.stringify({ tokenHashes, organizationId }), { mode: 384 });
+          await writeFile(temporary, JSON.stringify(binding), { mode: 384 });
           await rename(temporary, file);
+          return loginId;
         } finally {
           await rm(temporary, { force: true });
         }
@@ -60212,6 +60217,11 @@ var DEFAULT_POLL_INTERVAL_SECONDS = 5;
 var SLOW_DOWN_INCREMENT_SECONDS = 5;
 var REFRESH_SKEW_SECONDS = 60;
 var accessTokenCache = /* @__PURE__ */ new Map();
+function cacheAccessToken(profile, { accessToken, expiresAt }, loginId) {
+  const token = { accessToken, expiresAt, loginId, workspaceScope: registryTokenScopes(accessToken).workspace };
+  accessTokenCache.set(profile, token);
+  return token;
+}
 function cacheKey(id, origin) {
   return JSON.stringify([id, getControlPlaneApiBaseUrl(id, origin)]);
 }
@@ -60402,8 +60412,8 @@ async function loginWithWorkOS(environmentId, callbacks = {}, options2 = {}) {
   const profile = cacheKey(environmentId, controlPlaneOrigin);
   await withWorkOSSessionState(profile, async (state) => {
     await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
-    await state.save(session.refreshToken);
-    accessTokenCache.set(profile, session);
+    const loginId = await state.save(session.refreshToken, registryTokenScopes(session.accessToken).workspace);
+    cacheAccessToken(profile, session, loginId);
   });
   return session;
 }
@@ -60415,15 +60425,19 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
   const fetchImpl = options2.fetchImpl ?? fetch;
   return withWorkOSSessionState(profile, async (state) => {
     const stored = await store.getRefreshToken(environmentId, ...args);
-    if (!stored) return void 0;
-    const pin = await state.organizationFor(stored);
+    if (!stored) {
+      accessTokenCache.delete(profile);
+      return void 0;
+    }
+    const { loginId, organizationId: pin, workspaceScope } = await state.loginFor(stored);
     let refreshToken = stored;
     let config;
-    async function rotate(requestedOrganization, retainedOrganization) {
+    async function rotate(requestedOrganization, retainedOrganization, retainedScope) {
       config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
       const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
       try {
-        await state.save(next.refreshToken, retainedOrganization, refreshToken);
+        const scope = retainedScope ?? registryTokenScopes(next.accessToken).workspace;
+        await state.save(next.refreshToken, scope, retainedOrganization, { token: refreshToken, loginId });
       } finally {
         accessTokenCache.delete(profile);
         await store.setRefreshToken(environmentId, next.refreshToken, ...args);
@@ -60432,36 +60446,32 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
       return next;
     }
     let session = accessTokenCache.get(profile);
-    if (!session || session.refreshToken !== stored || options2.forceRefresh || tokenNeedsRefresh(session)) {
-      session = await rotate(pin, pin);
-      if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+    if (!session || session.loginId !== loginId || options2.forceRefresh || tokenNeedsRefresh(session) || workspaceScope !== void 0 && session.workspaceScope !== workspaceScope || pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+      const next = await rotate(pin, pin);
+      if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
         throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
       }
-      accessTokenCache.set(profile, session);
+      session = cacheAccessToken(profile, next, loginId);
     }
-    const currentAccessToken = session.accessToken;
+    const { accessToken: currentAccessToken, workspaceScope: currentScope } = session;
     const claim = decodeJwtPayload(currentAccessToken)?.org_id;
     const currentOrganizationId = typeof claim === "string" ? claim : void 0;
     return use16({
       accessToken: currentAccessToken,
       organizationId: currentOrganizationId,
       async switchOrganization(organizationId, confirm) {
-        const next = await rotate(organizationId, pin ?? currentOrganizationId);
+        const next = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
         if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
           throw new Error("WorkOS returned a token for a different organization.");
         }
         await confirm(next.accessToken);
-        await state.save(next.refreshToken, organizationId);
-        accessTokenCache.set(profile, next);
+        const selectedLoginId = await state.save(next.refreshToken, registryTokenScopes(next.accessToken).workspace, organizationId);
+        cacheAccessToken(profile, next, selectedLoginId);
       }
     });
   });
 }
 async function getStoredAccessToken(environmentId, options2 = {}) {
-  const cached = accessTokenCache.get(cacheKey(environmentId, options2.controlPlaneOrigin));
-  if (!options2.forceRefresh && cached && !tokenNeedsRefresh(cached)) {
-    return cached.accessToken;
-  }
   return withStoredWorkOSLogin(environmentId, options2, async (login) => login.accessToken);
 }
 

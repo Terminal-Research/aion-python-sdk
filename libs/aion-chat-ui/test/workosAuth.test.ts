@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CredentialStore } from "../src/lib/credentialStore.js";
 import { getStoredAccessToken } from "../src/lib/workosAuth.js";
+import { isolateChatConfig } from "./isolatedChatConfig.js";
 
+beforeEach(isolateChatConfig);
 
 function createJwt(payload: Record<string, unknown>): string {
 	const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString(

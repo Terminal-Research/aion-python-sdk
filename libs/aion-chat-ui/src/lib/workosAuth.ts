@@ -5,6 +5,7 @@ import {
 	type CredentialStore
 } from "./credentialStore.js";
 import { getControlPlaneApiBaseUrl, normalizeControlPlaneOrigin, type AionEnvironmentId } from "./environment.js";
+import { registryTokenScopes } from "./sourceCredentials.js";
 import { withWorkOSSessionState } from "./workosSessionState.js";
 
 const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
@@ -64,7 +65,14 @@ export interface AuthOptions {
 	forceRefresh?: boolean;
 }
 
-const accessTokenCache = new Map<string, AuthSession>();
+type CachedAccessToken = Pick<AuthSession, "accessToken" | "expiresAt"> & { loginId: string; workspaceScope: string };
+const accessTokenCache = new Map<string, CachedAccessToken>();
+
+function cacheAccessToken(profile: string, { accessToken, expiresAt }: AuthSession, loginId: string): CachedAccessToken {
+	const token = { accessToken, expiresAt, loginId, workspaceScope: registryTokenScopes(accessToken).workspace };
+	accessTokenCache.set(profile, token);
+	return token;
+}
 
 function cacheKey(id: AionEnvironmentId, origin?: string): string {
 	return JSON.stringify([id, getControlPlaneApiBaseUrl(id, origin)]);
@@ -133,7 +141,7 @@ function normalizeTokenResponse(response: WorkOSTokenResponse): AuthSession {
 	};
 }
 
-function tokenNeedsRefresh(session: AuthSession): boolean {
+function tokenNeedsRefresh(session: CachedAccessToken): boolean {
 	if (!session.expiresAt) {
 		return false;
 	}
@@ -323,8 +331,8 @@ export async function loginWithWorkOS(
 	const profile = cacheKey(environmentId, controlPlaneOrigin);
 	await withWorkOSSessionState(profile, async (state) => {
 		await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
-		await state.save(session.refreshToken);
-		accessTokenCache.set(profile, session);
+		const loginId = await state.save(session.refreshToken, registryTokenScopes(session.accessToken).workspace);
+		cacheAccessToken(profile, session, loginId);
 	});
 	return session;
 }
@@ -346,17 +354,21 @@ export async function withStoredWorkOSLogin<T>(
 	const fetchImpl = options.fetchImpl ?? fetch;
 	return withWorkOSSessionState(profile, async (state) => {
 		const stored = await store.getRefreshToken(environmentId, ...args);
-		if (!stored) return undefined;
-		const pin = await state.organizationFor(stored);
+		if (!stored) {
+			accessTokenCache.delete(profile);
+			return undefined;
+		}
+		const { loginId, organizationId: pin, workspaceScope } = await state.loginFor(stored);
 		let refreshToken = stored;
 		let config: CliAuthConfig | undefined;
-		async function rotate(requestedOrganization?: string, retainedOrganization?: string) {
+		async function rotate(requestedOrganization?: string, retainedOrganization?: string, retainedScope?: string) {
 			config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
 			const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
 			// Both keychain values resolve to the retained workspace if interrupted.
 			// Always save the provider's rotated credential, even if the metadata write fails.
 			try {
-				await state.save(next.refreshToken, retainedOrganization, refreshToken);
+				const scope = retainedScope ?? registryTokenScopes(next.accessToken).workspace;
+				await state.save(next.refreshToken, scope, retainedOrganization, { token: refreshToken, loginId });
 			} finally {
 				accessTokenCache.delete(profile);
 				await store.setRefreshToken(environmentId, next.refreshToken, ...args);
@@ -365,40 +377,38 @@ export async function withStoredWorkOSLogin<T>(
 			return next;
 		}
 		let session = accessTokenCache.get(profile);
-		if (!session || session.refreshToken !== stored || options.forceRefresh || tokenNeedsRefresh(session)) {
-			session = await rotate(pin, pin);
-			if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+		if (!session || session.loginId !== loginId || options.forceRefresh || tokenNeedsRefresh(session)
+			|| (workspaceScope !== undefined && session.workspaceScope !== workspaceScope)
+			|| (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin)) {
+			const next = await rotate(pin, pin);
+			if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
 				throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
 			}
-			accessTokenCache.set(profile, session);
+			session = cacheAccessToken(profile, next, loginId);
 		}
-		const currentAccessToken = session.accessToken;
+		const { accessToken: currentAccessToken, workspaceScope: currentScope } = session;
 		const claim = decodeJwtPayload(currentAccessToken)?.org_id;
 		const currentOrganizationId = typeof claim === "string" ? claim : undefined;
 		return use({
 			accessToken: currentAccessToken,
 			organizationId: currentOrganizationId,
 			async switchOrganization(organizationId, confirm) {
-				const next = await rotate(organizationId, pin ?? currentOrganizationId);
+				const next = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
 				if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
 					throw new Error("WorkOS returned a token for a different organization.");
 				}
 				await confirm(next.accessToken);
-				await state.save(next.refreshToken, organizationId);
-				accessTokenCache.set(profile, next);
+				const selectedLoginId = await state.save(next.refreshToken, registryTokenScopes(next.accessToken).workspace, organizationId);
+				cacheAccessToken(profile, next, selectedLoginId);
 			}
 		});
 	});
 }
 
+/** Reuse an unexpired access token only while the same saved login and workspace are active. */
 export async function getStoredAccessToken(
 	environmentId: AionEnvironmentId,
 	options: AuthOptions = {}
 ): Promise<string | undefined> {
-	const cached = accessTokenCache.get(cacheKey(environmentId, options.controlPlaneOrigin));
-	if (!options.forceRefresh && cached && !tokenNeedsRefresh(cached)) {
-		return cached.accessToken;
-	}
-
 	return withStoredWorkOSLogin(environmentId, options, async (login) => login.accessToken);
 }

@@ -121,6 +121,8 @@ The selected workspace appears above the composer. Use `@` to choose an agent.
 On startup, the composer uses the workspace from your login and restores your saved agent there.
 For Python, sign in with `/login` inside `aion chat`. Run `aion workspace` in the shell
 or use the same picker in chat to switch that login. Python and npm store their logins separately.
+If you switch in another terminal while chat is open, use `/workspace` to select the active workspace
+before sending another message to a hosted agent.
 
 Headless chat starts a fresh conversation. It looks up hosted agents in the workspace of
 the launcher's login. To change that workspace in the standalone CLI before sending a message:

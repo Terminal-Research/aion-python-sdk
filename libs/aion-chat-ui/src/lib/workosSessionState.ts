@@ -6,9 +6,16 @@ import lockfile from "proper-lockfile";
 import { resolveAionConfigDirectory } from "./chatSettings.js";
 import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./credentialStore.js";
 
+interface SavedLogin {
+	loginId: string;
+	organizationId?: string;
+	workspaceScope?: string;
+}
+
 interface RefreshWorkspace {
-	organizationFor(refreshToken: string): Promise<string | undefined>;
-	save(refreshToken: string, organizationId?: string, previousToken?: string): Promise<void>;
+	loginFor(refreshToken: string): Promise<SavedLogin>;
+	save(refreshToken: string, workspaceScope: string, organizationId?: string,
+		previous?: { token: string; loginId: string }): Promise<string>;
 }
 
 function digest(value: string): string {
@@ -16,9 +23,10 @@ function digest(value: string): string {
 }
 
 /**
- * Serialize refresh-token rotation across CLI processes. Only the selected
- * WorkOS organization and a token digest go on disk. A fresh login, a different
- * credential helper, or a legacy CLI login cannot inherit another session's pin.
+ * Serialize refresh-token rotation across CLI processes. A login ID survives
+ * ordinary refreshes and changes on sign-in or a confirmed workspace switch.
+ * The observed token scope also detects a workspace change on an unscoped refresh.
+ * Token digests bind this state to the keychain credential.
  */
 export async function withWorkOSSessionState<T>(
 	profile: string, work: (state: RefreshWorkspace) => Promise<T>
@@ -32,29 +40,37 @@ export async function withWorkOSSessionState<T>(
 	});
 	try {
 		return await work({
-			async organizationFor(token) {
+			async loginFor(token) {
+				const tokenHash = digest(token);
 				try {
 					const binding = JSON.parse(await readFile(file, "utf8"));
-					if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string") {
+					if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string"
+						|| (binding.loginId !== undefined && typeof binding.loginId !== "string")
+						|| (binding.workspaceScope !== undefined && typeof binding.workspaceScope !== "string")) {
 						throw new Error("Invalid workspace binding");
 					}
-					return binding.tokenHashes.includes(digest(token)) ? binding.organizationId : undefined;
+					if (!binding.tokenHashes.includes(tokenHash)) return { loginId: tokenHash };
+					return {
+						loginId: binding.loginId ?? tokenHash,
+						organizationId: binding.organizationId || undefined,
+						workspaceScope: binding.workspaceScope
+					};
 				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") return { loginId: tokenHash };
 					throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
 				}
 			},
-			async save(token, organizationId, previousToken) {
-				if (!organizationId) {
-					await rm(file, { force: true });
-					return;
-				}
+			async save(token, workspaceScope, organizationId, previous) {
+				const loginId = previous?.loginId ?? randomUUID();
 				const tokenHashes = [digest(token)];
-				if (previousToken && previousToken !== token) tokenHashes.push(digest(previousToken));
+				if (previous && previous.token !== token) tokenHashes.push(digest(previous.token));
+				// Older clients expect a string. An empty value leaves the refresh unscoped.
+				const binding = { loginId, workspaceScope, organizationId: organizationId ?? "", tokenHashes };
 				const temporary = `${file}.${randomUUID()}.tmp`;
 				try {
-					await writeFile(temporary, JSON.stringify({ tokenHashes, organizationId }), { mode: 0o600 });
+					await writeFile(temporary, JSON.stringify(binding), { mode: 0o600 });
 					await rename(temporary, file);
+					return loginId;
 				} finally {
 					await rm(temporary, { force: true });
 				}
