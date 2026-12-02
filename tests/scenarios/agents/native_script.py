@@ -22,6 +22,7 @@ latest user message, the way a scenario decides what to send:
                         <path> as it goes - progress a scenario can watch
     slow-tool <path>    call ``ticker``, which appends to <path> until it is
                         stopped, then answer
+    broken-tool <city>  call ``broken_tool``, which raises an exception
     confirm <action>    call ``confirm_action``, which asks the user (LangGraph
                         ``interrupt``), then answer with what they said
     confirm-card <action>
@@ -70,7 +71,9 @@ latest user message, the way a scenario decides what to send:
 Before any of that, the model refuses a request that carries a file of
 ``REFUSED_MEDIA_TYPE``, wherever in the conversation: it fails with HTTP
 status 400 before a word of answer, as a model service refuses a file type it
-does not take (``refuse_files``).
+does not take (``refuse_files``). It refuses a conversation the same way
+when a tool call in it has no result before the message after it, as model
+services do (``refuse_unanswered_calls``).
 
 The agents with two branches running at once (``langgraph_subgraph``,
 ``adk_parallel``) take their branches' names and answers from here too:
@@ -127,6 +130,9 @@ __all__ = [
     "branch_answer",
     "CUT_OFF",
     "ModelFailure",
+    "ModelRefusal",
+    "broken_tool",
+    "refuse_unanswered_calls",
     "ModelTurn",
     "UserMessage",
     "get_weather",
@@ -138,6 +144,8 @@ __all__ = [
 
 WEATHER_TOOL = "get_weather"
 TICKER_TOOL = "ticker"
+BROKEN_TOOL = "broken_tool"
+BROKEN_TOOL_ERROR = "the stand-in tool failed on purpose"
 COUNT_TOOL = "count_call"
 COUNTED_ANSWER = "Counted."
 CONFIRM_TOOL = "confirm_action"
@@ -219,6 +227,34 @@ def refuse_files(media_types: Iterable[Optional[str]]) -> None:
         raise ModelRefusal(f"The model does not take files of type {REFUSED_MEDIA_TYPE}.")
 
 
+def refuse_unanswered_calls(conversation: Iterable[tuple[str, Optional[str]]]) -> None:
+    """Refuse a conversation in which a tool call has no result before the message after it.
+
+    OpenAI's Chat Completions refuses such a request with HTTP 400, and so
+    does Anthropic's Messages API: each call the model made must have the
+    tool's result before the conversation goes on.
+
+    Args:
+        conversation: The request's messages in order, piece by piece:
+            ``("call", id)`` for a tool call, ``("result", id)`` for a tool's
+            result, and ``("message", None)`` for anything else.
+
+    Raises:
+        ModelRefusal: A call has no result before what follows it.
+    """
+    waiting: list[str] = []
+    for kind, call_id in conversation:
+        if kind == "call" and call_id:
+            waiting.append(call_id)
+        elif kind == "result":
+            if call_id in waiting:
+                waiting.remove(call_id)
+        elif waiting:
+            raise ModelRefusal(f"The tool calls {waiting} have no result before the next message.")
+    if waiting:
+        raise ModelRefusal(f"The tool calls {waiting} have no result.")
+
+
 def get_weather(city: str) -> str:
     """Report the weather in a city.
 
@@ -239,6 +275,15 @@ async def ticker(path: str) -> str:
         append_progress(path, "tick\n")
         await asyncio.sleep(SLOW_DELAY_SECONDS)
     return "ticked"
+
+
+def broken_tool(city: str) -> str:
+    """Report the weather in a city, failing the way a tool's own bug does.
+
+    Args:
+        city: The city to report on.
+    """
+    raise RuntimeError(BROKEN_TOOL_ERROR)
 
 
 def count_call(path: str) -> str:
@@ -373,6 +418,7 @@ def model_turn(
         )
     tools = {
         "slow-tool": (TICKER_TOOL, {"path": argument}, lambda result: result),
+        "broken-tool": (BROKEN_TOOL, {"city": argument}, lambda result: result),
         "confirm": (CONFIRM_TOOL, {"action": argument}, confirmed_answer),
         "confirm-card": (CARD_CONFIRM_TOOL, {"action": argument}, confirmed_answer),
         "delete-cache": (JUDGED_TOOL, {}, lambda result: confirmed_answer(result or REJECTED)),

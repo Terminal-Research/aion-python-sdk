@@ -15,7 +15,12 @@ it. What the client is owed there:
   what was streamed the same way;
 * a cancel mid-stream or mid-tool: the work itself stops - watched through a
   file the model and the tool append to as they go - and the next turn in the
-  context is answered.
+  context is answered;
+* a tool call a turn left without a result - the turn was cancelled while the
+  tool ran or while it waited for the user's answer, or the tool raised - does
+  not stop the next turn either: the stand-in model refuses a conversation
+  with such a call, as model services do, and answers once the server has
+  given the call a result.
 """
 
 from __future__ import annotations
@@ -236,6 +241,30 @@ async def test_the_next_turn_after_a_cancel_is_answered(
     _, _, context_id = await _cancel_when_progressing(client, command, tmp_path / "progress")
 
     events = await client.send("say still here", context_id=context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
+async def test_the_next_turn_after_a_failing_tool_is_answered(client: ScenarioClient) -> None:
+    """The turn after a tool raised is answered, whether the framework failed the task or answered the call itself."""
+    first = final_task(await client.send("broken-tool Kyiv"))
+
+    events = await client.send("say still here", context_id=first.context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
+@pytest.mark.capability("interrupt")
+async def test_the_next_turn_after_a_cancelled_question_is_answered(client: ScenarioClient) -> None:
+    """A task cancelled while its tool waits for the user's answer leaves the next turn answered."""
+    opened = final_task(await client.send("confirm deploy"))
+    assert opened.state == "INPUT_REQUIRED"
+    cancelled = await client.cancel(opened.task_id)
+    assert cancelled.status.state == TaskState.TASK_STATE_CANCELED
+
+    events = await client.send("say still here", context_id=opened.context_id)
 
     assert final_task(events).state == "COMPLETED"
     assert section_texts(events) == ["still here"]

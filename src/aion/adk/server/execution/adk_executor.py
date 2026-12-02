@@ -37,6 +37,7 @@ from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, r
 from .result_handler import ADKExecutionResultHandler
 from .runner import AionRunner, build_runner
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
+from .unfinished_calls import closing_events
 
 CREDENTIALS_UNSUPPORTED = (
     "The agent asked for credentials to continue, and this server cannot take them yet."
@@ -143,7 +144,9 @@ class ADKExecutor(AgentFrameworkExecutor):
         among them, is never answered by this task's reply. Any other turn
         is the user's message in a new invocation, answered by the agent the
         Runner picks: the root agent, or the sub-agent that spoke last and
-        may hand the conversation back (``transfer_to_agent``).
+        may hand the conversation back (``transfer_to_agent``). Before a new
+        invocation, a call an earlier turn left without a response is
+        answered with an error in the session (``_close_unfinished_calls``).
 
         When several calls wait, the message answers the one it names under
         ``interruptId`` (``answered_call``). The run does not resume, and the
@@ -187,6 +190,7 @@ class ADKExecutor(AgentFrameworkExecutor):
             else:
                 new_message = ADKTransformer.transform_context(context)
                 invocation_id = None
+                await self._close_unfinished_calls(session, context_id)
 
             stream_exec = ADKStreamExecutor(self._runner(scope.agent_id), converter)
             async for a2a_event in stream_exec.execute(
@@ -238,6 +242,25 @@ class ADKExecutor(AgentFrameworkExecutor):
             logger.warning(f"The answer to call {answered.call_id!r} does not fit; asking it again: {mismatch}")
             return answered
         return None
+
+    async def _close_unfinished_calls(self, session: Session, context_id: str) -> None:
+        """Answer each call an earlier turn left without a response with an error, in the session.
+
+        A turn cancelled while its tool ran, or whose tool raised, leaves the
+        call without a response, and a model service refuses the
+        conversation until it has one (``unfinished_calls``). A long-running
+        call waits for its reply and is left as it is.
+        """
+        closing = closing_events(session.events)
+        for event in closing:
+            await self._session_service.append_event(session=session, event=event)
+        responses = [response for event in closing for response in event.get_function_responses()]
+        if responses:
+            calls = ", ".join(f"{response.name} ({response.id})" for response in responses)
+            logger.info(
+                f"Answering {len(responses)} tool call(s) an earlier turn left without a response: "
+                f"context_id={context_id}, calls={calls}"
+            )
 
     def _forget_turn_artifacts(self, config: Optional[ExecutionConfig], session_id: str) -> None:
         """Let the artifact service drop the bytes this turn's artifacts held in memory.
