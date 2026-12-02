@@ -71,6 +71,7 @@ from aion.server.files.storage import UploadContext, resolve_upload_context
 from aion.server.tasks.abandoned import AbandonedTasks
 from aion.server.tasks.admission import ContextAdmission, InMemoryContextAdmission, holder_of
 from aion.server.tasks.push_sender import send_with_link_scope
+from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, TAKES_TURN_STATE_KEY
 from aion.server.tasks.stores import BaseTaskStore
 from aion.server.contexts import ContextService, ContextStateDeleter
 from aion.server.tasks.contexts import ContextCatalog, InMemoryContextCatalog
@@ -232,7 +233,7 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         if (admission is None) != (context_catalog is None):
             raise ValueError("admission and context_catalog are chosen together; pass both or neither")
         if admission is None:
-            admission = InMemoryContextAdmission()
+            admission = InMemoryContextAdmission(self._tasks)
             context_catalog = InMemoryContextCatalog(self._tasks, admission)
         self._admission = admission
         self._contexts = ContextService(
@@ -267,6 +268,10 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         A message into an abandoned task settles the task first
         (``_settle_if_abandoned``), and is then refused like any message into
         a task that has an outcome.
+
+        A turn of the framework executor takes its context while a2a-sdk
+        sets the task up (``AionRequestContextBuilder.build``); a setup that
+        fails after that gives the context up again (``withdraw_turn``).
         """
         named_task = await self._admit(params, call_context)
         if named_task is not None:
@@ -288,8 +293,19 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         try:
             return await super()._setup_active_task(params, call_context)
         except Exception:
+            await self._withdraw_turn(call_context)
             await self._rollback_preprocessors(len(self._preprocessors))
             raise
+
+    async def _withdraw_turn(self, call_context: ServerCallContext) -> None:
+        """Give up the context the failed setup took for its turn; a failure to is logged."""
+        withdraw_turn = getattr(self._request_context_builder, "withdraw_turn", None)
+        if withdraw_turn is None:
+            return
+        try:
+            await withdraw_turn(call_context)
+        except Exception:  # noqa: BLE001 - the setup's own error is what the caller gets
+            logger.exception("Could not give up the context of a message whose setup failed")
 
     async def _admit(self, params: SendMessageRequest, call_context: ServerCallContext) -> Task | None:
         """Admit the caller into the message's context, or refuse it as if the task did not exist.
@@ -389,6 +405,11 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         * any other message starts a task, and the extension it is routed
           to, if any, is kept on the call context for the request executor.
 
+        A message to the framework executor - a new task without an
+        extension, or a continued task routed to none - is marked on the call
+        context as one whose turn takes its context
+        (``aion.server.tasks.turns``).
+
         A refusal here is a JSON-RPC error, and no task is created or
         changed. The route of a new task belongs to this request alone: a
         route an earlier request left on a reused call context is dropped
@@ -398,6 +419,8 @@ class AionRequestHandler(DefaultRequestHandlerV2):
             a2a.utils.errors.A2AError: The route refused the request.
         """
         call_context.state.pop(EXTENSION_ROUTE_STATE_KEY, None)
+        call_context.state.pop(TAKES_TURN_STATE_KEY, None)
+        call_context.state.pop(TAKEN_TURN_STATE_KEY, None)
         executor = self.agent_executor
         route = getattr(executor, "route", None)
         uri = route(extensions) if route is not None else None
@@ -407,9 +430,13 @@ class AionRequestHandler(DefaultRequestHandlerV2):
             if admit_continuation is not None:
                 admit_continuation(task)
             _require_reply(params.message, task)
+            if routed_extension_of(task) is None:
+                call_context.state[TAKES_TURN_STATE_KEY] = True
             return
         if uri is not None:
             call_context.state[EXTENSION_ROUTE_STATE_KEY] = uri
+        else:
+            call_context.state[TAKES_TURN_STATE_KEY] = True
 
     async def _continued_task(
             self,

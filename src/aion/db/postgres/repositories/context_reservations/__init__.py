@@ -1,3 +1,3 @@
-from .repository import ContextReservationsRepository
+from .repository import ContextReservationsRepository, ContextTurnRow
 
-__all__ = ["ContextReservationsRepository"]
+__all__ = ["ContextReservationsRepository", "ContextTurnRow"]

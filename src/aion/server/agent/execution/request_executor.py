@@ -1,7 +1,7 @@
 """Framework-agnostic A2A executor: runs every task with the executor the pool gives it."""
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, Optional, Tuple
@@ -42,6 +42,8 @@ from aion.server.agent.execution.scope import set_task_id
 from aion.server.files.a2a import A2AFileTransformer
 from aion.server.files.turn import TurnFiles, turn_files
 from aion.server.tasks.conversation import StoredConversations
+from aion.server.tasks.outcomes import TaskOutcomes
+from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, ConversationTurns, holding_context
 
 from .context.attribution import callback_attribution
 from .event_pipeline import AionEventPipeline, OutboundFileNotStoredError
@@ -163,6 +165,13 @@ class _Turn:
             server waits for the turn to end.
         terminal: Whether the task has its outcome: the turn's own, or the
             one the server wrote when the turn it stopped ended.
+        closing: Whether the executor's events are over and the server is
+            closing the task: an outcome stored from then on may be the
+            server's own.
+        ended_elsewhere: Whether another writer stored the task's outcome
+            while the turn ran - a cancel that reached another server, or the
+            abandoned-task sweep. Nothing the turn yields afterwards is
+            written.
     """
 
     executor: TaskExecutor
@@ -171,6 +180,8 @@ class _Turn:
     stopped_for: Optional[str] = None
     stoppable: bool = False
     terminal: bool = False
+    closing: bool = False
+    ended_elsewhere: bool = False
 
 
 class AionAgentRequestExecutor(AgentExecutor):
@@ -204,10 +215,24 @@ class AionAgentRequestExecutor(AgentExecutor):
     * a server shutdown asks every running turn to stop at once and waits
       for the ones whose executor took the request; a turn that ends without
       an outcome is closed ``FAILED`` coded ``server_shutdown``;
+    * a turn whose task another writer ended - a cancel that reached another
+      server, or the abandoned-task sweep - is stopped as a cancel here
+      stops it, as soon as the task's event stream shows the outcome
+      (``TaskOutcomes``, on a server that has one): its executor is asked to
+      stop and given ``CANCEL_GRACE_SECONDS`` to end, and one that does not
+      end by then is torn down. Nothing the turn yields after the outcome is
+      written, since the task already has it;
     * a turn whose events have lost their consumer - the run's queue closed
       while the turn goes on - is asked to stop, and nothing more of it is
       written; a turn torn down before its outcome - its producer cancelled
-      after another server cancelled the task - is asked to stop as well.
+      when a2a-sdk found another writer's version at the turn's write - is
+      asked to stop as well;
+    * a turn of the framework executor holds its context while it runs
+      (``aion.server.tasks.turns``, with ``turns``): its message took the
+      context when it was admitted, the turn takes it again as it starts and
+      releases it as it ends. A turn that finds another task's turn holding
+      the context as it starts is not run. While it runs, every write of the
+      context's framework state checks that the turn still holds it.
 
     If an A2AFileTransformer is provided, inline (base64) file parts in
     everything the agent sends out - status and artifact updates, and the
@@ -225,6 +250,8 @@ class AionAgentRequestExecutor(AgentExecutor):
             file_transformer: Optional[A2AFileTransformer] = None,
             extensions: Optional[Mapping[str, ExtensionExecutor]] = None,
             conversations: Optional[StoredConversations] = None,
+            outcomes: Optional[TaskOutcomes] = None,
+            turns: Optional[ConversationTurns] = None,
     ):
         """Build the executor over the agent's framework executor and the extensions' executors.
 
@@ -237,13 +264,23 @@ class AionAgentRequestExecutor(AgentExecutor):
             conversations: Builds the history of each turn's conversation,
                 installed on the turn's runtime context; without it a turn
                 reads no history (``aion.core.agent.conversation``).
+            outcomes: Tells a running turn that another writer stored its
+                task's outcome; without it a turn learns that only when its
+                own write meets the new version.
+            turns: Which turn holds each context - the one the request
+                context builder takes contexts on; without it no turn holds
+                its context.
         """
         self.agent = aion_agent
         self.pool = TaskExecutorPool(default=aion_agent.get_executor(), extensions=dict(extensions or {}))
         self._file_transformer = file_transformer
         self._conversations = conversations
+        self._outcomes = outcomes
+        self._conversation_turns = turns
         # The turn each task is running in this process.
         self._turns: dict[str, _Turn] = {}
+        # What follows the outcome of each running turn's task, kept until it ends.
+        self._followers: set[asyncio.Task] = set()
 
     def route(self, extensions: "AionRuntimeExtensions") -> Optional[str]:
         """The executable extension a new task with these extensions goes to, or None for the framework executor."""
@@ -348,7 +385,44 @@ class AionAgentRequestExecutor(AgentExecutor):
             await AionRuntimeContextRegistry.aset_current_context(previous)
 
     async def _execute(self, context: RequestContext, event_queue: EventQueue) -> None:
-        """Run one turn; execute() owns restoration on every exit path."""
+        """Run one turn, holding its context when its message took it; execute() owns restoration on every exit path.
+
+        A turn that cannot take its context back as it starts - another
+        task's turn took it - is not run, as a turn of a task that already
+        has an outcome is not: raising would fail the task.
+        """
+        taken = self._taken_turn(context)
+        if taken is None:
+            await self._run_request(context, event_queue)
+            return
+        turns, context_id, task_id = taken
+        if not await turns.begin(context_id, task_id):
+            logger.warning(
+                "The turn of task %s is not run: another task's turn holds context %s", task_id, context_id
+            )
+            return
+        try:
+            with holding_context(turns, context_id, task_id):
+                await self._run_request(context, event_queue)
+        finally:
+            try:
+                await turns.end(context_id, task_id)
+            except Exception:  # noqa: BLE001 - the context frees itself once the task has its outcome
+                logger.warning("Could not release context %s after the turn of task %s", context_id, task_id, exc_info=True)
+
+    def _taken_turn(self, context: RequestContext) -> Optional[Tuple[ConversationTurns, str, str]]:
+        """The context and task whose context the request's message took, consumed once; None when it took none."""
+        state = getattr(getattr(context, "call_context", None), "state", None)
+        if self._conversation_turns is None or not isinstance(state, MutableMapping):
+            return None
+        taken = state.pop(TAKEN_TURN_STATE_KEY, None)
+        if taken is None:
+            return None
+        context_id, task_id, _wrote = taken
+        return self._conversation_turns, context_id, task_id
+
+    async def _run_request(self, context: RequestContext, event_queue: EventQueue) -> None:
+        """Run the request's turn: create or resume its task and hand the turn's events on."""
         error = self._validate_request(context)
         if error:
             raise InvalidParamsError()
@@ -409,6 +483,7 @@ class AionAgentRequestExecutor(AgentExecutor):
         )
         turn = _Turn(executor, config)
         self._turns[task.id] = turn
+        follower = self._follow_outcome(turn, task.id, pipeline)
         try:
             # What the turn reads and stores is kept for the turn, starting
             # with the files its request stored (``aion.core.a2a.file_contents``).
@@ -418,6 +493,66 @@ class AionAgentRequestExecutor(AgentExecutor):
             turn.finished.set()
             if self._turns.get(task.id) is turn:
                 del self._turns[task.id]
+            # A follower that is stopping the turn ends by itself, once the
+            # executor took the request; it is not interrupted in it.
+            if follower is not None and not turn.ended_elsewhere:
+                follower.cancel()
+
+    def _follow_outcome(self, turn: _Turn, task_id: str, pipeline: AionEventPipeline) -> Optional[asyncio.Task]:
+        """Start following the outcome of the turn's task, on a server with ``TaskOutcomes``."""
+        if self._outcomes is None:
+            return None
+        follower = asyncio.create_task(
+            self._stop_when_ended_elsewhere(self._outcomes, turn, task_id, pipeline, asyncio.current_task()),
+            name=f"outcome:{task_id}",
+        )
+        self._followers.add(follower)
+        follower.add_done_callback(self._followers.discard)
+        return follower
+
+    async def _stop_when_ended_elsewhere(
+            self,
+            outcomes: TaskOutcomes,
+            turn: _Turn,
+            task_id: str,
+            pipeline: AionEventPipeline,
+            execution: Optional[asyncio.Task],
+    ) -> None:
+        """Stop the turn as a cancel here stops it once another writer stored its task's outcome.
+
+        The outcome is another writer's when the turn has not reported one
+        itself, the server has not asked its executor to stop, and the
+        executor's events are not over yet: from then on the server writes
+        the task's outcome itself. The executor is asked to stop and given
+        ``CANCEL_GRACE_SECONDS``; the turn is torn down - its execution
+        cancelled, as a2a-sdk cancels a producer - when the executor cannot
+        stop it or it does not end in time. A failure to follow the task is
+        logged and leaves the turn to a2a-sdk, which stops it at its next
+        write.
+        """
+        try:
+            state = await outcomes.wait(task_id)
+        except Exception:  # noqa: BLE001 - the turn runs on; a2a-sdk still stops it at its next write
+            logger.warning("Could not follow the outcome of task %s", task_id, exc_info=True)
+            return
+        if state is None or turn.closing or turn.stopped_for is not None or pipeline.terminal_seen:
+            return
+        turn.ended_elsewhere = True
+        logger.info(
+            "Task %s was ended as %s by another writer; its turn is stopped", task_id, TaskState.Name(state)
+        )
+        if await self._stop(turn, CANCEL_GRACE_SECONDS, _CANCEL):
+            try:
+                await asyncio.wait_for(turn.finished.wait(), CANCEL_GRACE_SECONDS)
+                return
+            except TimeoutError:
+                logger.warning(
+                    "The turn of task %s did not end within %.0fs of its task's end; it is torn down",
+                    task_id,
+                    CANCEL_GRACE_SECONDS,
+                )
+        if execution is not None and not turn.finished.is_set():
+            execution.cancel()
 
     async def _run_turn(
             self,
@@ -434,19 +569,26 @@ class AionAgentRequestExecutor(AgentExecutor):
         events: Any = None
         outcome: Optional[int] = None
         try:
-            events = executor.stream(context, config) if is_new_task else executor.resume(context, config)
-            async for agent_event in events:
-                if event_queue.is_closed() is True:
-                    logger.warning(
-                        "The events of task %s have no consumer any more; its executor is asked to stop "
-                        "and the turn writes nothing more",
-                        task.id,
-                    )
-                    await self._stop(turn, None)
-                    return
-                if isinstance(agent_event, TaskStatusUpdateEvent):
-                    outcome = agent_event.status.state
-                await pipeline.process(agent_event)
+            try:
+                events = executor.stream(context, config) if is_new_task else executor.resume(context, config)
+                async for agent_event in events:
+                    if turn.ended_elsewhere:
+                        # The task already has its outcome: what the stopping
+                        # turn still yields is not written.
+                        continue
+                    if event_queue.is_closed() is True:
+                        logger.warning(
+                            "The events of task %s have no consumer any more; its executor is asked to stop "
+                            "and the turn writes nothing more",
+                            task.id,
+                        )
+                        await self._stop(turn, None)
+                        return
+                    if isinstance(agent_event, TaskStatusUpdateEvent):
+                        outcome = agent_event.status.state
+                    await pipeline.process(agent_event)
+            finally:
+                turn.closing = True
 
         except OutboundFileNotStoredError as ex:
             # Each file's reason is already logged, one WARNING line per file.
@@ -465,8 +607,8 @@ class AionAgentRequestExecutor(AgentExecutor):
             )
         except asyncio.CancelledError:
             if outcome not in NON_ACTIVE_TASK_STATES:
-                # Torn down before its outcome: another server cancelled the
-                # task, or the server is draining. The executor stops too.
+                # Torn down before its outcome: another writer ended the task,
+                # or the server is draining. The executor stops too.
                 logger.info("The turn of task %s ended before its outcome; its executor is asked to stop", task.id)
                 await self._stop(turn, None)
             raise
@@ -498,7 +640,13 @@ class AionAgentRequestExecutor(AgentExecutor):
     async def _close_stopped(
             self, turn: _Turn, task: Task, task_updater: TaskUpdater, pipeline: AionEventPipeline
     ) -> None:
-        """Close the task of a turn the server stopped, through the run's own queue: ``CANCELED`` or ``server_shutdown``."""
+        """Close the task of a turn the server stopped, through the run's own queue: ``CANCELED`` or ``server_shutdown``.
+
+        The task of a turn stopped because another writer ended it already
+        has its outcome: the ``CANCELED`` written for it meets that writer's
+        version and is refused, and a2a-sdk rereads the task, closes the
+        run's streams with the stored outcome and ends the run.
+        """
         if turn.stopped_for == _SHUTDOWN:
             await self._close_task(task_updater, pipeline, task, reason=SHUTDOWN_REASON, code=codes.SERVER_SHUTDOWN)
         elif not pipeline.terminal_seen:

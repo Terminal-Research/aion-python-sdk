@@ -8,6 +8,9 @@ one is built by the migrations alone, so an a2a-sdk upgrade that changes a
 model without an SDK revision to match fails here. The "Database migrations"
 section of ``docs/development/a2a-sdk-mapping.md`` is the registry of those
 revisions.
+
+The SDK may add an index of its own to such a table; ``SDK_INDEXES`` lists
+each one, so nothing else differs from the model unnoticed.
 """
 
 from __future__ import annotations
@@ -21,6 +24,13 @@ from aion.db.postgres.constants import AION_SCHEMA
 
 MODELS = (TaskVersionModel, TaskEventModel, PushNotificationConfigModel)
 DIALECT = postgresql.dialect()
+
+SDK_INDEXES: dict[str, list[tuple[str, tuple[str, ...]]]] = {
+    # Revision 012: every running turn follows its task's journal after the
+    # position it has seen.
+    "task_events": [("ix_task_events_task_id_seq", ("task_id", "seq"))],
+}
+"""Indexes the SDK migrations add to a table on a2a-sdk's model, by table."""
 
 
 def _shape_of_model(table: sa.Table) -> dict:
@@ -66,5 +76,7 @@ async def test_the_migrated_table_matches_a2a_sdks_model(postgres_engine, model)
         shape = await connection.run_sync(_shape_in_database, table.name)
 
     defaults = shape.pop("defaults")
-    assert shape == _shape_of_model(table)
+    expected = _shape_of_model(table)
+    expected["indexes"] = sorted(expected["indexes"] + SDK_INDEXES.get(table.name, []))
+    assert shape == expected
     assert defaults == {}, f"server defaults a2a-sdk's model does not declare: {defaults}"

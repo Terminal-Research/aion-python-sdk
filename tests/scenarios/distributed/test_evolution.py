@@ -14,9 +14,10 @@ same image yet.
   without it refuses a message into the task with ``extension_unavailable``,
   and the task is left as it was, rather than handed to the agent's framework.
 * A cancel sent to another server is answered at once with ``CANCELED``. The
-  server running the turn learns of it at its next write, which meets a
-  version conflict: its stream closes ``CANCELED``, the toolkit is asked to
-  stop, and nothing more is written into the task.
+  server running the turn follows the task's journal and stops the turn as a
+  cancel there would, though the turn writes nothing while it waits: its
+  stream closes ``CANCELED``, the toolkit is asked to stop with the cancel's
+  grace period, and nothing more is written into the task.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ import pytest
 import pytest_asyncio
 from a2a.types import TaskState
 from google.protobuf.json_format import MessageToDict
+
+from aion.server.agent.execution.request_executor import CANCEL_GRACE_SECONDS
 
 from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import ScenarioClient, ServeProcess, ServeVariant, final_task
@@ -141,12 +144,12 @@ async def test_a_server_without_the_extension_refuses_a_message_into_its_task(
     assert await without.get_task(waiting.id) == waiting
 
 
-async def test_a_cancel_on_the_other_server_reaches_the_executor_at_the_owners_next_write(
+async def test_a_cancel_on_the_other_server_stops_the_owners_turn_as_a_cancel_there_would(
     pod_clients: tuple[ScenarioClient, ScenarioClient, ScenarioClient],
 ) -> None:
     """``CANCELED`` at once from the other server; the owner's stream closes with it and its executor is asked to stop."""
     owner, other, _ = pod_clients
-    task_id, stream = await start_working(owner, tick_seconds=0.5)
+    task_id, stream = await start_working(owner)
 
     answered = await other.cancel(task_id)
     streamed = await rest_of(stream)
@@ -159,7 +162,7 @@ async def test_a_cancel_on_the_other_server_reaches_the_executor_at_the_owners_n
         if asked:
             break
         await asyncio.sleep(0.25)
-    assert asked == [{"task_id": task_id, "within": None}]
+    assert asked == [{"task_id": task_id, "within": CANCEL_GRACE_SECONDS}]
 
     settled = await owner.get_task(task_id)
     await asyncio.sleep(1.5)

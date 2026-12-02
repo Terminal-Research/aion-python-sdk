@@ -4,7 +4,8 @@ Preprocessors can have external side effects - storing an attachment into the
 organization a request names. That makes their position load-bearing: metadata
 that merely parsed has not been accepted, so verification must come first, and
 a partially-done preprocessor must be compensated even when it is the one that
-raised.
+raised. The same path marks the messages whose turn takes its context, and
+gives the context up when the setup fails after taking it.
 """
 
 from types import SimpleNamespace
@@ -18,6 +19,9 @@ from aion.core.runtime import aion_a2a_extension_registry
 from aion.core.runtime.context import AionRuntimeExtensions
 from aion.server.agent.execution.pool import EXTENSION_ROUTE_STATE_KEY
 from aion.server.core.app.handlers import AionRequestHandler
+from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, TAKES_TURN_STATE_KEY
+
+ROUTED = "aion:routedExtension"
 
 
 class SpyPreprocessor:
@@ -311,3 +315,74 @@ class TestCompensation:
             await handler(broken, other)._setup_active_task(params(), call_context())
 
         assert other.rollbacks == 1
+
+
+class FrameworkRoute(RouteRecorder):
+    """An executor that sends every new task to the framework executor."""
+
+    def route(self, extensions) -> None:
+        self.routed.append(extensions)
+        return None
+
+
+class TestTheTurnAMessageTakes:
+    """A message to the framework executor is marked as one whose turn takes its context."""
+
+    async def test_a_new_task_of_the_framework_executor_takes_a_turn(self, accepting_super):
+        context = call_context()
+
+        await handler(executor=FrameworkRoute())._setup_active_task(params(), context)
+
+        assert context.state[TAKES_TURN_STATE_KEY] is True
+
+    async def test_a_new_task_of_an_extension_takes_none(self, accepting_super):
+        context = call_context()
+
+        await handler(executor=RouteRecorder())._setup_active_task(params(), context)
+
+        assert TAKES_TURN_STATE_KEY not in context.state
+
+    @pytest.mark.parametrize(("route", "takes"), [(None, True), (RouteRecorder.URI, False)], ids=["framework", "extension"])
+    async def test_a_continued_task_takes_a_turn_by_its_route(self, accepting_super, route, takes):
+        instance = handler(executor=RouteRecorder())
+
+        async def admit(params, call_context):
+            task = Task(id=params.message.task_id, context_id="ctx-1")
+            if route is not None:
+                task.metadata[ROUTED] = route
+            return task
+
+        instance._admit = admit
+        request = params()
+        request.message.task_id = "task-1"
+        context = call_context()
+
+        await instance._setup_active_task(request, context)
+
+        assert (TAKES_TURN_STATE_KEY in context.state) is takes
+
+    async def test_what_an_earlier_request_left_on_the_call_context_is_dropped(self, accepting_super):
+        context = call_context()
+        context.state[TAKES_TURN_STATE_KEY] = True
+        context.state[TAKEN_TURN_STATE_KEY] = ("ctx-0", "task-0", True)
+
+        await handler(executor=RouteRecorder())._setup_active_task(params(), context)
+
+        assert TAKES_TURN_STATE_KEY not in context.state
+        assert TAKEN_TURN_STATE_KEY not in context.state
+
+    async def test_a_setup_that_fails_gives_the_context_up(self, failing_super):
+        instance = handler(executor=FrameworkRoute())
+        withdrawn = []
+
+        class Builder:
+            async def withdraw_turn(self, call_context):
+                withdrawn.append(call_context)
+
+        instance._request_context_builder = Builder()
+        context = call_context()
+
+        with pytest.raises(RuntimeError, match="downstream boom"):
+            await instance._setup_active_task(params(), context)
+
+        assert withdrawn == [context]

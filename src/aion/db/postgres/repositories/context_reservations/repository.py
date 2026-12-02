@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import dataclass
 from typing import Optional, Type
 
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from aion.db.postgres.constants import ADK_LEGACY_USER_ID, ADK_SCHEMA, LANGGRAPH_SCHEMA
-from aion.db.postgres.models import ContextBindingModel, ContextReservationModel
+from aion.db.postgres.models import ContextBindingModel, ContextReservationModel, TaskRecordModel
 from aion.db.postgres.records import ContextReservationRecord
 from aion.db.postgres.repositories.base import BaseRepository
 
@@ -24,6 +26,8 @@ _COLUMNS = (
     ContextReservationModel.deletion_operation_id,
     ContextReservationModel.deletion_requested_by,
     ContextReservationModel.deleted_at,
+    ContextReservationModel.turn_task_id,
+    ContextReservationModel.turn_taken_at,
 )
 
 ACTIVE = "active"
@@ -38,11 +42,30 @@ _LANGGRAPH_TABLES = tuple(
 _ADK_SESSIONS = f"{ADK_SCHEMA}.sessions"
 
 
+@dataclass(frozen=True)
+class ContextTurnRow:
+    """The turn holding a context, as the database has it now.
+
+    Attributes:
+        task_id: The task whose turn holds the context; None when none does.
+        age_seconds: How long ago that turn took the context, on the
+            database's clock; None when no turn holds it.
+        task_state: The state of that task, as the ``tasks`` table projects
+            it (``TASK_STATE_WORKING``, say); None when the agent has no such
+            task stored.
+    """
+
+    task_id: Optional[str]
+    age_seconds: Optional[float]
+    task_state: Optional[str]
+
+
 class ContextReservationsRepository(BaseRepository[ContextReservationModel, ContextReservationRecord]):
     """Repository for ``context_reservations`` and the ``context_bindings`` that hang off them.
 
-    A reservation is written by the first request into a context and changes
-    only through the deletion lifecycle - see :class:`ContextReservationModel`.
+    A reservation is written by the first request into a context; its holder
+    changes only through the deletion lifecycle, and the turn holding it
+    through ``swap_turn`` - see :class:`ContextReservationModel`.
     The table is keyed by ``(agent_id, context_id)`` rather than ``id``, so the
     base class's id-keyed helpers do not apply.
     """
@@ -92,6 +115,8 @@ class ContextReservationsRepository(BaseRepository[ContextReservationModel, Cont
                     deletion_operation_id=None,
                     deletion_requested_by=None,
                     deleted_at=None,
+                    turn_task_id=None,
+                    turn_taken_at=None,
                 )
             )
             return await self._held(reservation.agent_id, reservation.context_id)
@@ -99,7 +124,7 @@ class ContextReservationsRepository(BaseRepository[ContextReservationModel, Cont
             return held
         if await self.unattributable_state_exists(reservation.context_id):
             return None
-        values = reservation.model_dump(exclude={"created_at"})
+        values = reservation.model_dump(exclude={"created_at", "turn_task_id", "turn_taken_at"})
         await self._session.execute(
             pg_insert(ContextReservationModel)
             .values(**values)
@@ -234,6 +259,67 @@ class ContextReservationsRepository(BaseRepository[ContextReservationModel, Cont
             )
         )
         await self._set_state(agent_id, context_id, state=DELETED, deleted_at=func.clock_timestamp())
+
+    async def turn(self, agent_id: str, context_id: str) -> Optional[ContextTurnRow]:
+        """The turn holding the context and the state of its task; None when nothing was admitted into it."""
+        row = (
+            await self._session.execute(
+                select(
+                    ContextReservationModel.turn_task_id,
+                    func.extract("epoch", func.clock_timestamp() - ContextReservationModel.turn_taken_at),
+                ).where(
+                    ContextReservationModel.agent_id == agent_id,
+                    ContextReservationModel.context_id == context_id,
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        task_id, age = row
+        if task_id is None:
+            return ContextTurnRow(None, None, None)
+        return ContextTurnRow(
+            task_id,
+            float(age) if age is not None else None,
+            await self._task_state(agent_id, task_id),
+        )
+
+    async def swap_turn(
+            self, agent_id: str, context_id: str, expected: Optional[str], task_id: Optional[str]
+    ) -> bool:
+        """Make ``task_id`` the turn holding the context if ``expected`` still holds it; whether it did.
+
+        One conditional ``UPDATE``: of two servers swapping from the same
+        turn, exactly one finds the row as it read it. ``None`` on either
+        side means no turn. The time a turn takes the context is the
+        database's.
+        """
+        result = await self._session.execute(
+            update(ContextReservationModel)
+            .where(
+                ContextReservationModel.agent_id == agent_id,
+                ContextReservationModel.context_id == context_id,
+                ContextReservationModel.turn_task_id.is_not_distinct_from(expected),
+            )
+            .values(
+                turn_task_id=task_id,
+                turn_taken_at=func.clock_timestamp() if task_id is not None else None,
+            )
+        )
+        return bool(result.rowcount)
+
+    async def _task_state(self, agent_id: str, task_id: str) -> Optional[str]:
+        """The stored state of the agent's task, or None when it has no such task."""
+        try:
+            task_uuid = uuid.UUID(task_id)
+        except ValueError:
+            return None
+        return await self._session.scalar(
+            select(TaskRecordModel.state).where(
+                TaskRecordModel.id == task_uuid,
+                TaskRecordModel.agent_id == agent_id,
+            )
+        )
 
     async def _set_state(self, agent_id: str, context_id: str, **values) -> None:
         await self._session.execute(

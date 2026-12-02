@@ -27,7 +27,7 @@ extensions.
 | Where | What |
 | --- | --- |
 | `src/aion/server/agent/adapters/interfaces/executor.py` | `TaskExecutor`, `AgentFrameworkExecutor`, and what one execution is told (`ExecutionConfig`, `StateScope`). |
-| `src/aion/server/agent/execution/pool.py` | `TaskExecutorPool`, the route of a new task kept on the call context (`EXTENSION_ROUTE_STATE_KEY`), and the JSON-RPC refusals `extension_unavailable` and `task_busy`. |
+| `src/aion/server/agent/execution/pool.py` | `TaskExecutorPool`, the route of a new task kept on the call context (`EXTENSION_ROUTE_STATE_KEY`), and the JSON-RPC refusals `extension_unavailable`, `task_busy` and `context_busy`. |
 | `src/aion/server/agent/execution/request_executor.py` | `AionAgentRequestExecutor`: one path for every executor - the turn, its outcome, cancel, shutdown. |
 | `src/aion/server/agent/execution/extensions/executable.py` | `ExtensionExecutor`, `ExecutableExtensionDescriptor`, `parse_options`. |
 | `src/aion/server/agent/execution/extensions/registration.py` | `EXECUTABLE_EXTENSIONS`, `register_extensions` and `create_extension_executors`, the two steps of `AppFactory`. |
@@ -431,9 +431,19 @@ Any other message starts a task. Its route is kept on the request's
 and records the URI in `task.metadata["aion:routedExtension"]`, so the next
 turn and a cancel find the executor again (`TaskExecutorPool.get`) on any server.
 
+A message that starts a turn of the framework executor - a new task, or the
+reply to a task waiting for input - also takes its context for that turn
+(`aion.server.tasks.turns`, see "One turn at a time in a context" in the
+server README), and is refused with `context_busy` while another task's turn
+holds it. A task routed to an extension takes nothing: an extension does not
+write the framework state, so a directive is not refused because the agent
+is answering in its context, and a message to the agent is not refused
+because an extension's task runs there.
+
 A refusal here is raised before a2a-sdk creates or changes a task. It is an
 a2a-sdk `InvalidParamsError` whose `data` carries `code` and `retryable`,
-and for `task_busy` the task's id under `taskId`; a2a-sdk sends `data` as
+and for `task_busy` the task's id under `taskId` (for `context_busy` the
+task whose turn holds the context, when it is the caller's own); a2a-sdk sends `data` as
 the `metadata` of a `google.rpc.ErrorInfo` detail, whose values are strings,
 so `retryable` is `"true"` or `"false"` (`refusal_data`). A unary send
 answers with the JSON-RPC error; a streaming send answers with the error as
@@ -444,6 +454,7 @@ the stream's only event.
 | an extension the registry marks unavailable (`verify_declared_extensions`) | `extension_unavailable` | `"true"` |
 | a message into a task whose extension this server does not serve | `extension_unavailable` | `"true"` |
 | a message into a running task whose executor refuses one | `task_busy`, with the task under `taskId` | `"true"` |
+| a message that would start a turn of the framework executor while another task's turn holds the context | `context_busy`, with that task under `taskId` when it is the caller's own | `"true"` |
 
 The codes the server reserves and their fixed `retryable` live in
 `aion.core.a2a.codes`. `invalid_payload` is the one code for any invalid
@@ -500,11 +511,14 @@ task as it was, as a framework's does; an abandoned task is settled later
 - **The turn runs on another server, or nowhere.** The task's executor is
   told (`within=None`); a2a-sdk writes `CANCELED` over the stored version and
   answers at once; `AionRequestHandler._write_cancel` sends its push
-  notification. The server running the turn learns of it at its next durable
-  write: the version conflict makes a2a-sdk cancel its producer, and the
-  turn, torn down before its outcome, asks its executor to stop
-  (`within=None`). Nothing more is written into the task. Until that write
-  the turn goes on: the delay is up to the executor's next durable event.
+  notification. The server running the turn follows the task's journal and
+  sees the `CANCELED` within a poll interval (0.5 s): it asks the executor to
+  stop with `within=CANCEL_GRACE_SECONDS` and waits for the turn as a cancel
+  there does, and tears down a turn that does not end by then. Nothing the
+  turn yields after the `CANCELED` is written into the task. A durable write
+  of the turn that comes first meets the version conflict instead: a2a-sdk
+  cancels its producer, and the turn, torn down before its outcome, asks its
+  executor to stop (`within=None`).
 - **Only the usage attribution is activated.** A cancel runs with the
   caller's usage attribution, activated by the rules of a read
   (`attribution_runtime_context`): its URI in `A2A-Extensions` and its
@@ -566,7 +580,7 @@ and no heartbeat, only the time of the task's last write, read on the
 database's clock. The write is the one a2a-sdk's remote cancel makes - at
 the version read, with its journal event, then a push notification - so a
 task written in the meantime keeps its state, and a turn still alive on some
-server meets the version conflict at its next write and is torn down.
+server is stopped as after a remote cancel.
 
 Two places settle, on every server, never a task whose turn runs in their
 own process and never one waiting for input:
@@ -628,7 +642,7 @@ the SDK's CI.
 | unit | `tests/unit/core/agent/test_conversation_reads.py`, `tests/unit/core/a2a/test_content.py` | the reads every conversation builds on its four store reads, the content of an artifact and a message, reading and downloading a file, the answer of a task, the conversation a test installs |
 | unit | `tests/unit/server/test_server.py`, `tests/unit/server/test_shutdown.py` | the order of a shutdown, `AION_SHUTDOWN_TIMEOUT` and its division among the steps |
 | unit | `tests/unit/server/tasks/test_abandoned.py`, `tests/unit/server/core/test_request_handlers.py` | what is abandoned and what its settlement writes, a message into an abandoned task |
-| integration | `tests/integration/server/tasks/test_extension_admission_postgres.py` | a refusal closes its task `REJECTED`; a message into a running extension task refused on every server; a message into an extension's task on a server without the extension refused; an abandoned task settled by a message, the server still running it stopping at its next write |
+| integration | `tests/integration/server/tasks/test_extension_admission_postgres.py` | a refusal closes its task `REJECTED`; a message into a running extension task refused on every server; a message into an extension's task on a server without the extension refused; an abandoned task settled by a message, the server still running it stopping the turn as a cancel would; a cancel on another server stopping a turn that writes nothing |
 | integration | `tests/integration/server/tasks/test_context_artifacts_parity.py`, `test_context_runs_parity.py`, `test_abandoned_tasks_postgres.py` | artifact versions, who holds a context, its generation and its tasks, the settlement - on the in-memory store and on PostgreSQL |
 | scenarios | `tests/scenarios/core/test_evolution.py` (`TAGS=evolution`) | evolution through a real `aion serve` with the stand-in toolkit: the standard path and the object in the task, numbered artifact versions, refusals as `REJECTED` tasks, a server without the toolkit that does not start, a cancel, the grace period, `context_busy` and `task_busy`, a directive beside the agent's waiting question, a directive into an evolution task left waiting failing it |
 | scenarios | `tests/scenarios/persistence/test_evolution.py`, `tests/scenarios/distributed/test_evolution.py`, `tests/scenarios/distributed/test_abandoned_tasks.py` | the versions across a restart, a shutdown, a small shutdown budget; `context_busy`, `task_busy`, `extension_unavailable` and a remote cancel across servers; abandoned tasks |

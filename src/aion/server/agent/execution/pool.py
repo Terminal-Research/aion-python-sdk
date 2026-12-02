@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 __all__ = [
     "EXTENSION_ROUTE_STATE_KEY",
     "TaskExecutorPool",
+    "context_busy",
     "extension_unavailable",
     "refusal_data",
     "task_busy",
@@ -88,6 +89,26 @@ def task_busy(context_id: str, task_id: str) -> InvalidParamsError:
             "wait for it to end or cancel it."
         ),
         data={**refusal_data(codes.TASK_BUSY), "taskId": task_id},
+    )
+
+
+def context_busy(context_id: str, task_id: Optional[str] = None) -> InvalidParamsError:
+    """The refusal of a message that would start a turn while another turn holds ``context_id``.
+
+    ``data`` carries the code ``context_busy`` and, under ``taskId``, the
+    task whose turn holds the context when that task is the caller's own:
+    the caller can follow it to its end, or cancel it, and send the message
+    again. Another caller's task is not named.
+    """
+    data = refusal_data(codes.CONTEXT_BUSY)
+    if task_id:
+        data["taskId"] = task_id
+    return InvalidParamsError(
+        message=(
+            f"Another turn is answering in context {context_id}; "
+            "send the message again when it ends."
+        ),
+        data=data,
     )
 
 
