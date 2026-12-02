@@ -38,7 +38,9 @@ aio workspace                      # list workspaces and show the active login
 aio workspace "Terminal Research"   # switch the active login
 ```
 
-Use the UUID from the list when several workspaces have the same name.
+Use the UUID from the list when several workspaces have the same name. Inside
+chat, `/workspace` switches the same login. The Python CLI uses `aion workspace`
+and keeps its own login.
 
 ## Try an agent you run locally
 

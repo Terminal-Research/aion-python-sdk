@@ -627,7 +627,7 @@ export async function runHeadless(
 		const clientState = await connectClientImpl({
 			...options, headers: {}, token: undefined,
 			url: selectedAgent.connectionUrl, agentId: selectedAgent.connectionAgentId,
-			fetchImpl: credentials.fetch(selectedAgent.source)
+			fetchImpl: credentials.fetch(selectedAgent.source, undefined, selectedAgent.registry?.credentialWorkspace)
 		});
 		const parts = await buildMessagePartsImpl(options.message ?? "");
 		const pushConfig = options.pushNotifications

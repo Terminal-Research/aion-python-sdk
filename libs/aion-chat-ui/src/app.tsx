@@ -78,11 +78,11 @@ import {
 	type AionEnvironmentId,
 	AION_ENVIRONMENT_IDS,
 	getControlPlaneApiBaseUrl,
-	getGraphQLHttpUrl,
 	isAionEnvironmentId
 } from "./lib/environment.js";
 import { buildWebAppRouteUrl } from "./lib/graphql/authBootstrap.js";
 import { resolveWorkspaceLogin } from "./lib/workspaceLogin.js";
+import { loginWorkspaces } from "./workspace.js";
 import {
 	discoverAgentSources,
 	selectDiscoveredAgent,
@@ -102,8 +102,8 @@ import {
 	saveCompletedExchange, loadContextSession, copyContextSession
 } from "./lib/agents/sessionStore.js";
 import { type ChatOperation, ChatOperationGate } from "./lib/chatOperationGate.js";
-import { eligibleLegacyRegistryAgent } from "./lib/workspaces.js";
-import { fetchRegistryAccount, type RegistryAccount } from "./lib/graphql/registry.js";
+import { eligibleLegacyRegistryAgent, workspaceLabel } from "./lib/workspaces.js";
+import type { RegistryAccount } from "./lib/graphql/registry.js";
 import { ResponseAnswer, responseMessages } from "./lib/responseAnswer.js";
 import { restoredTranscriptEntries } from "./lib/restoredTranscript.js";
 import { createChatSessionLogger } from "./lib/sessionLogger.js";
@@ -175,6 +175,11 @@ import { GUEST_HISTORY_WARNING } from "./lib/anonymousSession.js";
 
 const NO_AGENT_MESSAGE_NOTICE = "Task completed with no agent message.";
 const NOTIFICATION_TTL_MS = 12_000;
+
+function sameRegistryWorkspace(left?: RegistrySelection, right?: RegistrySelection): boolean {
+	return left?.accountScope === right?.accountScope && left?.workspace.id === right?.workspace.id &&
+		left?.credentialWorkspace === right?.credentialWorkspace;
+}
 
 function summarizeOptionsForLog(options: ChatCliOptions): Record<string, unknown> {
 	return {
@@ -761,12 +766,12 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			subtitle: command.subtitle,
 			options: command.id === "workspace" ? (workspaceAccount?.workspaces ?? []).map((workspace) => ({
 				value: workspace.id,
-				label: workspace.name + (registrySelection?.workspace.id === workspace.id ? " (current)" : ""),
+				label: (workspaceLabel(workspace.name) || workspace.id) + (workspaceAccount?.activeWorkspaceId === workspace.id ? " (current)" : ""),
 				description: workspace.id
 			})) : command.options,
 			selectedIndex: selectedSlashSubmenuIndex
 		};
-	}, [selectedSlashSubmenuIndex, slashSubmenuId, workspaceAccount, registrySelection]);
+	}, [selectedSlashSubmenuIndex, slashSubmenuId, workspaceAccount]);
 
 	const agentSuggestions = useMemo<AgentSuggestionView[]>(() => {
 		if (slashQuery !== undefined || slashSubmenuId || !isCursorAtDraftEnd) {
@@ -845,16 +850,23 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		});
 	}, [slashSubmenuId, workspaceAccount]);
 
+	const disconnectWorkspace = (): void => {
+		welcomeLifetimeRef.current.abort();
+		welcomeLifetimeRef.current = new AbortController();
+		connectionAbortRef.current?.abort();
+		setClientState(undefined);
+		connectedAgentKeyRef.current = undefined;
+		clearTranscript();
+	};
+
 	const refreshAgentDiscovery = async ({
 		announceExplicitSourceErrors = true,
 		isClosed = () => false,
-		workspaceSelector,
 		workspaceChange
 	}: {
 		announceExplicitSourceErrors?: boolean;
 		isClosed?: () => boolean;
-		workspaceSelector?: string;
-		workspaceChange?: { operation: ChatOperation; finish(): void; requireRegistry?: boolean };
+		workspaceChange?: { operation: ChatOperation; finish(): void; requireRegistry?: boolean; confirmed?: RegistrySelection };
 	} = {}): Promise<AgentSourceRecord[] | undefined> => {
 		discoveryLifetimeRef.current.abort();
 		const discoveryLifetime = new AbortController();
@@ -884,8 +896,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				{
 					environmentId: selectedEnvironment,
 					controlPlaneOrigin,
-					workspaceSelector,
-					registryPreferences: latestEnvironment.registryAccounts,
 					controlPlaneAccessTokenProvider: (request) =>
 						getStoredAccessToken(selectedEnvironment, {
 							forceRefresh: request?.forceRefresh,
@@ -910,16 +920,16 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				appendNotification(discovery.errors.find((error) => error.source.type === "registry")?.error ?? "Workspace lookup failed. Please try again.");
 				return undefined;
 			}
-			const switchingScope = !!(workspaceChange || registrySelection) && (registrySelection?.accountScope !== discovery.registry?.accountScope ||
-				registrySelection?.workspace.id !== discovery.registry?.workspace.id);
-			if (switchingScope) {
-				welcomeLifetimeRef.current.abort();
-				welcomeLifetimeRef.current = new AbortController();
-				connectionAbortRef.current?.abort();
-				setClientState(undefined);
-				connectedAgentKeyRef.current = undefined;
-				clearTranscript();
+			if (workspaceChange?.confirmed && !sameRegistryWorkspace(workspaceChange.confirmed, discovery.registry)) {
+				disconnectWorkspace();
+				setDiscoveredAgents([]);
+				setRegistrySelection(undefined);
+				appendNotification("The active login changed during agent discovery. Use /workspace to reconnect.");
+				return undefined;
 			}
+			const switchingScope = !!(workspaceChange || registrySelection) &&
+				!sameRegistryWorkspace(workspaceChange?.confirmed ?? registrySelection, discovery.registry);
+			if (switchingScope) disconnectWorkspace();
 			setRegistrySelection(discovery.registry);
 			setWorkspaceAccount(discovery.workspaceAccount);
 			if (discovery.workspaceAccount && !discovery.registry) setSlashSubmenuId("workspace");
@@ -984,7 +994,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			const savedDirect = discovery.agents.find((agent) => agent.source.type !== "registry" &&
 				agent.agentKey === currentEnvironment.selectedAgentKey);
 			const registryOnly = (workspaceChange && workspaceChange.requireRegistry !== false) ||
-				workspaceSelector !== undefined || (discovery.workspaceAccount && !discovery.registry);
+				(discovery.workspaceAccount && !discovery.registry);
 			const candidates = registryOnly
 				? discovery.agents.filter((agent) => agent.source.type === "registry")
 				: discovery.agents;
@@ -1113,7 +1123,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				const connected = await connectClient({
 					...options,
 					headers: {}, token: undefined,
-					fetchImpl: credentials.fetch(selectedAgent.source, connectionSignal),
+					fetchImpl: credentials.fetch(selectedAgent.source, connectionSignal, selectedAgent.registry?.credentialWorkspace),
 					url: selectedAgent.connectionUrl,
 					agentId: selectedAgent.connectionAgentId
 				});
@@ -1203,6 +1213,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		selectedAgent?.agentKey,
 		selectedAgent?.connectionUrl,
 		selectedAgent?.connectionAgentId,
+		selectedAgent?.registry?.credentialWorkspace,
 		selectedAgent?.source.sourceKey,
 		selectedAgent?.source.url,
 		selectedAgent?.source.type,
@@ -1619,31 +1630,46 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		if (!transition) return;
 		const { operation, finish } = transition;
 		try {
-			if (selector !== undefined) {
-				await refreshAgentDiscovery({ workspaceSelector: selector, workspaceChange: { operation, finish } });
+			const signal = AbortSignal.any([operation.signal, credentials.signal]);
+			let confirmed: RegistrySelection | undefined;
+			const account = await loginWorkspaces(selectedEnvironment, selector, {
+				controlPlaneOrigin, signal, logger: chatSessionLogger, onSwitching: appendNotification,
+				onSelected(selection) {
+					if (signal.aborted) return;
+					confirmed = selection;
+					if (!sameRegistryWorkspace(registrySelection, selection)) {
+						// Once the credential changes, the old agent must remain disconnected even if discovery fails.
+						disconnectWorkspace();
+						setDiscoveredAgents([]);
+						setSelectedAgentKey(undefined);
+						setSelectedAgentId(undefined);
+					}
+					setRegistrySelection(selection);
+					setWorkspaceAccount(selection.account);
+					persistSettings(selectLoginWorkspace(chatSettingsRef.current, selectedEnvironment, {
+						accountScope: selection.accountScope, id: selection.workspace.id
+					}));
+					appendNotification(`${workspaceLabel(selection.workspace.name) || selection.workspace.id} is your active workspace.`);
+				}
+			});
+			if (signal.aborted) return;
+			if (confirmed) {
+				await refreshAgentDiscovery({ workspaceChange: { operation, finish, confirmed } });
 			} else {
-				const signal = AbortSignal.any([operation.signal, credentials.signal]);
-				const token = await getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin });
-				if (signal.aborted) return;
-				if (!token) { appendNotification("Use /login before choosing a workspace."); return; }
-				const account = await fetchRegistryAccount({ environmentId: selectedEnvironment, accessToken: token,
-					graphQLUrl: getGraphQLHttpUrl(selectedEnvironment, controlPlaneOrigin),
-					fetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin), signal),
-					logger: chatSessionLogger });
-				if (signal.aborted) return;
 				setWorkspaceAccount(account);
 				setSelectedSlashSubmenuIndex(0);
 				setSlashSubmenuId("workspace");
 				if (!account.workspaces.length) appendNotification("No accessible workspaces were returned for this account.");
 			}
 		} catch (error) {
-			if (!operation.signal.aborted) appendNotification(`Workspace lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+			if (!operation.signal.aborted) appendNotification(`Workspace selection failed: ${error instanceof Error ? error.message : String(error)}`);
 		} finally {
 			if (workspaceConnectionRef.current?.operation !== operation) finish();
 		}
 	};
 
 	const runLoginSlashCommand = async (): Promise<void> => {
+		if (operationGate.kind === "workspace") operationGate.cancel();
 		appendSystem(`Starting Aion login for ${selectedEnvironment}.`);
 		chatSessionLogger.info("auth.login.started", {
 			environmentId: selectedEnvironment

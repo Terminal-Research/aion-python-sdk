@@ -887,10 +887,8 @@ it("uses the login's catalog even when the composer has another saved workspace"
 	const connect = vi.fn(async () => ({ agentCard, client: { sendMessage: vi.fn(async () => message("reply", "agent", "Hello")) } } as unknown as ConnectedClient));
 	const result = await runHeadless(options({}), {
 		loadChatSettingsImpl: () => ({ settings: saved }),
-		discoverAgentSourcesImpl: async (sources, _fetch, opts) => {
+		discoverAgentSourcesImpl: async (sources) => {
 			expect(sources.map((item) => item.type)).toContain("registry");
-			expect(opts?.registryPreferences).toBeUndefined();
-			expect(opts?.workspaceSelector).toBeUndefined();
 			return { sources: [source], agents: [agent, discoveredAgent()], errors: [], registry };
 		},
 		connectClientImpl: connect, getStoredAccessTokenImpl: async () => undefined,

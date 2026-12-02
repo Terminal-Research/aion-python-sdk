@@ -107,7 +107,7 @@ aio workspace "Personal Workspace"
 
 The list shows each workspace's name and Aion UUID and marks the current login. For duplicate names,
 pass the UUID from the list. A successful switch sets the default for subsequent chat and skills commands.
-To browse an agent catalog from the composer, use its workspace picker:
+The composer switches the same login with its workspace picker:
 
 ```text
 /workspace
@@ -118,9 +118,9 @@ The picker lists your home workspace and current memberships. Names match exactl
 ignoring case and surrounding spaces; use the workspace ID when names are duplicated.
 The selected workspace appears above the composer. Use `@` to choose an agent.
 
-The composer remembers your catalog choice for each account, environment and API origin.
-When there is no saved choice, it opens the workspace of your login. If a membership
-changes, use the picker to select an available workspace.
+On startup, the composer uses the workspace from your login and restores your saved agent there.
+For Python, sign in with `/login` inside `aion chat`. Run `aion workspace` in the shell
+or use the same picker in chat to switch that login. Python and npm store their logins separately.
 
 Headless chat starts a fresh conversation. It looks up hosted agents in the workspace of
 the launcher's login. To change that workspace in the standalone CLI before sending a message:
@@ -140,8 +140,7 @@ membership check keeps the current conversation; a timed-out switch can be retri
 Registry conversations are scoped by account, API origin, workspace and agent.
 Returning to one restores its exact saved context and local messages without a new
 welcome or reactivating an old task. Missing or damaged local history produces a
-notice while keeping the verified context ID. Workspace selection changes the catalog
-you browse; it does not change caller identity, credentials, billing or authorization.
+notice while keeping the verified context ID. Hosted messages use the account credential for the active workspace.
 
 ### Headless run
 

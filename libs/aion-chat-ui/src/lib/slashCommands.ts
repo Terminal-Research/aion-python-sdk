@@ -58,7 +58,7 @@ export const SLASH_COMMANDS = [
 	{
 		id: "workspace",
 		label: "/workspace",
-		description: "Choose the workspace whose agents to browse.",
+		description: "Switch the active workspace for this login.",
 		title: "Workspace",
 		subtitle: "Select a workspace by name or ID.",
 		options: []

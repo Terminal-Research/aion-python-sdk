@@ -6,8 +6,9 @@ import {
 	getGraphQLHttpUrlForBaseUrl
 } from "../environment.js";
 import { fetchRegistryAccount, fetchRegistryAgentIdentities, type RegistryAccount, type RegistryWorkspace } from "../graphql/registry.js";
-import { registryAccountScope, registryAgentKey, resolveWorkspace, WorkspaceSelectionError, type RegistryAccountPreference } from "../workspaces.js";
+import { registryAccountScope, registryAgentKey, resolveWorkspace, WorkspaceSelectionError } from "../workspaces.js";
 import { CredentialDestinationError } from "../credentialErrors.js";
+import { registryTokenScopes } from "../sourceCredentials.js";
 import type { ChatSessionLogger } from "../sessionLogger.js";
 import {
 	createAgentKey,
@@ -37,6 +38,8 @@ export interface RegistrySelection {
 	account: RegistryAccount;
 	workspace: RegistryWorkspace;
 	accountScope: string;
+	/** Credential used to discover these hosted agents. Kept in memory for their connections. */
+	credentialWorkspace?: string;
 }
 
 export interface SourceDiscoveryResult {
@@ -68,8 +71,6 @@ export interface ControlPlaneAccessTokenRequest {
 }
 
 export interface AgentDiscoveryOptions {
-	workspaceSelector?: string;
-	registryPreferences?: Record<string, RegistryAccountPreference>;
 	environmentId: AionEnvironmentId;
 	controlPlaneOrigin?: string;
 	controlPlaneAccessTokenProvider?: (
@@ -453,14 +454,11 @@ async function fetchRegistryIdentitiesWithToken(
 		throw new RegistryLookupError("Workspace membership lookup failed", error);
 	}
 	const accountScope = registryAccountScope(options.environmentId, account.userId, options.controlPlaneOrigin);
-	const workspace = resolveWorkspace(account, {
-		selector: options.workspaceSelector,
-		savedWorkspaceId: options.registryPreferences?.[accountScope]?.workspaceId
-	});
+	const workspace = resolveWorkspace(account);
 	try {
 		return {
 			identities: await fetchRegistryAgentIdentities({ ...request, organizationId: workspace.id }),
-			registry: { account, workspace, accountScope }
+			registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(accessToken).workspace }
 		};
 	} catch (error) {
 		throw new RegistryLookupError(`Agent catalog lookup failed for workspace "${workspace.name}" (${workspace.id})`, error, account);

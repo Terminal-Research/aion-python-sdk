@@ -13,16 +13,15 @@ const account: RegistryAccount = { userId: "user", homeWorkspaceId: "home", acti
 
 describe("workspace resolution and preferences", () => {
 	it("resolves an explicit catalog selection or uses the login's active workspace", () => {
-		expect(resolveWorkspace(account, { selector: " team SPACE ", savedWorkspaceId: "gone" })).toEqual(team);
+		expect(resolveWorkspace(account, { selector: " team SPACE " })).toEqual(team);
 		expect(resolveWorkspace(account, { selector: "team" })).toEqual(team);
-		expect(resolveWorkspace(account, { savedWorkspaceId: "team" })).toEqual(team);
 		expect(resolveWorkspace(account)).toEqual(team);
-		expect(resolveWorkspace({ ...account, workspaces: [home, { ...team, name: "Renamed" }] }, { savedWorkspaceId: "team" }).name).toBe("Renamed");
+		expect(resolveWorkspace({ ...account, workspaces: [home, { ...team, name: "Renamed" }] }).name).toBe("Renamed");
 	});
 	it("rejects ambiguous, substring, missing and revoked choices without falling home", () => {
 		expect(() => resolveWorkspace({ ...account, workspaces: [team, { ...team, id: "other" }] }, { selector: "Team Space" })).toThrow("ambiguous");
 		for (const selector of ["Team", "gone", ""]) expect(() => resolveWorkspace(account, { selector })).toThrow("unavailable");
-		expect(() => resolveWorkspace(account, { savedWorkspaceId: "gone" })).toThrow("saved workspace");
+		expect(() => resolveWorkspace({ ...account, activeWorkspaceId: "gone" })).toThrow("active workspace");
 		expect(() => resolveWorkspace({ ...account, activeWorkspaceId: undefined })).toThrow("active workspace");
 	});
 	it("partitions keys by account, environment, normalized origin and workspace", () => {
@@ -41,10 +40,9 @@ describe("workspace resolution and preferences", () => {
 			expect(loadChatSettings(file).settings).toEqual(settings);
 		} finally { rmSync(directory, { recursive: true }); }
 	});
-	it("keeps corrupt saved selections actionable rather than silently defaulting home", () => {
+	it("normalizes malformed saved preferences", () => {
 		const preferences = normalizeRegistryPreferences({ account: { workspaceId: 42, selectedAgentKeys: { team: 99 } } });
 		expect(preferences).toEqual({ account: { workspaceId: "", selectedAgentKeys: {} } });
-		expect(() => resolveWorkspace(account, { savedWorkspaceId: preferences!.account.workspaceId })).toThrow("saved workspace");
 	});
 	it("adopts only legacy home history owned by the current credential scope", () => {
 		const key = createAgentKey("registry", "agent");

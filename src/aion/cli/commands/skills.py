@@ -1,10 +1,8 @@
 """Install and update catalog skill packages with the shared host installer."""
 
-import subprocess
-
 import asyncclick as click
 
-from ..services.chat.launcher import build_chat_environment, resolve_chat_command
+from ..services.chat.launcher import launch_chat_command
 
 
 @click.command(
@@ -18,7 +16,6 @@ def skills(arguments: tuple[str, ...]) -> None:
     Args:
         arguments: Installer command and options in their original order.
     """
-    command = [*resolve_chat_command(), "skills", *arguments]
-    result = subprocess.run(command, check=False, env=build_chat_environment())
-    if result.returncode:
-        raise click.exceptions.Exit(result.returncode)
+    code = launch_chat_command(["skills", *arguments])
+    if code:
+        raise click.exceptions.Exit(code)

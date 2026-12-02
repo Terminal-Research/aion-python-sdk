@@ -8,7 +8,7 @@
 
 ### Features
 
-* **cli:** list workspaces and confirm the active workspace name and UUID after switching with `aio workspace`
+* **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 

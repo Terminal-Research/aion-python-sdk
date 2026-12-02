@@ -4,7 +4,7 @@ import path from "node:path";
 
 import lockfile from "proper-lockfile";
 import { resolveAionConfigDirectory } from "./chatSettings.js";
-import { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./credentialStore.js";
+import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./credentialStore.js";
 
 interface RefreshWorkspace {
 	organizationFor(refreshToken: string): Promise<string | undefined>;
@@ -41,7 +41,7 @@ export async function withWorkOSSessionState<T>(
 					return binding.tokenHashes.includes(digest(token)) ? binding.organizationId : undefined;
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-					throw new Error("Could not read the saved workspace for this session. Run aio login to sign in again.", { cause: error });
+					throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
 				}
 			},
 			async save(token, organizationId, previousToken) {

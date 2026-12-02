@@ -1,6 +1,7 @@
 import { fetchCliAuthConfig, type CliAuthConfig } from "./authConfig.js";
 import {
 	defaultCredentialStore,
+	loginInstruction,
 	type CredentialStore
 } from "./credentialStore.js";
 import { getControlPlaneApiBaseUrl, normalizeControlPlaneOrigin, type AionEnvironmentId } from "./environment.js";
@@ -280,7 +281,7 @@ async function refreshSession(
 	if (!response.ok) {
 		const error = await readOAuthError(response);
 		if (organizationId && [400, 401, 403].includes(response.status)) {
-			throw new Error("WorkOS could not authorize that workspace for this session. Run aio login and choose the workspace during sign-in.");
+			throw new Error(`WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`);
 		}
 		throw new Error(
 			`WorkOS token refresh failed: ${
@@ -367,7 +368,7 @@ export async function withStoredWorkOSLogin<T>(
 		if (!session || session.refreshToken !== stored || options.forceRefresh || tokenNeedsRefresh(session)) {
 			session = await rotate(pin, pin);
 			if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
-				throw new Error("WorkOS returned a different workspace for this login. Run aio login to sign in again.");
+				throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
 			}
 			accessTokenCache.set(profile, session);
 		}

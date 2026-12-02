@@ -27,7 +27,7 @@ export function formatWorkspaces(workspaces: RegistryWorkspace[]): string {
 /** Resolve only against memberships fetched for this account, never cached labels. */
 export function resolveWorkspace(
 	account: RegistryAccount,
-	options: { selector?: string; savedWorkspaceId?: string } = {}
+	options: { selector?: string } = {}
 ): RegistryWorkspace {
 	if (options.selector !== undefined) {
 		const selector = options.selector.trim();
@@ -43,13 +43,10 @@ export function resolveWorkspace(
 		}
 		throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
 	}
-	const id = options.savedWorkspaceId ?? account.activeWorkspaceId;
-	const workspace = account.workspaces.find((item) => item.id === id);
+	const workspace = account.workspaces.find((item) => item.id === account.activeWorkspaceId);
 	if (workspace) return workspace;
 	throw new WorkspaceSelectionError(
-		options.savedWorkspaceId !== undefined
-			? "Your saved workspace is no longer available. Use /workspace to select another."
-			: "Aion could not confirm the active workspace for this login. Sign in again.",
+		"Aion could not confirm the active workspace for this login. Use /workspace to choose an available workspace.",
 		account
 	);
 }
@@ -87,7 +84,7 @@ export function normalizeRegistryPreferences(value: unknown): Record<string, Reg
 			? Object.fromEntries(Object.entries(record.selectedAgentKeys).filter((item): item is [string, string] => typeof item[1] === "string" && Boolean(item[1].trim())))
 			: undefined;
 		return [[scope, {
-			// Preserve invalid explicit saved choices as errors instead of falling back home.
+			// This records the last displayed workspace; the credential determines the active one.
 			...(record.workspaceId !== undefined ? { workspaceId: typeof record.workspaceId === "string" ? record.workspaceId : "" } : {}),
 			...(selectedAgentKeys ? { selectedAgentKeys } : {})
 		}]];

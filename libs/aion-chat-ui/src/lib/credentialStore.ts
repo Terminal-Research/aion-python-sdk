@@ -17,6 +17,11 @@ const SERVICE_NAME = "aion-chat";
  */
 export const AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
 
+/** Direct the user to the sign-in flow that owns this launcher's credentials. */
+export function loginInstruction(): string {
+	return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
+}
+
 export interface CredentialStore {
 	getRefreshToken(environmentId: AionEnvironmentId, controlPlaneOrigin?: string): Promise<string | undefined>;
 	setRefreshToken(

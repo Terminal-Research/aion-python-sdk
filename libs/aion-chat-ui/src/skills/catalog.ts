@@ -4,6 +4,7 @@ import { loadChatSettings } from "../lib/chatSettings.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "../lib/environment.js";
 import { fetchRegistryAccount } from "../lib/graphql/registry.js";
 import { getStoredAccessToken } from "../lib/workosAuth.js";
+import { loginInstruction } from "../lib/credentialStore.js";
 import { registryAccountScope, resolveWorkspace } from "../lib/workspaces.js";
 
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -135,7 +136,7 @@ export async function connectCatalog(): Promise<SkillCatalog> {
 		return new SkillCatalog(origin, apiKey, digest(Buffer.from(apiKey)));
 	}
 	const token = await getStoredAccessToken(env, { controlPlaneOrigin: config.controlPlaneOrigin });
-	if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
+	if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
 	const account = await fetchRegistryAccount({ environmentId: env, accessToken: token,
 		graphQLUrl: getGraphQLHttpUrl(env, config.controlPlaneOrigin) });
 	const scope = registryAccountScope(env, account.userId, config.controlPlaneOrigin);

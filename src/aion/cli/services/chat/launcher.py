@@ -248,6 +248,23 @@ def build_chat_environment() -> dict[str, str]:
     return env
 
 
+def launch_chat_command(
+    arguments: list[str],
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> int:
+    """Run a bundled CLI command with the Python launcher's credential store.
+
+    Args:
+        arguments: Command and arguments to pass to the bundle.
+        runner: Subprocess runner.
+
+    Returns:
+        The command's exit code.
+    """
+    command = [*resolve_chat_command(), *arguments]
+    return int(runner(command, check=False, env=build_chat_environment()).returncode)
+
+
 def launch_chat(
     options: ChatLaunchOptions,
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
@@ -261,9 +278,7 @@ def launch_chat(
     Returns:
         Exit code from the standalone UI process.
     """
-    command = [*resolve_chat_command(), *options.to_args()]
-    result = runner(command, check=False, env=build_chat_environment())
-    return int(result.returncode)
+    return launch_chat_command(options.to_args(), runner)
 
 
 def launch_chat_run(
@@ -279,6 +294,4 @@ def launch_chat_run(
     Returns:
         Exit code from the standalone UI process.
     """
-    command = [*resolve_chat_command(), *options.to_args()]
-    result = runner(command, check=False, env=build_chat_environment())
-    return int(result.returncode)
+    return launch_chat_command(options.to_args(), runner)

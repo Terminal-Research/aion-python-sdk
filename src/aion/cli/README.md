@@ -8,12 +8,19 @@ it and names the agent server extras when it is missing.
 
 ## Commands
 
+### `aion workspace`
+
+Sign in with `/login` inside `aion chat`. Run `aion workspace` to list workspace names and UUIDs.
+Use `aion workspace "Terminal Research"` to switch, or pass the UUID if names overlap.
+The `/workspace` picker switches the same Python login. Hosted chat and signed-in Skills requests use that workspace.
+The standalone npm CLI keeps its own login.
+
 ### `aion skills`
 
 `aion skills install <skill> --agent codex` installs a workspace catalog
 release in the current project. Use `aion skills update` to update installed
-release IDs. The command uses the workspace from `/login` inside `aion chat`, or the
-workspace that issued `AION_USER_API_KEY` for unattended use. Python uses the same verified archive installer and records as
+release IDs. The command uses your active Python login's workspace. If you set `AION_USER_API_KEY`,
+it uses the workspace that issued the key. Python uses the same verified archive installer and records as
 the standalone npm CLI. See [`aion skills`](https://docs.aion.to/sdk/python/commands/skills) for every option.
 
 ### `aion serve`

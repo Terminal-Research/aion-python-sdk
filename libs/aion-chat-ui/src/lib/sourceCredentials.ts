@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ChatCliOptions } from "../args.js";
 import { AnonymousSession, trustedUrl, type AnonymousSessionStore } from "./anonymousSession.js";
 import { defaultCredentialStore } from "./credentialStore.js";
@@ -5,6 +6,23 @@ import { CredentialDestinationError } from "./credentialErrors.js";
 import { mergeRequestHeaders } from "./requestHeaders.js";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import { hashValue, isTransientAgentSource, normalizeSourceUrl, type RuntimeAgentSource } from "./agents/model.js";
+
+/** Identify a login across token renewals. The API verifies the actual bearer. */
+export function registryTokenScopes(token: string, origin?: string): { owner: string; workspace: string } {
+	let account = token;
+	let workspace = token;
+	try {
+		const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+		if (typeof claims.sub === "string") {
+			account = `${claims.iss}:${claims.sub}`;
+			workspace = JSON.stringify([claims.iss, claims.sub, claims.org_id]);
+		}
+	} catch { /* An opaque credential can only be matched to itself. */ }
+	return {
+		owner: "account:" + hashValue(origin ? `${origin}:${account}` : account),
+		workspace: createHash("sha256").update(workspace).digest("hex")
+	};
+}
 
 /** Shared by discovery, interactive connections and headless requests. */
 export class SourceCredentials {
@@ -70,8 +88,8 @@ export class SourceCredentials {
 		this.guests.get(key)?.cancelPending();
 	}
 
-	/** Pins credentials to configured origin and refuses redirects/card pivots. */
-	fetch(source: RuntimeAgentSource, signal?: AbortSignal): typeof fetch {
+	/** Pin credentials to the source origin and a discovered agent to its workspace login. */
+	fetch(source: RuntimeAgentSource, signal?: AbortSignal, expectedWorkspace?: string): typeof fetch {
 		const destination = trustedUrl(source.url).origin;
 		const epoch = this.signal;
 		return async (input, init) => {
@@ -94,15 +112,13 @@ export class SourceCredentials {
 				const token = await this.options.accountToken();
 				lifetime.throwIfAborted();
 				if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
+				const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin &&
+					getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+				if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
+					throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
+				}
 				headers.set("Authorization", `Bearer ${token}`);
-				// The account provider establishes trust; decoding here only partitions local cache.
-				let owner = token;
-				try {
-					const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
-					if (typeof claims.sub === "string") owner = `${claims.iss}:${claims.sub}`;
-				} catch { /* Opaque account credentials get conservative token-scoped caching. */ }
-				if (this.options.controlPlaneOrigin) owner = `${getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin)}:${owner}`;
-				this.owners.set(source.sourceKey, `account:${hashValue(owner)}`);
+				this.owners.set(source.sourceKey, scopes.owner);
 			} else if (source.type === "registry") {
 				throw new Error("Account credentials are restricted to the selected control-plane registry.");
 			} else if (explicit.has("Authorization")) {

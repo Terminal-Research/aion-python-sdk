@@ -31428,6 +31428,1393 @@ var require_pino = __commonJS({
   }
 });
 
+// node_modules/graceful-fs/polyfills.js
+var require_polyfills = __commonJS({
+  "node_modules/graceful-fs/polyfills.js"(exports, module) {
+    "use strict";
+    var constants2 = __require("constants");
+    var origCwd = process.cwd;
+    var cwd2 = null;
+    var platform2 = process.env.GRACEFUL_FS_PLATFORM || process.platform;
+    process.cwd = function() {
+      if (!cwd2)
+        cwd2 = origCwd.call(process);
+      return cwd2;
+    };
+    try {
+      process.cwd();
+    } catch (er) {
+    }
+    if (typeof process.chdir === "function") {
+      chdir = process.chdir;
+      process.chdir = function(d) {
+        cwd2 = null;
+        chdir.call(process, d);
+      };
+      if (Object.setPrototypeOf) Object.setPrototypeOf(process.chdir, chdir);
+    }
+    var chdir;
+    module.exports = patch;
+    function patch(fs4) {
+      if (constants2.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
+        patchLchmod(fs4);
+      }
+      if (!fs4.lutimes) {
+        patchLutimes(fs4);
+      }
+      fs4.chown = chownFix(fs4.chown);
+      fs4.fchown = chownFix(fs4.fchown);
+      fs4.lchown = chownFix(fs4.lchown);
+      fs4.chmod = chmodFix(fs4.chmod);
+      fs4.fchmod = chmodFix(fs4.fchmod);
+      fs4.lchmod = chmodFix(fs4.lchmod);
+      fs4.chownSync = chownFixSync(fs4.chownSync);
+      fs4.fchownSync = chownFixSync(fs4.fchownSync);
+      fs4.lchownSync = chownFixSync(fs4.lchownSync);
+      fs4.chmodSync = chmodFixSync(fs4.chmodSync);
+      fs4.fchmodSync = chmodFixSync(fs4.fchmodSync);
+      fs4.lchmodSync = chmodFixSync(fs4.lchmodSync);
+      fs4.stat = statFix(fs4.stat);
+      fs4.fstat = statFix(fs4.fstat);
+      fs4.lstat = statFix(fs4.lstat);
+      fs4.statSync = statFixSync(fs4.statSync);
+      fs4.fstatSync = statFixSync(fs4.fstatSync);
+      fs4.lstatSync = statFixSync(fs4.lstatSync);
+      if (fs4.chmod && !fs4.lchmod) {
+        fs4.lchmod = function(path8, mode, cb) {
+          if (cb) process.nextTick(cb);
+        };
+        fs4.lchmodSync = function() {
+        };
+      }
+      if (fs4.chown && !fs4.lchown) {
+        fs4.lchown = function(path8, uid, gid, cb) {
+          if (cb) process.nextTick(cb);
+        };
+        fs4.lchownSync = function() {
+        };
+      }
+      if (platform2 === "win32") {
+        fs4.rename = typeof fs4.rename !== "function" ? fs4.rename : (function(fs$rename) {
+          function rename2(from, to, cb) {
+            var start = Date.now();
+            var backoff = 0;
+            fs$rename(from, to, function CB(er) {
+              if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
+                setTimeout(function() {
+                  fs4.stat(to, function(stater, st) {
+                    if (stater && stater.code === "ENOENT")
+                      fs$rename(from, to, CB);
+                    else
+                      cb(er);
+                  });
+                }, backoff);
+                if (backoff < 100)
+                  backoff += 10;
+                return;
+              }
+              if (cb) cb(er);
+            });
+          }
+          if (Object.setPrototypeOf) Object.setPrototypeOf(rename2, fs$rename);
+          return rename2;
+        })(fs4.rename);
+      }
+      fs4.read = typeof fs4.read !== "function" ? fs4.read : (function(fs$read) {
+        function read(fd2, buffer, offset, length, position, callback_) {
+          var callback;
+          if (callback_ && typeof callback_ === "function") {
+            var eagCounter = 0;
+            callback = function(er, _, __) {
+              if (er && er.code === "EAGAIN" && eagCounter < 10) {
+                eagCounter++;
+                return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
+              }
+              callback_.apply(this, arguments);
+            };
+          }
+          return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
+        }
+        if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
+        return read;
+      })(fs4.read);
+      fs4.readSync = typeof fs4.readSync !== "function" ? fs4.readSync : /* @__PURE__ */ (function(fs$readSync) {
+        return function(fd2, buffer, offset, length, position) {
+          var eagCounter = 0;
+          while (true) {
+            try {
+              return fs$readSync.call(fs4, fd2, buffer, offset, length, position);
+            } catch (er) {
+              if (er.code === "EAGAIN" && eagCounter < 10) {
+                eagCounter++;
+                continue;
+              }
+              throw er;
+            }
+          }
+        };
+      })(fs4.readSync);
+      function patchLchmod(fs5) {
+        fs5.lchmod = function(path8, mode, callback) {
+          fs5.open(
+            path8,
+            constants2.O_WRONLY | constants2.O_SYMLINK,
+            mode,
+            function(err2, fd2) {
+              if (err2) {
+                if (callback) callback(err2);
+                return;
+              }
+              fs5.fchmod(fd2, mode, function(err3) {
+                fs5.close(fd2, function(err22) {
+                  if (callback) callback(err3 || err22);
+                });
+              });
+            }
+          );
+        };
+        fs5.lchmodSync = function(path8, mode) {
+          var fd2 = fs5.openSync(path8, constants2.O_WRONLY | constants2.O_SYMLINK, mode);
+          var threw = true;
+          var ret;
+          try {
+            ret = fs5.fchmodSync(fd2, mode);
+            threw = false;
+          } finally {
+            if (threw) {
+              try {
+                fs5.closeSync(fd2);
+              } catch (er) {
+              }
+            } else {
+              fs5.closeSync(fd2);
+            }
+          }
+          return ret;
+        };
+      }
+      function patchLutimes(fs5) {
+        if (constants2.hasOwnProperty("O_SYMLINK") && fs5.futimes) {
+          fs5.lutimes = function(path8, at, mt, cb) {
+            fs5.open(path8, constants2.O_SYMLINK, function(er, fd2) {
+              if (er) {
+                if (cb) cb(er);
+                return;
+              }
+              fs5.futimes(fd2, at, mt, function(er2) {
+                fs5.close(fd2, function(er22) {
+                  if (cb) cb(er2 || er22);
+                });
+              });
+            });
+          };
+          fs5.lutimesSync = function(path8, at, mt) {
+            var fd2 = fs5.openSync(path8, constants2.O_SYMLINK);
+            var ret;
+            var threw = true;
+            try {
+              ret = fs5.futimesSync(fd2, at, mt);
+              threw = false;
+            } finally {
+              if (threw) {
+                try {
+                  fs5.closeSync(fd2);
+                } catch (er) {
+                }
+              } else {
+                fs5.closeSync(fd2);
+              }
+            }
+            return ret;
+          };
+        } else if (fs5.futimes) {
+          fs5.lutimes = function(_a2, _b2, _c, cb) {
+            if (cb) process.nextTick(cb);
+          };
+          fs5.lutimesSync = function() {
+          };
+        }
+      }
+      function chmodFix(orig) {
+        if (!orig) return orig;
+        return function(target, mode, cb) {
+          return orig.call(fs4, target, mode, function(er) {
+            if (chownErOk(er)) er = null;
+            if (cb) cb.apply(this, arguments);
+          });
+        };
+      }
+      function chmodFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, mode) {
+          try {
+            return orig.call(fs4, target, mode);
+          } catch (er) {
+            if (!chownErOk(er)) throw er;
+          }
+        };
+      }
+      function chownFix(orig) {
+        if (!orig) return orig;
+        return function(target, uid, gid, cb) {
+          return orig.call(fs4, target, uid, gid, function(er) {
+            if (chownErOk(er)) er = null;
+            if (cb) cb.apply(this, arguments);
+          });
+        };
+      }
+      function chownFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, uid, gid) {
+          try {
+            return orig.call(fs4, target, uid, gid);
+          } catch (er) {
+            if (!chownErOk(er)) throw er;
+          }
+        };
+      }
+      function statFix(orig) {
+        if (!orig) return orig;
+        return function(target, options2, cb) {
+          if (typeof options2 === "function") {
+            cb = options2;
+            options2 = null;
+          }
+          function callback(er, stats) {
+            if (stats) {
+              if (stats.uid < 0) stats.uid += 4294967296;
+              if (stats.gid < 0) stats.gid += 4294967296;
+            }
+            if (cb) cb.apply(this, arguments);
+          }
+          return options2 ? orig.call(fs4, target, options2, callback) : orig.call(fs4, target, callback);
+        };
+      }
+      function statFixSync(orig) {
+        if (!orig) return orig;
+        return function(target, options2) {
+          var stats = options2 ? orig.call(fs4, target, options2) : orig.call(fs4, target);
+          if (stats) {
+            if (stats.uid < 0) stats.uid += 4294967296;
+            if (stats.gid < 0) stats.gid += 4294967296;
+          }
+          return stats;
+        };
+      }
+      function chownErOk(er) {
+        if (!er)
+          return true;
+        if (er.code === "ENOSYS")
+          return true;
+        var nonroot = !process.getuid || process.getuid() !== 0;
+        if (nonroot) {
+          if (er.code === "EINVAL" || er.code === "EPERM")
+            return true;
+        }
+        return false;
+      }
+    }
+  }
+});
+
+// node_modules/graceful-fs/legacy-streams.js
+var require_legacy_streams = __commonJS({
+  "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
+    "use strict";
+    var Stream2 = __require("stream").Stream;
+    module.exports = legacy;
+    function legacy(fs4) {
+      return {
+        ReadStream,
+        WriteStream
+      };
+      function ReadStream(path8, options2) {
+        if (!(this instanceof ReadStream)) return new ReadStream(path8, options2);
+        Stream2.call(this);
+        var self = this;
+        this.path = path8;
+        this.fd = null;
+        this.readable = true;
+        this.paused = false;
+        this.flags = "r";
+        this.mode = 438;
+        this.bufferSize = 64 * 1024;
+        options2 = options2 || {};
+        var keys = Object.keys(options2);
+        for (var index = 0, length = keys.length; index < length; index++) {
+          var key = keys[index];
+          this[key] = options2[key];
+        }
+        if (this.encoding) this.setEncoding(this.encoding);
+        if (this.start !== void 0) {
+          if ("number" !== typeof this.start) {
+            throw TypeError("start must be a Number");
+          }
+          if (this.end === void 0) {
+            this.end = Infinity;
+          } else if ("number" !== typeof this.end) {
+            throw TypeError("end must be a Number");
+          }
+          if (this.start > this.end) {
+            throw new Error("start must be <= end");
+          }
+          this.pos = this.start;
+        }
+        if (this.fd !== null) {
+          process.nextTick(function() {
+            self._read();
+          });
+          return;
+        }
+        fs4.open(this.path, this.flags, this.mode, function(err2, fd2) {
+          if (err2) {
+            self.emit("error", err2);
+            self.readable = false;
+            return;
+          }
+          self.fd = fd2;
+          self.emit("open", fd2);
+          self._read();
+        });
+      }
+      function WriteStream(path8, options2) {
+        if (!(this instanceof WriteStream)) return new WriteStream(path8, options2);
+        Stream2.call(this);
+        this.path = path8;
+        this.fd = null;
+        this.writable = true;
+        this.flags = "w";
+        this.encoding = "binary";
+        this.mode = 438;
+        this.bytesWritten = 0;
+        options2 = options2 || {};
+        var keys = Object.keys(options2);
+        for (var index = 0, length = keys.length; index < length; index++) {
+          var key = keys[index];
+          this[key] = options2[key];
+        }
+        if (this.start !== void 0) {
+          if ("number" !== typeof this.start) {
+            throw TypeError("start must be a Number");
+          }
+          if (this.start < 0) {
+            throw new Error("start must be >= zero");
+          }
+          this.pos = this.start;
+        }
+        this.busy = false;
+        this._queue = [];
+        if (this.fd === null) {
+          this._open = fs4.open;
+          this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
+          this.flush();
+        }
+      }
+    }
+  }
+});
+
+// node_modules/graceful-fs/clone.js
+var require_clone = __commonJS({
+  "node_modules/graceful-fs/clone.js"(exports, module) {
+    "use strict";
+    module.exports = clone;
+    var getPrototypeOf = Object.getPrototypeOf || function(obj) {
+      return obj.__proto__;
+    };
+    function clone(obj) {
+      if (obj === null || typeof obj !== "object")
+        return obj;
+      if (obj instanceof Object)
+        var copy = { __proto__: getPrototypeOf(obj) };
+      else
+        var copy = /* @__PURE__ */ Object.create(null);
+      Object.getOwnPropertyNames(obj).forEach(function(key) {
+        Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor(obj, key));
+      });
+      return copy;
+    }
+  }
+});
+
+// node_modules/graceful-fs/graceful-fs.js
+var require_graceful_fs = __commonJS({
+  "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
+    "use strict";
+    var fs4 = __require("fs");
+    var polyfills = require_polyfills();
+    var legacy = require_legacy_streams();
+    var clone = require_clone();
+    var util = __require("util");
+    var gracefulQueue;
+    var previousSymbol;
+    if (typeof Symbol === "function" && typeof Symbol.for === "function") {
+      gracefulQueue = /* @__PURE__ */ Symbol.for("graceful-fs.queue");
+      previousSymbol = /* @__PURE__ */ Symbol.for("graceful-fs.previous");
+    } else {
+      gracefulQueue = "___graceful-fs.queue";
+      previousSymbol = "___graceful-fs.previous";
+    }
+    function noop2() {
+    }
+    function publishQueue(context, queue2) {
+      Object.defineProperty(context, gracefulQueue, {
+        get: function() {
+          return queue2;
+        }
+      });
+    }
+    var debug = noop2;
+    if (util.debuglog)
+      debug = util.debuglog("gfs4");
+    else if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || ""))
+      debug = function() {
+        var m = util.format.apply(util, arguments);
+        m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
+        console.error(m);
+      };
+    if (!fs4[gracefulQueue]) {
+      queue = global[gracefulQueue] || [];
+      publishQueue(fs4, queue);
+      fs4.close = (function(fs$close) {
+        function close(fd2, cb) {
+          return fs$close.call(fs4, fd2, function(err2) {
+            if (!err2) {
+              resetQueue();
+            }
+            if (typeof cb === "function")
+              cb.apply(this, arguments);
+          });
+        }
+        Object.defineProperty(close, previousSymbol, {
+          value: fs$close
+        });
+        return close;
+      })(fs4.close);
+      fs4.closeSync = (function(fs$closeSync) {
+        function closeSync(fd2) {
+          fs$closeSync.apply(fs4, arguments);
+          resetQueue();
+        }
+        Object.defineProperty(closeSync, previousSymbol, {
+          value: fs$closeSync
+        });
+        return closeSync;
+      })(fs4.closeSync);
+      if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
+        process.on("exit", function() {
+          debug(fs4[gracefulQueue]);
+          __require("assert").equal(fs4[gracefulQueue].length, 0);
+        });
+      }
+    }
+    var queue;
+    if (!global[gracefulQueue]) {
+      publishQueue(global, fs4[gracefulQueue]);
+    }
+    module.exports = patch(clone(fs4));
+    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs4.__patched) {
+      module.exports = patch(fs4);
+      fs4.__patched = true;
+    }
+    function patch(fs5) {
+      polyfills(fs5);
+      fs5.gracefulify = patch;
+      fs5.createReadStream = createReadStream;
+      fs5.createWriteStream = createWriteStream;
+      var fs$readFile = fs5.readFile;
+      fs5.readFile = readFile2;
+      function readFile2(path8, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$readFile(path8, options2, cb);
+        function go$readFile(path9, options3, cb2, startTime) {
+          return fs$readFile(path9, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$readFile, [path9, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$writeFile = fs5.writeFile;
+      fs5.writeFile = writeFile2;
+      function writeFile2(path8, data, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$writeFile(path8, data, options2, cb);
+        function go$writeFile(path9, data2, options3, cb2, startTime) {
+          return fs$writeFile(path9, data2, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$writeFile, [path9, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$appendFile = fs5.appendFile;
+      if (fs$appendFile)
+        fs5.appendFile = appendFile;
+      function appendFile(path8, data, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        return go$appendFile(path8, data, options2, cb);
+        function go$appendFile(path9, data2, options3, cb2, startTime) {
+          return fs$appendFile(path9, data2, options3, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$appendFile, [path9, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$copyFile = fs5.copyFile;
+      if (fs$copyFile)
+        fs5.copyFile = copyFile;
+      function copyFile(src, dest, flags, cb) {
+        if (typeof flags === "function") {
+          cb = flags;
+          flags = 0;
+        }
+        return go$copyFile(src, dest, flags, cb);
+        function go$copyFile(src2, dest2, flags2, cb2, startTime) {
+          return fs$copyFile(src2, dest2, flags2, function(err2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$copyFile, [src2, dest2, flags2, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      var fs$readdir = fs5.readdir;
+      fs5.readdir = readdir;
+      var noReaddirOptionVersions = /^v[0-5]\./;
+      function readdir(path8, options2, cb) {
+        if (typeof options2 === "function")
+          cb = options2, options2 = null;
+        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path9, options3, cb2, startTime) {
+          return fs$readdir(path9, fs$readdirCallback(
+            path9,
+            options3,
+            cb2,
+            startTime
+          ));
+        } : function go$readdir2(path9, options3, cb2, startTime) {
+          return fs$readdir(path9, options3, fs$readdirCallback(
+            path9,
+            options3,
+            cb2,
+            startTime
+          ));
+        };
+        return go$readdir(path8, options2, cb);
+        function fs$readdirCallback(path9, options3, cb2, startTime) {
+          return function(err2, files) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([
+                go$readdir,
+                [path9, options3, cb2],
+                err2,
+                startTime || Date.now(),
+                Date.now()
+              ]);
+            else {
+              if (files && files.sort)
+                files.sort();
+              if (typeof cb2 === "function")
+                cb2.call(this, err2, files);
+            }
+          };
+        }
+      }
+      if (process.version.substr(0, 4) === "v0.8") {
+        var legStreams = legacy(fs5);
+        ReadStream = legStreams.ReadStream;
+        WriteStream = legStreams.WriteStream;
+      }
+      var fs$ReadStream = fs5.ReadStream;
+      if (fs$ReadStream) {
+        ReadStream.prototype = Object.create(fs$ReadStream.prototype);
+        ReadStream.prototype.open = ReadStream$open;
+      }
+      var fs$WriteStream = fs5.WriteStream;
+      if (fs$WriteStream) {
+        WriteStream.prototype = Object.create(fs$WriteStream.prototype);
+        WriteStream.prototype.open = WriteStream$open;
+      }
+      Object.defineProperty(fs5, "ReadStream", {
+        get: function() {
+          return ReadStream;
+        },
+        set: function(val) {
+          ReadStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      Object.defineProperty(fs5, "WriteStream", {
+        get: function() {
+          return WriteStream;
+        },
+        set: function(val) {
+          WriteStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      var FileReadStream = ReadStream;
+      Object.defineProperty(fs5, "FileReadStream", {
+        get: function() {
+          return FileReadStream;
+        },
+        set: function(val) {
+          FileReadStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      var FileWriteStream = WriteStream;
+      Object.defineProperty(fs5, "FileWriteStream", {
+        get: function() {
+          return FileWriteStream;
+        },
+        set: function(val) {
+          FileWriteStream = val;
+        },
+        enumerable: true,
+        configurable: true
+      });
+      function ReadStream(path8, options2) {
+        if (this instanceof ReadStream)
+          return fs$ReadStream.apply(this, arguments), this;
+        else
+          return ReadStream.apply(Object.create(ReadStream.prototype), arguments);
+      }
+      function ReadStream$open() {
+        var that = this;
+        open(that.path, that.flags, that.mode, function(err2, fd2) {
+          if (err2) {
+            if (that.autoClose)
+              that.destroy();
+            that.emit("error", err2);
+          } else {
+            that.fd = fd2;
+            that.emit("open", fd2);
+            that.read();
+          }
+        });
+      }
+      function WriteStream(path8, options2) {
+        if (this instanceof WriteStream)
+          return fs$WriteStream.apply(this, arguments), this;
+        else
+          return WriteStream.apply(Object.create(WriteStream.prototype), arguments);
+      }
+      function WriteStream$open() {
+        var that = this;
+        open(that.path, that.flags, that.mode, function(err2, fd2) {
+          if (err2) {
+            that.destroy();
+            that.emit("error", err2);
+          } else {
+            that.fd = fd2;
+            that.emit("open", fd2);
+          }
+        });
+      }
+      function createReadStream(path8, options2) {
+        return new fs5.ReadStream(path8, options2);
+      }
+      function createWriteStream(path8, options2) {
+        return new fs5.WriteStream(path8, options2);
+      }
+      var fs$open = fs5.open;
+      fs5.open = open;
+      function open(path8, flags, mode, cb) {
+        if (typeof mode === "function")
+          cb = mode, mode = null;
+        return go$open(path8, flags, mode, cb);
+        function go$open(path9, flags2, mode2, cb2, startTime) {
+          return fs$open(path9, flags2, mode2, function(err2, fd2) {
+            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
+              enqueue([go$open, [path9, flags2, mode2, cb2], err2, startTime || Date.now(), Date.now()]);
+            else {
+              if (typeof cb2 === "function")
+                cb2.apply(this, arguments);
+            }
+          });
+        }
+      }
+      return fs5;
+    }
+    function enqueue(elem) {
+      debug("ENQUEUE", elem[0].name, elem[1]);
+      fs4[gracefulQueue].push(elem);
+      retry();
+    }
+    var retryTimer;
+    function resetQueue() {
+      var now = Date.now();
+      for (var i2 = 0; i2 < fs4[gracefulQueue].length; ++i2) {
+        if (fs4[gracefulQueue][i2].length > 2) {
+          fs4[gracefulQueue][i2][3] = now;
+          fs4[gracefulQueue][i2][4] = now;
+        }
+      }
+      retry();
+    }
+    function retry() {
+      clearTimeout(retryTimer);
+      retryTimer = void 0;
+      if (fs4[gracefulQueue].length === 0)
+        return;
+      var elem = fs4[gracefulQueue].shift();
+      var fn = elem[0];
+      var args = elem[1];
+      var err2 = elem[2];
+      var startTime = elem[3];
+      var lastTime = elem[4];
+      if (startTime === void 0) {
+        debug("RETRY", fn.name, args);
+        fn.apply(null, args);
+      } else if (Date.now() - startTime >= 6e4) {
+        debug("TIMEOUT", fn.name, args);
+        var cb = args.pop();
+        if (typeof cb === "function")
+          cb.call(null, err2);
+      } else {
+        var sinceAttempt = Date.now() - lastTime;
+        var sinceStart = Math.max(lastTime - startTime, 1);
+        var desiredDelay = Math.min(sinceStart * 1.2, 100);
+        if (sinceAttempt >= desiredDelay) {
+          debug("RETRY", fn.name, args);
+          fn.apply(null, args.concat([startTime]));
+        } else {
+          fs4[gracefulQueue].push(elem);
+        }
+      }
+      if (retryTimer === void 0) {
+        retryTimer = setTimeout(retry, 0);
+      }
+    }
+  }
+});
+
+// node_modules/retry/lib/retry_operation.js
+var require_retry_operation = __commonJS({
+  "node_modules/retry/lib/retry_operation.js"(exports, module) {
+    "use strict";
+    function RetryOperation(timeouts, options2) {
+      if (typeof options2 === "boolean") {
+        options2 = { forever: options2 };
+      }
+      this._originalTimeouts = JSON.parse(JSON.stringify(timeouts));
+      this._timeouts = timeouts;
+      this._options = options2 || {};
+      this._maxRetryTime = options2 && options2.maxRetryTime || Infinity;
+      this._fn = null;
+      this._errors = [];
+      this._attempts = 1;
+      this._operationTimeout = null;
+      this._operationTimeoutCb = null;
+      this._timeout = null;
+      this._operationStart = null;
+      if (this._options.forever) {
+        this._cachedTimeouts = this._timeouts.slice(0);
+      }
+    }
+    module.exports = RetryOperation;
+    RetryOperation.prototype.reset = function() {
+      this._attempts = 1;
+      this._timeouts = this._originalTimeouts;
+    };
+    RetryOperation.prototype.stop = function() {
+      if (this._timeout) {
+        clearTimeout(this._timeout);
+      }
+      this._timeouts = [];
+      this._cachedTimeouts = null;
+    };
+    RetryOperation.prototype.retry = function(err2) {
+      if (this._timeout) {
+        clearTimeout(this._timeout);
+      }
+      if (!err2) {
+        return false;
+      }
+      var currentTime = (/* @__PURE__ */ new Date()).getTime();
+      if (err2 && currentTime - this._operationStart >= this._maxRetryTime) {
+        this._errors.unshift(new Error("RetryOperation timeout occurred"));
+        return false;
+      }
+      this._errors.push(err2);
+      var timeout = this._timeouts.shift();
+      if (timeout === void 0) {
+        if (this._cachedTimeouts) {
+          this._errors.splice(this._errors.length - 1, this._errors.length);
+          this._timeouts = this._cachedTimeouts.slice(0);
+          timeout = this._timeouts.shift();
+        } else {
+          return false;
+        }
+      }
+      var self = this;
+      var timer = setTimeout(function() {
+        self._attempts++;
+        if (self._operationTimeoutCb) {
+          self._timeout = setTimeout(function() {
+            self._operationTimeoutCb(self._attempts);
+          }, self._operationTimeout);
+          if (self._options.unref) {
+            self._timeout.unref();
+          }
+        }
+        self._fn(self._attempts);
+      }, timeout);
+      if (this._options.unref) {
+        timer.unref();
+      }
+      return true;
+    };
+    RetryOperation.prototype.attempt = function(fn, timeoutOps) {
+      this._fn = fn;
+      if (timeoutOps) {
+        if (timeoutOps.timeout) {
+          this._operationTimeout = timeoutOps.timeout;
+        }
+        if (timeoutOps.cb) {
+          this._operationTimeoutCb = timeoutOps.cb;
+        }
+      }
+      var self = this;
+      if (this._operationTimeoutCb) {
+        this._timeout = setTimeout(function() {
+          self._operationTimeoutCb();
+        }, self._operationTimeout);
+      }
+      this._operationStart = (/* @__PURE__ */ new Date()).getTime();
+      this._fn(this._attempts);
+    };
+    RetryOperation.prototype.try = function(fn) {
+      console.log("Using RetryOperation.try() is deprecated");
+      this.attempt(fn);
+    };
+    RetryOperation.prototype.start = function(fn) {
+      console.log("Using RetryOperation.start() is deprecated");
+      this.attempt(fn);
+    };
+    RetryOperation.prototype.start = RetryOperation.prototype.try;
+    RetryOperation.prototype.errors = function() {
+      return this._errors;
+    };
+    RetryOperation.prototype.attempts = function() {
+      return this._attempts;
+    };
+    RetryOperation.prototype.mainError = function() {
+      if (this._errors.length === 0) {
+        return null;
+      }
+      var counts = {};
+      var mainError = null;
+      var mainErrorCount = 0;
+      for (var i2 = 0; i2 < this._errors.length; i2++) {
+        var error = this._errors[i2];
+        var message = error.message;
+        var count = (counts[message] || 0) + 1;
+        counts[message] = count;
+        if (count >= mainErrorCount) {
+          mainError = error;
+          mainErrorCount = count;
+        }
+      }
+      return mainError;
+    };
+  }
+});
+
+// node_modules/retry/lib/retry.js
+var require_retry = __commonJS({
+  "node_modules/retry/lib/retry.js"(exports) {
+    "use strict";
+    var RetryOperation = require_retry_operation();
+    exports.operation = function(options2) {
+      var timeouts = exports.timeouts(options2);
+      return new RetryOperation(timeouts, {
+        forever: options2 && options2.forever,
+        unref: options2 && options2.unref,
+        maxRetryTime: options2 && options2.maxRetryTime
+      });
+    };
+    exports.timeouts = function(options2) {
+      if (options2 instanceof Array) {
+        return [].concat(options2);
+      }
+      var opts = {
+        retries: 10,
+        factor: 2,
+        minTimeout: 1 * 1e3,
+        maxTimeout: Infinity,
+        randomize: false
+      };
+      for (var key in options2) {
+        opts[key] = options2[key];
+      }
+      if (opts.minTimeout > opts.maxTimeout) {
+        throw new Error("minTimeout is greater than maxTimeout");
+      }
+      var timeouts = [];
+      for (var i2 = 0; i2 < opts.retries; i2++) {
+        timeouts.push(this.createTimeout(i2, opts));
+      }
+      if (options2 && options2.forever && !timeouts.length) {
+        timeouts.push(this.createTimeout(i2, opts));
+      }
+      timeouts.sort(function(a, b) {
+        return a - b;
+      });
+      return timeouts;
+    };
+    exports.createTimeout = function(attempt, opts) {
+      var random = opts.randomize ? Math.random() + 1 : 1;
+      var timeout = Math.round(random * opts.minTimeout * Math.pow(opts.factor, attempt));
+      timeout = Math.min(timeout, opts.maxTimeout);
+      return timeout;
+    };
+    exports.wrap = function(obj, options2, methods) {
+      if (options2 instanceof Array) {
+        methods = options2;
+        options2 = null;
+      }
+      if (!methods) {
+        methods = [];
+        for (var key in obj) {
+          if (typeof obj[key] === "function") {
+            methods.push(key);
+          }
+        }
+      }
+      for (var i2 = 0; i2 < methods.length; i2++) {
+        var method = methods[i2];
+        var original = obj[method];
+        obj[method] = function retryWrapper(original2) {
+          var op = exports.operation(options2);
+          var args = Array.prototype.slice.call(arguments, 1);
+          var callback = args.pop();
+          args.push(function(err2) {
+            if (op.retry(err2)) {
+              return;
+            }
+            if (err2) {
+              arguments[0] = op.mainError();
+            }
+            callback.apply(this, arguments);
+          });
+          op.attempt(function() {
+            original2.apply(obj, args);
+          });
+        }.bind(obj, original);
+        obj[method].options = options2;
+      }
+    };
+  }
+});
+
+// node_modules/retry/index.js
+var require_retry2 = __commonJS({
+  "node_modules/retry/index.js"(exports, module) {
+    "use strict";
+    module.exports = require_retry();
+  }
+});
+
+// node_modules/proper-lockfile/lib/mtime-precision.js
+var require_mtime_precision = __commonJS({
+  "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
+    "use strict";
+    var cacheSymbol = /* @__PURE__ */ Symbol();
+    function probe(file, fs4, callback) {
+      const cachedPrecision = fs4[cacheSymbol];
+      if (cachedPrecision) {
+        return fs4.stat(file, (err2, stat2) => {
+          if (err2) {
+            return callback(err2);
+          }
+          callback(null, stat2.mtime, cachedPrecision);
+        });
+      }
+      const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
+      fs4.utimes(file, mtime, mtime, (err2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        fs4.stat(file, (err3, stat2) => {
+          if (err3) {
+            return callback(err3);
+          }
+          const precision = stat2.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
+          Object.defineProperty(fs4, cacheSymbol, { value: precision });
+          callback(null, stat2.mtime, precision);
+        });
+      });
+    }
+    function getMtime(precision) {
+      let now = Date.now();
+      if (precision === "s") {
+        now = Math.ceil(now / 1e3) * 1e3;
+      }
+      return new Date(now);
+    }
+    module.exports.probe = probe;
+    module.exports.getMtime = getMtime;
+  }
+});
+
+// node_modules/proper-lockfile/lib/lockfile.js
+var require_lockfile = __commonJS({
+  "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
+    "use strict";
+    var path8 = __require("path");
+    var fs4 = require_graceful_fs();
+    var retry = require_retry2();
+    var onExit = require_signal_exit();
+    var mtimePrecision = require_mtime_precision();
+    var locks = {};
+    function getLockFile(file, options2) {
+      return options2.lockfilePath || `${file}.lock`;
+    }
+    function resolveCanonicalPath(file, options2, callback) {
+      if (!options2.realpath) {
+        return callback(null, path8.resolve(file));
+      }
+      options2.fs.realpath(file, callback);
+    }
+    function acquireLock(file, options2, callback) {
+      const lockfilePath = getLockFile(file, options2);
+      options2.fs.mkdir(lockfilePath, (err2) => {
+        if (!err2) {
+          return mtimePrecision.probe(lockfilePath, options2.fs, (err3, mtime, mtimePrecision2) => {
+            if (err3) {
+              options2.fs.rmdir(lockfilePath, () => {
+              });
+              return callback(err3);
+            }
+            callback(null, mtime, mtimePrecision2);
+          });
+        }
+        if (err2.code !== "EEXIST") {
+          return callback(err2);
+        }
+        if (options2.stale <= 0) {
+          return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
+        }
+        options2.fs.stat(lockfilePath, (err3, stat2) => {
+          if (err3) {
+            if (err3.code === "ENOENT") {
+              return acquireLock(file, { ...options2, stale: 0 }, callback);
+            }
+            return callback(err3);
+          }
+          if (!isLockStale(stat2, options2)) {
+            return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
+          }
+          removeLock(file, options2, (err4) => {
+            if (err4) {
+              return callback(err4);
+            }
+            acquireLock(file, { ...options2, stale: 0 }, callback);
+          });
+        });
+      });
+    }
+    function isLockStale(stat2, options2) {
+      return stat2.mtime.getTime() < Date.now() - options2.stale;
+    }
+    function removeLock(file, options2, callback) {
+      options2.fs.rmdir(getLockFile(file, options2), (err2) => {
+        if (err2 && err2.code !== "ENOENT") {
+          return callback(err2);
+        }
+        callback();
+      });
+    }
+    function updateLock(file, options2) {
+      const lock2 = locks[file];
+      if (lock2.updateTimeout) {
+        return;
+      }
+      lock2.updateDelay = lock2.updateDelay || options2.update;
+      lock2.updateTimeout = setTimeout(() => {
+        lock2.updateTimeout = null;
+        options2.fs.stat(lock2.lockfilePath, (err2, stat2) => {
+          const isOverThreshold = lock2.lastUpdate + options2.stale < Date.now();
+          if (err2) {
+            if (err2.code === "ENOENT" || isOverThreshold) {
+              return setLockAsCompromised(file, lock2, Object.assign(err2, { code: "ECOMPROMISED" }));
+            }
+            lock2.updateDelay = 1e3;
+            return updateLock(file, options2);
+          }
+          const isMtimeOurs = lock2.mtime.getTime() === stat2.mtime.getTime();
+          if (!isMtimeOurs) {
+            return setLockAsCompromised(
+              file,
+              lock2,
+              Object.assign(
+                new Error("Unable to update lock within the stale threshold"),
+                { code: "ECOMPROMISED" }
+              )
+            );
+          }
+          const mtime = mtimePrecision.getMtime(lock2.mtimePrecision);
+          options2.fs.utimes(lock2.lockfilePath, mtime, mtime, (err3) => {
+            const isOverThreshold2 = lock2.lastUpdate + options2.stale < Date.now();
+            if (lock2.released) {
+              return;
+            }
+            if (err3) {
+              if (err3.code === "ENOENT" || isOverThreshold2) {
+                return setLockAsCompromised(file, lock2, Object.assign(err3, { code: "ECOMPROMISED" }));
+              }
+              lock2.updateDelay = 1e3;
+              return updateLock(file, options2);
+            }
+            lock2.mtime = mtime;
+            lock2.lastUpdate = Date.now();
+            lock2.updateDelay = null;
+            updateLock(file, options2);
+          });
+        });
+      }, lock2.updateDelay);
+      if (lock2.updateTimeout.unref) {
+        lock2.updateTimeout.unref();
+      }
+    }
+    function setLockAsCompromised(file, lock2, err2) {
+      lock2.released = true;
+      if (lock2.updateTimeout) {
+        clearTimeout(lock2.updateTimeout);
+      }
+      if (locks[file] === lock2) {
+        delete locks[file];
+      }
+      lock2.options.onCompromised(err2);
+    }
+    function lock(file, options2, callback) {
+      options2 = {
+        stale: 1e4,
+        update: null,
+        realpath: true,
+        retries: 0,
+        fs: fs4,
+        onCompromised: (err2) => {
+          throw err2;
+        },
+        ...options2
+      };
+      options2.retries = options2.retries || 0;
+      options2.retries = typeof options2.retries === "number" ? { retries: options2.retries } : options2.retries;
+      options2.stale = Math.max(options2.stale || 0, 2e3);
+      options2.update = options2.update == null ? options2.stale / 2 : options2.update || 0;
+      options2.update = Math.max(Math.min(options2.update, options2.stale / 2), 1e3);
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        const operation = retry.operation(options2.retries);
+        operation.attempt(() => {
+          acquireLock(file2, options2, (err3, mtime, mtimePrecision2) => {
+            if (operation.retry(err3)) {
+              return;
+            }
+            if (err3) {
+              return callback(operation.mainError());
+            }
+            const lock2 = locks[file2] = {
+              lockfilePath: getLockFile(file2, options2),
+              mtime,
+              mtimePrecision: mtimePrecision2,
+              options: options2,
+              lastUpdate: Date.now()
+            };
+            updateLock(file2, options2);
+            callback(null, (releasedCallback) => {
+              if (lock2.released) {
+                return releasedCallback && releasedCallback(Object.assign(new Error("Lock is already released"), { code: "ERELEASED" }));
+              }
+              unlock(file2, { ...options2, realpath: false }, releasedCallback);
+            });
+          });
+        });
+      });
+    }
+    function unlock(file, options2, callback) {
+      options2 = {
+        fs: fs4,
+        realpath: true,
+        ...options2
+      };
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        const lock2 = locks[file2];
+        if (!lock2) {
+          return callback(Object.assign(new Error("Lock is not acquired/owned by you"), { code: "ENOTACQUIRED" }));
+        }
+        lock2.updateTimeout && clearTimeout(lock2.updateTimeout);
+        lock2.released = true;
+        delete locks[file2];
+        removeLock(file2, options2, callback);
+      });
+    }
+    function check2(file, options2, callback) {
+      options2 = {
+        stale: 1e4,
+        realpath: true,
+        fs: fs4,
+        ...options2
+      };
+      options2.stale = Math.max(options2.stale || 0, 2e3);
+      resolveCanonicalPath(file, options2, (err2, file2) => {
+        if (err2) {
+          return callback(err2);
+        }
+        options2.fs.stat(getLockFile(file2, options2), (err3, stat2) => {
+          if (err3) {
+            return err3.code === "ENOENT" ? callback(null, false) : callback(err3);
+          }
+          return callback(null, !isLockStale(stat2, options2));
+        });
+      });
+    }
+    function getLocks() {
+      return locks;
+    }
+    onExit(() => {
+      for (const file in locks) {
+        const options2 = locks[file].options;
+        try {
+          options2.fs.rmdirSync(getLockFile(file, options2));
+        } catch (e) {
+        }
+      }
+    });
+    module.exports.lock = lock;
+    module.exports.unlock = unlock;
+    module.exports.check = check2;
+    module.exports.getLocks = getLocks;
+  }
+});
+
+// node_modules/proper-lockfile/lib/adapter.js
+var require_adapter = __commonJS({
+  "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
+    "use strict";
+    var fs4 = require_graceful_fs();
+    function createSyncFs(fs5) {
+      const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
+      const newFs = { ...fs5 };
+      methods.forEach((method) => {
+        newFs[method] = (...args) => {
+          const callback = args.pop();
+          let ret;
+          try {
+            ret = fs5[`${method}Sync`](...args);
+          } catch (err2) {
+            return callback(err2);
+          }
+          callback(null, ret);
+        };
+      });
+      return newFs;
+    }
+    function toPromise(method) {
+      return (...args) => new Promise((resolve3, reject) => {
+        args.push((err2, result) => {
+          if (err2) {
+            reject(err2);
+          } else {
+            resolve3(result);
+          }
+        });
+        method(...args);
+      });
+    }
+    function toSync(method) {
+      return (...args) => {
+        let err2;
+        let result;
+        args.push((_err, _result) => {
+          err2 = _err;
+          result = _result;
+        });
+        method(...args);
+        if (err2) {
+          throw err2;
+        }
+        return result;
+      };
+    }
+    function toSyncOptions(options2) {
+      options2 = { ...options2 };
+      options2.fs = createSyncFs(options2.fs || fs4);
+      if (typeof options2.retries === "number" && options2.retries > 0 || options2.retries && typeof options2.retries.retries === "number" && options2.retries.retries > 0) {
+        throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
+      }
+      return options2;
+    }
+    module.exports = {
+      toPromise,
+      toSync,
+      toSyncOptions
+    };
+  }
+});
+
+// node_modules/proper-lockfile/index.js
+var require_proper_lockfile = __commonJS({
+  "node_modules/proper-lockfile/index.js"(exports, module) {
+    "use strict";
+    var lockfile3 = require_lockfile();
+    var { toPromise, toSync, toSyncOptions } = require_adapter();
+    async function lock(file, options2) {
+      const release = await toPromise(lockfile3.lock)(file, options2);
+      return toPromise(release);
+    }
+    function lockSync(file, options2) {
+      const release = toSync(lockfile3.lock)(file, toSyncOptions(options2));
+      return toSync(release);
+    }
+    function unlock(file, options2) {
+      return toPromise(lockfile3.unlock)(file, options2);
+    }
+    function unlockSync(file, options2) {
+      return toSync(lockfile3.unlock)(file, toSyncOptions(options2));
+    }
+    function check2(file, options2) {
+      return toPromise(lockfile3.check)(file, options2);
+    }
+    function checkSync(file, options2) {
+      return toSync(lockfile3.check)(file, toSyncOptions(options2));
+    }
+    module.exports = lock;
+    module.exports.lock = lock;
+    module.exports.unlock = unlock;
+    module.exports.lockSync = lockSync;
+    module.exports.unlockSync = unlockSync;
+    module.exports.check = check2;
+    module.exports.checkSync = checkSync;
+  }
+});
+
 // node_modules/yaml/dist/nodes/identity.js
 var require_identity = __commonJS({
   "node_modules/yaml/dist/nodes/identity.js"(exports) {
@@ -38727,1393 +40114,6 @@ var require_dist = __commonJS({
     exports.stringify = publicApi.stringify;
     exports.visit = visit.visit;
     exports.visitAsync = visit.visitAsync;
-  }
-});
-
-// node_modules/graceful-fs/polyfills.js
-var require_polyfills = __commonJS({
-  "node_modules/graceful-fs/polyfills.js"(exports, module) {
-    "use strict";
-    var constants2 = __require("constants");
-    var origCwd = process.cwd;
-    var cwd2 = null;
-    var platform2 = process.env.GRACEFUL_FS_PLATFORM || process.platform;
-    process.cwd = function() {
-      if (!cwd2)
-        cwd2 = origCwd.call(process);
-      return cwd2;
-    };
-    try {
-      process.cwd();
-    } catch (er) {
-    }
-    if (typeof process.chdir === "function") {
-      chdir = process.chdir;
-      process.chdir = function(d) {
-        cwd2 = null;
-        chdir.call(process, d);
-      };
-      if (Object.setPrototypeOf) Object.setPrototypeOf(process.chdir, chdir);
-    }
-    var chdir;
-    module.exports = patch;
-    function patch(fs4) {
-      if (constants2.hasOwnProperty("O_SYMLINK") && process.version.match(/^v0\.6\.[0-2]|^v0\.5\./)) {
-        patchLchmod(fs4);
-      }
-      if (!fs4.lutimes) {
-        patchLutimes(fs4);
-      }
-      fs4.chown = chownFix(fs4.chown);
-      fs4.fchown = chownFix(fs4.fchown);
-      fs4.lchown = chownFix(fs4.lchown);
-      fs4.chmod = chmodFix(fs4.chmod);
-      fs4.fchmod = chmodFix(fs4.fchmod);
-      fs4.lchmod = chmodFix(fs4.lchmod);
-      fs4.chownSync = chownFixSync(fs4.chownSync);
-      fs4.fchownSync = chownFixSync(fs4.fchownSync);
-      fs4.lchownSync = chownFixSync(fs4.lchownSync);
-      fs4.chmodSync = chmodFixSync(fs4.chmodSync);
-      fs4.fchmodSync = chmodFixSync(fs4.fchmodSync);
-      fs4.lchmodSync = chmodFixSync(fs4.lchmodSync);
-      fs4.stat = statFix(fs4.stat);
-      fs4.fstat = statFix(fs4.fstat);
-      fs4.lstat = statFix(fs4.lstat);
-      fs4.statSync = statFixSync(fs4.statSync);
-      fs4.fstatSync = statFixSync(fs4.fstatSync);
-      fs4.lstatSync = statFixSync(fs4.lstatSync);
-      if (fs4.chmod && !fs4.lchmod) {
-        fs4.lchmod = function(path8, mode, cb) {
-          if (cb) process.nextTick(cb);
-        };
-        fs4.lchmodSync = function() {
-        };
-      }
-      if (fs4.chown && !fs4.lchown) {
-        fs4.lchown = function(path8, uid, gid, cb) {
-          if (cb) process.nextTick(cb);
-        };
-        fs4.lchownSync = function() {
-        };
-      }
-      if (platform2 === "win32") {
-        fs4.rename = typeof fs4.rename !== "function" ? fs4.rename : (function(fs$rename) {
-          function rename2(from, to, cb) {
-            var start = Date.now();
-            var backoff = 0;
-            fs$rename(from, to, function CB(er) {
-              if (er && (er.code === "EACCES" || er.code === "EPERM" || er.code === "EBUSY") && Date.now() - start < 6e4) {
-                setTimeout(function() {
-                  fs4.stat(to, function(stater, st) {
-                    if (stater && stater.code === "ENOENT")
-                      fs$rename(from, to, CB);
-                    else
-                      cb(er);
-                  });
-                }, backoff);
-                if (backoff < 100)
-                  backoff += 10;
-                return;
-              }
-              if (cb) cb(er);
-            });
-          }
-          if (Object.setPrototypeOf) Object.setPrototypeOf(rename2, fs$rename);
-          return rename2;
-        })(fs4.rename);
-      }
-      fs4.read = typeof fs4.read !== "function" ? fs4.read : (function(fs$read) {
-        function read(fd2, buffer, offset, length, position, callback_) {
-          var callback;
-          if (callback_ && typeof callback_ === "function") {
-            var eagCounter = 0;
-            callback = function(er, _, __) {
-              if (er && er.code === "EAGAIN" && eagCounter < 10) {
-                eagCounter++;
-                return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
-              }
-              callback_.apply(this, arguments);
-            };
-          }
-          return fs$read.call(fs4, fd2, buffer, offset, length, position, callback);
-        }
-        if (Object.setPrototypeOf) Object.setPrototypeOf(read, fs$read);
-        return read;
-      })(fs4.read);
-      fs4.readSync = typeof fs4.readSync !== "function" ? fs4.readSync : /* @__PURE__ */ (function(fs$readSync) {
-        return function(fd2, buffer, offset, length, position) {
-          var eagCounter = 0;
-          while (true) {
-            try {
-              return fs$readSync.call(fs4, fd2, buffer, offset, length, position);
-            } catch (er) {
-              if (er.code === "EAGAIN" && eagCounter < 10) {
-                eagCounter++;
-                continue;
-              }
-              throw er;
-            }
-          }
-        };
-      })(fs4.readSync);
-      function patchLchmod(fs5) {
-        fs5.lchmod = function(path8, mode, callback) {
-          fs5.open(
-            path8,
-            constants2.O_WRONLY | constants2.O_SYMLINK,
-            mode,
-            function(err2, fd2) {
-              if (err2) {
-                if (callback) callback(err2);
-                return;
-              }
-              fs5.fchmod(fd2, mode, function(err3) {
-                fs5.close(fd2, function(err22) {
-                  if (callback) callback(err3 || err22);
-                });
-              });
-            }
-          );
-        };
-        fs5.lchmodSync = function(path8, mode) {
-          var fd2 = fs5.openSync(path8, constants2.O_WRONLY | constants2.O_SYMLINK, mode);
-          var threw = true;
-          var ret;
-          try {
-            ret = fs5.fchmodSync(fd2, mode);
-            threw = false;
-          } finally {
-            if (threw) {
-              try {
-                fs5.closeSync(fd2);
-              } catch (er) {
-              }
-            } else {
-              fs5.closeSync(fd2);
-            }
-          }
-          return ret;
-        };
-      }
-      function patchLutimes(fs5) {
-        if (constants2.hasOwnProperty("O_SYMLINK") && fs5.futimes) {
-          fs5.lutimes = function(path8, at, mt, cb) {
-            fs5.open(path8, constants2.O_SYMLINK, function(er, fd2) {
-              if (er) {
-                if (cb) cb(er);
-                return;
-              }
-              fs5.futimes(fd2, at, mt, function(er2) {
-                fs5.close(fd2, function(er22) {
-                  if (cb) cb(er2 || er22);
-                });
-              });
-            });
-          };
-          fs5.lutimesSync = function(path8, at, mt) {
-            var fd2 = fs5.openSync(path8, constants2.O_SYMLINK);
-            var ret;
-            var threw = true;
-            try {
-              ret = fs5.futimesSync(fd2, at, mt);
-              threw = false;
-            } finally {
-              if (threw) {
-                try {
-                  fs5.closeSync(fd2);
-                } catch (er) {
-                }
-              } else {
-                fs5.closeSync(fd2);
-              }
-            }
-            return ret;
-          };
-        } else if (fs5.futimes) {
-          fs5.lutimes = function(_a2, _b2, _c, cb) {
-            if (cb) process.nextTick(cb);
-          };
-          fs5.lutimesSync = function() {
-          };
-        }
-      }
-      function chmodFix(orig) {
-        if (!orig) return orig;
-        return function(target, mode, cb) {
-          return orig.call(fs4, target, mode, function(er) {
-            if (chownErOk(er)) er = null;
-            if (cb) cb.apply(this, arguments);
-          });
-        };
-      }
-      function chmodFixSync(orig) {
-        if (!orig) return orig;
-        return function(target, mode) {
-          try {
-            return orig.call(fs4, target, mode);
-          } catch (er) {
-            if (!chownErOk(er)) throw er;
-          }
-        };
-      }
-      function chownFix(orig) {
-        if (!orig) return orig;
-        return function(target, uid, gid, cb) {
-          return orig.call(fs4, target, uid, gid, function(er) {
-            if (chownErOk(er)) er = null;
-            if (cb) cb.apply(this, arguments);
-          });
-        };
-      }
-      function chownFixSync(orig) {
-        if (!orig) return orig;
-        return function(target, uid, gid) {
-          try {
-            return orig.call(fs4, target, uid, gid);
-          } catch (er) {
-            if (!chownErOk(er)) throw er;
-          }
-        };
-      }
-      function statFix(orig) {
-        if (!orig) return orig;
-        return function(target, options2, cb) {
-          if (typeof options2 === "function") {
-            cb = options2;
-            options2 = null;
-          }
-          function callback(er, stats) {
-            if (stats) {
-              if (stats.uid < 0) stats.uid += 4294967296;
-              if (stats.gid < 0) stats.gid += 4294967296;
-            }
-            if (cb) cb.apply(this, arguments);
-          }
-          return options2 ? orig.call(fs4, target, options2, callback) : orig.call(fs4, target, callback);
-        };
-      }
-      function statFixSync(orig) {
-        if (!orig) return orig;
-        return function(target, options2) {
-          var stats = options2 ? orig.call(fs4, target, options2) : orig.call(fs4, target);
-          if (stats) {
-            if (stats.uid < 0) stats.uid += 4294967296;
-            if (stats.gid < 0) stats.gid += 4294967296;
-          }
-          return stats;
-        };
-      }
-      function chownErOk(er) {
-        if (!er)
-          return true;
-        if (er.code === "ENOSYS")
-          return true;
-        var nonroot = !process.getuid || process.getuid() !== 0;
-        if (nonroot) {
-          if (er.code === "EINVAL" || er.code === "EPERM")
-            return true;
-        }
-        return false;
-      }
-    }
-  }
-});
-
-// node_modules/graceful-fs/legacy-streams.js
-var require_legacy_streams = __commonJS({
-  "node_modules/graceful-fs/legacy-streams.js"(exports, module) {
-    "use strict";
-    var Stream2 = __require("stream").Stream;
-    module.exports = legacy;
-    function legacy(fs4) {
-      return {
-        ReadStream,
-        WriteStream
-      };
-      function ReadStream(path8, options2) {
-        if (!(this instanceof ReadStream)) return new ReadStream(path8, options2);
-        Stream2.call(this);
-        var self = this;
-        this.path = path8;
-        this.fd = null;
-        this.readable = true;
-        this.paused = false;
-        this.flags = "r";
-        this.mode = 438;
-        this.bufferSize = 64 * 1024;
-        options2 = options2 || {};
-        var keys = Object.keys(options2);
-        for (var index = 0, length = keys.length; index < length; index++) {
-          var key = keys[index];
-          this[key] = options2[key];
-        }
-        if (this.encoding) this.setEncoding(this.encoding);
-        if (this.start !== void 0) {
-          if ("number" !== typeof this.start) {
-            throw TypeError("start must be a Number");
-          }
-          if (this.end === void 0) {
-            this.end = Infinity;
-          } else if ("number" !== typeof this.end) {
-            throw TypeError("end must be a Number");
-          }
-          if (this.start > this.end) {
-            throw new Error("start must be <= end");
-          }
-          this.pos = this.start;
-        }
-        if (this.fd !== null) {
-          process.nextTick(function() {
-            self._read();
-          });
-          return;
-        }
-        fs4.open(this.path, this.flags, this.mode, function(err2, fd2) {
-          if (err2) {
-            self.emit("error", err2);
-            self.readable = false;
-            return;
-          }
-          self.fd = fd2;
-          self.emit("open", fd2);
-          self._read();
-        });
-      }
-      function WriteStream(path8, options2) {
-        if (!(this instanceof WriteStream)) return new WriteStream(path8, options2);
-        Stream2.call(this);
-        this.path = path8;
-        this.fd = null;
-        this.writable = true;
-        this.flags = "w";
-        this.encoding = "binary";
-        this.mode = 438;
-        this.bytesWritten = 0;
-        options2 = options2 || {};
-        var keys = Object.keys(options2);
-        for (var index = 0, length = keys.length; index < length; index++) {
-          var key = keys[index];
-          this[key] = options2[key];
-        }
-        if (this.start !== void 0) {
-          if ("number" !== typeof this.start) {
-            throw TypeError("start must be a Number");
-          }
-          if (this.start < 0) {
-            throw new Error("start must be >= zero");
-          }
-          this.pos = this.start;
-        }
-        this.busy = false;
-        this._queue = [];
-        if (this.fd === null) {
-          this._open = fs4.open;
-          this._queue.push([this._open, this.path, this.flags, this.mode, void 0]);
-          this.flush();
-        }
-      }
-    }
-  }
-});
-
-// node_modules/graceful-fs/clone.js
-var require_clone = __commonJS({
-  "node_modules/graceful-fs/clone.js"(exports, module) {
-    "use strict";
-    module.exports = clone;
-    var getPrototypeOf = Object.getPrototypeOf || function(obj) {
-      return obj.__proto__;
-    };
-    function clone(obj) {
-      if (obj === null || typeof obj !== "object")
-        return obj;
-      if (obj instanceof Object)
-        var copy = { __proto__: getPrototypeOf(obj) };
-      else
-        var copy = /* @__PURE__ */ Object.create(null);
-      Object.getOwnPropertyNames(obj).forEach(function(key) {
-        Object.defineProperty(copy, key, Object.getOwnPropertyDescriptor(obj, key));
-      });
-      return copy;
-    }
-  }
-});
-
-// node_modules/graceful-fs/graceful-fs.js
-var require_graceful_fs = __commonJS({
-  "node_modules/graceful-fs/graceful-fs.js"(exports, module) {
-    "use strict";
-    var fs4 = __require("fs");
-    var polyfills = require_polyfills();
-    var legacy = require_legacy_streams();
-    var clone = require_clone();
-    var util = __require("util");
-    var gracefulQueue;
-    var previousSymbol;
-    if (typeof Symbol === "function" && typeof Symbol.for === "function") {
-      gracefulQueue = /* @__PURE__ */ Symbol.for("graceful-fs.queue");
-      previousSymbol = /* @__PURE__ */ Symbol.for("graceful-fs.previous");
-    } else {
-      gracefulQueue = "___graceful-fs.queue";
-      previousSymbol = "___graceful-fs.previous";
-    }
-    function noop2() {
-    }
-    function publishQueue(context, queue2) {
-      Object.defineProperty(context, gracefulQueue, {
-        get: function() {
-          return queue2;
-        }
-      });
-    }
-    var debug = noop2;
-    if (util.debuglog)
-      debug = util.debuglog("gfs4");
-    else if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || ""))
-      debug = function() {
-        var m = util.format.apply(util, arguments);
-        m = "GFS4: " + m.split(/\n/).join("\nGFS4: ");
-        console.error(m);
-      };
-    if (!fs4[gracefulQueue]) {
-      queue = global[gracefulQueue] || [];
-      publishQueue(fs4, queue);
-      fs4.close = (function(fs$close) {
-        function close(fd2, cb) {
-          return fs$close.call(fs4, fd2, function(err2) {
-            if (!err2) {
-              resetQueue();
-            }
-            if (typeof cb === "function")
-              cb.apply(this, arguments);
-          });
-        }
-        Object.defineProperty(close, previousSymbol, {
-          value: fs$close
-        });
-        return close;
-      })(fs4.close);
-      fs4.closeSync = (function(fs$closeSync) {
-        function closeSync(fd2) {
-          fs$closeSync.apply(fs4, arguments);
-          resetQueue();
-        }
-        Object.defineProperty(closeSync, previousSymbol, {
-          value: fs$closeSync
-        });
-        return closeSync;
-      })(fs4.closeSync);
-      if (/\bgfs4\b/i.test(process.env.NODE_DEBUG || "")) {
-        process.on("exit", function() {
-          debug(fs4[gracefulQueue]);
-          __require("assert").equal(fs4[gracefulQueue].length, 0);
-        });
-      }
-    }
-    var queue;
-    if (!global[gracefulQueue]) {
-      publishQueue(global, fs4[gracefulQueue]);
-    }
-    module.exports = patch(clone(fs4));
-    if (process.env.TEST_GRACEFUL_FS_GLOBAL_PATCH && !fs4.__patched) {
-      module.exports = patch(fs4);
-      fs4.__patched = true;
-    }
-    function patch(fs5) {
-      polyfills(fs5);
-      fs5.gracefulify = patch;
-      fs5.createReadStream = createReadStream;
-      fs5.createWriteStream = createWriteStream;
-      var fs$readFile = fs5.readFile;
-      fs5.readFile = readFile2;
-      function readFile2(path8, options2, cb) {
-        if (typeof options2 === "function")
-          cb = options2, options2 = null;
-        return go$readFile(path8, options2, cb);
-        function go$readFile(path9, options3, cb2, startTime) {
-          return fs$readFile(path9, options3, function(err2) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$readFile, [path9, options3, cb2], err2, startTime || Date.now(), Date.now()]);
-            else {
-              if (typeof cb2 === "function")
-                cb2.apply(this, arguments);
-            }
-          });
-        }
-      }
-      var fs$writeFile = fs5.writeFile;
-      fs5.writeFile = writeFile2;
-      function writeFile2(path8, data, options2, cb) {
-        if (typeof options2 === "function")
-          cb = options2, options2 = null;
-        return go$writeFile(path8, data, options2, cb);
-        function go$writeFile(path9, data2, options3, cb2, startTime) {
-          return fs$writeFile(path9, data2, options3, function(err2) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$writeFile, [path9, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
-            else {
-              if (typeof cb2 === "function")
-                cb2.apply(this, arguments);
-            }
-          });
-        }
-      }
-      var fs$appendFile = fs5.appendFile;
-      if (fs$appendFile)
-        fs5.appendFile = appendFile;
-      function appendFile(path8, data, options2, cb) {
-        if (typeof options2 === "function")
-          cb = options2, options2 = null;
-        return go$appendFile(path8, data, options2, cb);
-        function go$appendFile(path9, data2, options3, cb2, startTime) {
-          return fs$appendFile(path9, data2, options3, function(err2) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$appendFile, [path9, data2, options3, cb2], err2, startTime || Date.now(), Date.now()]);
-            else {
-              if (typeof cb2 === "function")
-                cb2.apply(this, arguments);
-            }
-          });
-        }
-      }
-      var fs$copyFile = fs5.copyFile;
-      if (fs$copyFile)
-        fs5.copyFile = copyFile;
-      function copyFile(src, dest, flags, cb) {
-        if (typeof flags === "function") {
-          cb = flags;
-          flags = 0;
-        }
-        return go$copyFile(src, dest, flags, cb);
-        function go$copyFile(src2, dest2, flags2, cb2, startTime) {
-          return fs$copyFile(src2, dest2, flags2, function(err2) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$copyFile, [src2, dest2, flags2, cb2], err2, startTime || Date.now(), Date.now()]);
-            else {
-              if (typeof cb2 === "function")
-                cb2.apply(this, arguments);
-            }
-          });
-        }
-      }
-      var fs$readdir = fs5.readdir;
-      fs5.readdir = readdir;
-      var noReaddirOptionVersions = /^v[0-5]\./;
-      function readdir(path8, options2, cb) {
-        if (typeof options2 === "function")
-          cb = options2, options2 = null;
-        var go$readdir = noReaddirOptionVersions.test(process.version) ? function go$readdir2(path9, options3, cb2, startTime) {
-          return fs$readdir(path9, fs$readdirCallback(
-            path9,
-            options3,
-            cb2,
-            startTime
-          ));
-        } : function go$readdir2(path9, options3, cb2, startTime) {
-          return fs$readdir(path9, options3, fs$readdirCallback(
-            path9,
-            options3,
-            cb2,
-            startTime
-          ));
-        };
-        return go$readdir(path8, options2, cb);
-        function fs$readdirCallback(path9, options3, cb2, startTime) {
-          return function(err2, files) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([
-                go$readdir,
-                [path9, options3, cb2],
-                err2,
-                startTime || Date.now(),
-                Date.now()
-              ]);
-            else {
-              if (files && files.sort)
-                files.sort();
-              if (typeof cb2 === "function")
-                cb2.call(this, err2, files);
-            }
-          };
-        }
-      }
-      if (process.version.substr(0, 4) === "v0.8") {
-        var legStreams = legacy(fs5);
-        ReadStream = legStreams.ReadStream;
-        WriteStream = legStreams.WriteStream;
-      }
-      var fs$ReadStream = fs5.ReadStream;
-      if (fs$ReadStream) {
-        ReadStream.prototype = Object.create(fs$ReadStream.prototype);
-        ReadStream.prototype.open = ReadStream$open;
-      }
-      var fs$WriteStream = fs5.WriteStream;
-      if (fs$WriteStream) {
-        WriteStream.prototype = Object.create(fs$WriteStream.prototype);
-        WriteStream.prototype.open = WriteStream$open;
-      }
-      Object.defineProperty(fs5, "ReadStream", {
-        get: function() {
-          return ReadStream;
-        },
-        set: function(val) {
-          ReadStream = val;
-        },
-        enumerable: true,
-        configurable: true
-      });
-      Object.defineProperty(fs5, "WriteStream", {
-        get: function() {
-          return WriteStream;
-        },
-        set: function(val) {
-          WriteStream = val;
-        },
-        enumerable: true,
-        configurable: true
-      });
-      var FileReadStream = ReadStream;
-      Object.defineProperty(fs5, "FileReadStream", {
-        get: function() {
-          return FileReadStream;
-        },
-        set: function(val) {
-          FileReadStream = val;
-        },
-        enumerable: true,
-        configurable: true
-      });
-      var FileWriteStream = WriteStream;
-      Object.defineProperty(fs5, "FileWriteStream", {
-        get: function() {
-          return FileWriteStream;
-        },
-        set: function(val) {
-          FileWriteStream = val;
-        },
-        enumerable: true,
-        configurable: true
-      });
-      function ReadStream(path8, options2) {
-        if (this instanceof ReadStream)
-          return fs$ReadStream.apply(this, arguments), this;
-        else
-          return ReadStream.apply(Object.create(ReadStream.prototype), arguments);
-      }
-      function ReadStream$open() {
-        var that = this;
-        open(that.path, that.flags, that.mode, function(err2, fd2) {
-          if (err2) {
-            if (that.autoClose)
-              that.destroy();
-            that.emit("error", err2);
-          } else {
-            that.fd = fd2;
-            that.emit("open", fd2);
-            that.read();
-          }
-        });
-      }
-      function WriteStream(path8, options2) {
-        if (this instanceof WriteStream)
-          return fs$WriteStream.apply(this, arguments), this;
-        else
-          return WriteStream.apply(Object.create(WriteStream.prototype), arguments);
-      }
-      function WriteStream$open() {
-        var that = this;
-        open(that.path, that.flags, that.mode, function(err2, fd2) {
-          if (err2) {
-            that.destroy();
-            that.emit("error", err2);
-          } else {
-            that.fd = fd2;
-            that.emit("open", fd2);
-          }
-        });
-      }
-      function createReadStream(path8, options2) {
-        return new fs5.ReadStream(path8, options2);
-      }
-      function createWriteStream(path8, options2) {
-        return new fs5.WriteStream(path8, options2);
-      }
-      var fs$open = fs5.open;
-      fs5.open = open;
-      function open(path8, flags, mode, cb) {
-        if (typeof mode === "function")
-          cb = mode, mode = null;
-        return go$open(path8, flags, mode, cb);
-        function go$open(path9, flags2, mode2, cb2, startTime) {
-          return fs$open(path9, flags2, mode2, function(err2, fd2) {
-            if (err2 && (err2.code === "EMFILE" || err2.code === "ENFILE"))
-              enqueue([go$open, [path9, flags2, mode2, cb2], err2, startTime || Date.now(), Date.now()]);
-            else {
-              if (typeof cb2 === "function")
-                cb2.apply(this, arguments);
-            }
-          });
-        }
-      }
-      return fs5;
-    }
-    function enqueue(elem) {
-      debug("ENQUEUE", elem[0].name, elem[1]);
-      fs4[gracefulQueue].push(elem);
-      retry();
-    }
-    var retryTimer;
-    function resetQueue() {
-      var now = Date.now();
-      for (var i2 = 0; i2 < fs4[gracefulQueue].length; ++i2) {
-        if (fs4[gracefulQueue][i2].length > 2) {
-          fs4[gracefulQueue][i2][3] = now;
-          fs4[gracefulQueue][i2][4] = now;
-        }
-      }
-      retry();
-    }
-    function retry() {
-      clearTimeout(retryTimer);
-      retryTimer = void 0;
-      if (fs4[gracefulQueue].length === 0)
-        return;
-      var elem = fs4[gracefulQueue].shift();
-      var fn = elem[0];
-      var args = elem[1];
-      var err2 = elem[2];
-      var startTime = elem[3];
-      var lastTime = elem[4];
-      if (startTime === void 0) {
-        debug("RETRY", fn.name, args);
-        fn.apply(null, args);
-      } else if (Date.now() - startTime >= 6e4) {
-        debug("TIMEOUT", fn.name, args);
-        var cb = args.pop();
-        if (typeof cb === "function")
-          cb.call(null, err2);
-      } else {
-        var sinceAttempt = Date.now() - lastTime;
-        var sinceStart = Math.max(lastTime - startTime, 1);
-        var desiredDelay = Math.min(sinceStart * 1.2, 100);
-        if (sinceAttempt >= desiredDelay) {
-          debug("RETRY", fn.name, args);
-          fn.apply(null, args.concat([startTime]));
-        } else {
-          fs4[gracefulQueue].push(elem);
-        }
-      }
-      if (retryTimer === void 0) {
-        retryTimer = setTimeout(retry, 0);
-      }
-    }
-  }
-});
-
-// node_modules/retry/lib/retry_operation.js
-var require_retry_operation = __commonJS({
-  "node_modules/retry/lib/retry_operation.js"(exports, module) {
-    "use strict";
-    function RetryOperation(timeouts, options2) {
-      if (typeof options2 === "boolean") {
-        options2 = { forever: options2 };
-      }
-      this._originalTimeouts = JSON.parse(JSON.stringify(timeouts));
-      this._timeouts = timeouts;
-      this._options = options2 || {};
-      this._maxRetryTime = options2 && options2.maxRetryTime || Infinity;
-      this._fn = null;
-      this._errors = [];
-      this._attempts = 1;
-      this._operationTimeout = null;
-      this._operationTimeoutCb = null;
-      this._timeout = null;
-      this._operationStart = null;
-      if (this._options.forever) {
-        this._cachedTimeouts = this._timeouts.slice(0);
-      }
-    }
-    module.exports = RetryOperation;
-    RetryOperation.prototype.reset = function() {
-      this._attempts = 1;
-      this._timeouts = this._originalTimeouts;
-    };
-    RetryOperation.prototype.stop = function() {
-      if (this._timeout) {
-        clearTimeout(this._timeout);
-      }
-      this._timeouts = [];
-      this._cachedTimeouts = null;
-    };
-    RetryOperation.prototype.retry = function(err2) {
-      if (this._timeout) {
-        clearTimeout(this._timeout);
-      }
-      if (!err2) {
-        return false;
-      }
-      var currentTime = (/* @__PURE__ */ new Date()).getTime();
-      if (err2 && currentTime - this._operationStart >= this._maxRetryTime) {
-        this._errors.unshift(new Error("RetryOperation timeout occurred"));
-        return false;
-      }
-      this._errors.push(err2);
-      var timeout = this._timeouts.shift();
-      if (timeout === void 0) {
-        if (this._cachedTimeouts) {
-          this._errors.splice(this._errors.length - 1, this._errors.length);
-          this._timeouts = this._cachedTimeouts.slice(0);
-          timeout = this._timeouts.shift();
-        } else {
-          return false;
-        }
-      }
-      var self = this;
-      var timer = setTimeout(function() {
-        self._attempts++;
-        if (self._operationTimeoutCb) {
-          self._timeout = setTimeout(function() {
-            self._operationTimeoutCb(self._attempts);
-          }, self._operationTimeout);
-          if (self._options.unref) {
-            self._timeout.unref();
-          }
-        }
-        self._fn(self._attempts);
-      }, timeout);
-      if (this._options.unref) {
-        timer.unref();
-      }
-      return true;
-    };
-    RetryOperation.prototype.attempt = function(fn, timeoutOps) {
-      this._fn = fn;
-      if (timeoutOps) {
-        if (timeoutOps.timeout) {
-          this._operationTimeout = timeoutOps.timeout;
-        }
-        if (timeoutOps.cb) {
-          this._operationTimeoutCb = timeoutOps.cb;
-        }
-      }
-      var self = this;
-      if (this._operationTimeoutCb) {
-        this._timeout = setTimeout(function() {
-          self._operationTimeoutCb();
-        }, self._operationTimeout);
-      }
-      this._operationStart = (/* @__PURE__ */ new Date()).getTime();
-      this._fn(this._attempts);
-    };
-    RetryOperation.prototype.try = function(fn) {
-      console.log("Using RetryOperation.try() is deprecated");
-      this.attempt(fn);
-    };
-    RetryOperation.prototype.start = function(fn) {
-      console.log("Using RetryOperation.start() is deprecated");
-      this.attempt(fn);
-    };
-    RetryOperation.prototype.start = RetryOperation.prototype.try;
-    RetryOperation.prototype.errors = function() {
-      return this._errors;
-    };
-    RetryOperation.prototype.attempts = function() {
-      return this._attempts;
-    };
-    RetryOperation.prototype.mainError = function() {
-      if (this._errors.length === 0) {
-        return null;
-      }
-      var counts = {};
-      var mainError = null;
-      var mainErrorCount = 0;
-      for (var i2 = 0; i2 < this._errors.length; i2++) {
-        var error = this._errors[i2];
-        var message = error.message;
-        var count = (counts[message] || 0) + 1;
-        counts[message] = count;
-        if (count >= mainErrorCount) {
-          mainError = error;
-          mainErrorCount = count;
-        }
-      }
-      return mainError;
-    };
-  }
-});
-
-// node_modules/retry/lib/retry.js
-var require_retry = __commonJS({
-  "node_modules/retry/lib/retry.js"(exports) {
-    "use strict";
-    var RetryOperation = require_retry_operation();
-    exports.operation = function(options2) {
-      var timeouts = exports.timeouts(options2);
-      return new RetryOperation(timeouts, {
-        forever: options2 && options2.forever,
-        unref: options2 && options2.unref,
-        maxRetryTime: options2 && options2.maxRetryTime
-      });
-    };
-    exports.timeouts = function(options2) {
-      if (options2 instanceof Array) {
-        return [].concat(options2);
-      }
-      var opts = {
-        retries: 10,
-        factor: 2,
-        minTimeout: 1 * 1e3,
-        maxTimeout: Infinity,
-        randomize: false
-      };
-      for (var key in options2) {
-        opts[key] = options2[key];
-      }
-      if (opts.minTimeout > opts.maxTimeout) {
-        throw new Error("minTimeout is greater than maxTimeout");
-      }
-      var timeouts = [];
-      for (var i2 = 0; i2 < opts.retries; i2++) {
-        timeouts.push(this.createTimeout(i2, opts));
-      }
-      if (options2 && options2.forever && !timeouts.length) {
-        timeouts.push(this.createTimeout(i2, opts));
-      }
-      timeouts.sort(function(a, b) {
-        return a - b;
-      });
-      return timeouts;
-    };
-    exports.createTimeout = function(attempt, opts) {
-      var random = opts.randomize ? Math.random() + 1 : 1;
-      var timeout = Math.round(random * opts.minTimeout * Math.pow(opts.factor, attempt));
-      timeout = Math.min(timeout, opts.maxTimeout);
-      return timeout;
-    };
-    exports.wrap = function(obj, options2, methods) {
-      if (options2 instanceof Array) {
-        methods = options2;
-        options2 = null;
-      }
-      if (!methods) {
-        methods = [];
-        for (var key in obj) {
-          if (typeof obj[key] === "function") {
-            methods.push(key);
-          }
-        }
-      }
-      for (var i2 = 0; i2 < methods.length; i2++) {
-        var method = methods[i2];
-        var original = obj[method];
-        obj[method] = function retryWrapper(original2) {
-          var op = exports.operation(options2);
-          var args = Array.prototype.slice.call(arguments, 1);
-          var callback = args.pop();
-          args.push(function(err2) {
-            if (op.retry(err2)) {
-              return;
-            }
-            if (err2) {
-              arguments[0] = op.mainError();
-            }
-            callback.apply(this, arguments);
-          });
-          op.attempt(function() {
-            original2.apply(obj, args);
-          });
-        }.bind(obj, original);
-        obj[method].options = options2;
-      }
-    };
-  }
-});
-
-// node_modules/retry/index.js
-var require_retry2 = __commonJS({
-  "node_modules/retry/index.js"(exports, module) {
-    "use strict";
-    module.exports = require_retry();
-  }
-});
-
-// node_modules/proper-lockfile/lib/mtime-precision.js
-var require_mtime_precision = __commonJS({
-  "node_modules/proper-lockfile/lib/mtime-precision.js"(exports, module) {
-    "use strict";
-    var cacheSymbol = /* @__PURE__ */ Symbol();
-    function probe(file, fs4, callback) {
-      const cachedPrecision = fs4[cacheSymbol];
-      if (cachedPrecision) {
-        return fs4.stat(file, (err2, stat2) => {
-          if (err2) {
-            return callback(err2);
-          }
-          callback(null, stat2.mtime, cachedPrecision);
-        });
-      }
-      const mtime = new Date(Math.ceil(Date.now() / 1e3) * 1e3 + 5);
-      fs4.utimes(file, mtime, mtime, (err2) => {
-        if (err2) {
-          return callback(err2);
-        }
-        fs4.stat(file, (err3, stat2) => {
-          if (err3) {
-            return callback(err3);
-          }
-          const precision = stat2.mtime.getTime() % 1e3 === 0 ? "s" : "ms";
-          Object.defineProperty(fs4, cacheSymbol, { value: precision });
-          callback(null, stat2.mtime, precision);
-        });
-      });
-    }
-    function getMtime(precision) {
-      let now = Date.now();
-      if (precision === "s") {
-        now = Math.ceil(now / 1e3) * 1e3;
-      }
-      return new Date(now);
-    }
-    module.exports.probe = probe;
-    module.exports.getMtime = getMtime;
-  }
-});
-
-// node_modules/proper-lockfile/lib/lockfile.js
-var require_lockfile = __commonJS({
-  "node_modules/proper-lockfile/lib/lockfile.js"(exports, module) {
-    "use strict";
-    var path8 = __require("path");
-    var fs4 = require_graceful_fs();
-    var retry = require_retry2();
-    var onExit = require_signal_exit();
-    var mtimePrecision = require_mtime_precision();
-    var locks = {};
-    function getLockFile(file, options2) {
-      return options2.lockfilePath || `${file}.lock`;
-    }
-    function resolveCanonicalPath(file, options2, callback) {
-      if (!options2.realpath) {
-        return callback(null, path8.resolve(file));
-      }
-      options2.fs.realpath(file, callback);
-    }
-    function acquireLock(file, options2, callback) {
-      const lockfilePath = getLockFile(file, options2);
-      options2.fs.mkdir(lockfilePath, (err2) => {
-        if (!err2) {
-          return mtimePrecision.probe(lockfilePath, options2.fs, (err3, mtime, mtimePrecision2) => {
-            if (err3) {
-              options2.fs.rmdir(lockfilePath, () => {
-              });
-              return callback(err3);
-            }
-            callback(null, mtime, mtimePrecision2);
-          });
-        }
-        if (err2.code !== "EEXIST") {
-          return callback(err2);
-        }
-        if (options2.stale <= 0) {
-          return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
-        }
-        options2.fs.stat(lockfilePath, (err3, stat2) => {
-          if (err3) {
-            if (err3.code === "ENOENT") {
-              return acquireLock(file, { ...options2, stale: 0 }, callback);
-            }
-            return callback(err3);
-          }
-          if (!isLockStale(stat2, options2)) {
-            return callback(Object.assign(new Error("Lock file is already being held"), { code: "ELOCKED", file }));
-          }
-          removeLock(file, options2, (err4) => {
-            if (err4) {
-              return callback(err4);
-            }
-            acquireLock(file, { ...options2, stale: 0 }, callback);
-          });
-        });
-      });
-    }
-    function isLockStale(stat2, options2) {
-      return stat2.mtime.getTime() < Date.now() - options2.stale;
-    }
-    function removeLock(file, options2, callback) {
-      options2.fs.rmdir(getLockFile(file, options2), (err2) => {
-        if (err2 && err2.code !== "ENOENT") {
-          return callback(err2);
-        }
-        callback();
-      });
-    }
-    function updateLock(file, options2) {
-      const lock2 = locks[file];
-      if (lock2.updateTimeout) {
-        return;
-      }
-      lock2.updateDelay = lock2.updateDelay || options2.update;
-      lock2.updateTimeout = setTimeout(() => {
-        lock2.updateTimeout = null;
-        options2.fs.stat(lock2.lockfilePath, (err2, stat2) => {
-          const isOverThreshold = lock2.lastUpdate + options2.stale < Date.now();
-          if (err2) {
-            if (err2.code === "ENOENT" || isOverThreshold) {
-              return setLockAsCompromised(file, lock2, Object.assign(err2, { code: "ECOMPROMISED" }));
-            }
-            lock2.updateDelay = 1e3;
-            return updateLock(file, options2);
-          }
-          const isMtimeOurs = lock2.mtime.getTime() === stat2.mtime.getTime();
-          if (!isMtimeOurs) {
-            return setLockAsCompromised(
-              file,
-              lock2,
-              Object.assign(
-                new Error("Unable to update lock within the stale threshold"),
-                { code: "ECOMPROMISED" }
-              )
-            );
-          }
-          const mtime = mtimePrecision.getMtime(lock2.mtimePrecision);
-          options2.fs.utimes(lock2.lockfilePath, mtime, mtime, (err3) => {
-            const isOverThreshold2 = lock2.lastUpdate + options2.stale < Date.now();
-            if (lock2.released) {
-              return;
-            }
-            if (err3) {
-              if (err3.code === "ENOENT" || isOverThreshold2) {
-                return setLockAsCompromised(file, lock2, Object.assign(err3, { code: "ECOMPROMISED" }));
-              }
-              lock2.updateDelay = 1e3;
-              return updateLock(file, options2);
-            }
-            lock2.mtime = mtime;
-            lock2.lastUpdate = Date.now();
-            lock2.updateDelay = null;
-            updateLock(file, options2);
-          });
-        });
-      }, lock2.updateDelay);
-      if (lock2.updateTimeout.unref) {
-        lock2.updateTimeout.unref();
-      }
-    }
-    function setLockAsCompromised(file, lock2, err2) {
-      lock2.released = true;
-      if (lock2.updateTimeout) {
-        clearTimeout(lock2.updateTimeout);
-      }
-      if (locks[file] === lock2) {
-        delete locks[file];
-      }
-      lock2.options.onCompromised(err2);
-    }
-    function lock(file, options2, callback) {
-      options2 = {
-        stale: 1e4,
-        update: null,
-        realpath: true,
-        retries: 0,
-        fs: fs4,
-        onCompromised: (err2) => {
-          throw err2;
-        },
-        ...options2
-      };
-      options2.retries = options2.retries || 0;
-      options2.retries = typeof options2.retries === "number" ? { retries: options2.retries } : options2.retries;
-      options2.stale = Math.max(options2.stale || 0, 2e3);
-      options2.update = options2.update == null ? options2.stale / 2 : options2.update || 0;
-      options2.update = Math.max(Math.min(options2.update, options2.stale / 2), 1e3);
-      resolveCanonicalPath(file, options2, (err2, file2) => {
-        if (err2) {
-          return callback(err2);
-        }
-        const operation = retry.operation(options2.retries);
-        operation.attempt(() => {
-          acquireLock(file2, options2, (err3, mtime, mtimePrecision2) => {
-            if (operation.retry(err3)) {
-              return;
-            }
-            if (err3) {
-              return callback(operation.mainError());
-            }
-            const lock2 = locks[file2] = {
-              lockfilePath: getLockFile(file2, options2),
-              mtime,
-              mtimePrecision: mtimePrecision2,
-              options: options2,
-              lastUpdate: Date.now()
-            };
-            updateLock(file2, options2);
-            callback(null, (releasedCallback) => {
-              if (lock2.released) {
-                return releasedCallback && releasedCallback(Object.assign(new Error("Lock is already released"), { code: "ERELEASED" }));
-              }
-              unlock(file2, { ...options2, realpath: false }, releasedCallback);
-            });
-          });
-        });
-      });
-    }
-    function unlock(file, options2, callback) {
-      options2 = {
-        fs: fs4,
-        realpath: true,
-        ...options2
-      };
-      resolveCanonicalPath(file, options2, (err2, file2) => {
-        if (err2) {
-          return callback(err2);
-        }
-        const lock2 = locks[file2];
-        if (!lock2) {
-          return callback(Object.assign(new Error("Lock is not acquired/owned by you"), { code: "ENOTACQUIRED" }));
-        }
-        lock2.updateTimeout && clearTimeout(lock2.updateTimeout);
-        lock2.released = true;
-        delete locks[file2];
-        removeLock(file2, options2, callback);
-      });
-    }
-    function check2(file, options2, callback) {
-      options2 = {
-        stale: 1e4,
-        realpath: true,
-        fs: fs4,
-        ...options2
-      };
-      options2.stale = Math.max(options2.stale || 0, 2e3);
-      resolveCanonicalPath(file, options2, (err2, file2) => {
-        if (err2) {
-          return callback(err2);
-        }
-        options2.fs.stat(getLockFile(file2, options2), (err3, stat2) => {
-          if (err3) {
-            return err3.code === "ENOENT" ? callback(null, false) : callback(err3);
-          }
-          return callback(null, !isLockStale(stat2, options2));
-        });
-      });
-    }
-    function getLocks() {
-      return locks;
-    }
-    onExit(() => {
-      for (const file in locks) {
-        const options2 = locks[file].options;
-        try {
-          options2.fs.rmdirSync(getLockFile(file, options2));
-        } catch (e) {
-        }
-      }
-    });
-    module.exports.lock = lock;
-    module.exports.unlock = unlock;
-    module.exports.check = check2;
-    module.exports.getLocks = getLocks;
-  }
-});
-
-// node_modules/proper-lockfile/lib/adapter.js
-var require_adapter = __commonJS({
-  "node_modules/proper-lockfile/lib/adapter.js"(exports, module) {
-    "use strict";
-    var fs4 = require_graceful_fs();
-    function createSyncFs(fs5) {
-      const methods = ["mkdir", "realpath", "stat", "rmdir", "utimes"];
-      const newFs = { ...fs5 };
-      methods.forEach((method) => {
-        newFs[method] = (...args) => {
-          const callback = args.pop();
-          let ret;
-          try {
-            ret = fs5[`${method}Sync`](...args);
-          } catch (err2) {
-            return callback(err2);
-          }
-          callback(null, ret);
-        };
-      });
-      return newFs;
-    }
-    function toPromise(method) {
-      return (...args) => new Promise((resolve3, reject) => {
-        args.push((err2, result) => {
-          if (err2) {
-            reject(err2);
-          } else {
-            resolve3(result);
-          }
-        });
-        method(...args);
-      });
-    }
-    function toSync(method) {
-      return (...args) => {
-        let err2;
-        let result;
-        args.push((_err, _result) => {
-          err2 = _err;
-          result = _result;
-        });
-        method(...args);
-        if (err2) {
-          throw err2;
-        }
-        return result;
-      };
-    }
-    function toSyncOptions(options2) {
-      options2 = { ...options2 };
-      options2.fs = createSyncFs(options2.fs || fs4);
-      if (typeof options2.retries === "number" && options2.retries > 0 || options2.retries && typeof options2.retries.retries === "number" && options2.retries.retries > 0) {
-        throw Object.assign(new Error("Cannot use retries with the sync api"), { code: "ESYNC" });
-      }
-      return options2;
-    }
-    module.exports = {
-      toPromise,
-      toSync,
-      toSyncOptions
-    };
-  }
-});
-
-// node_modules/proper-lockfile/index.js
-var require_proper_lockfile = __commonJS({
-  "node_modules/proper-lockfile/index.js"(exports, module) {
-    "use strict";
-    var lockfile3 = require_lockfile();
-    var { toPromise, toSync, toSyncOptions } = require_adapter();
-    async function lock(file, options2) {
-      const release = await toPromise(lockfile3.lock)(file, options2);
-      return toPromise(release);
-    }
-    function lockSync(file, options2) {
-      const release = toSync(lockfile3.lock)(file, toSyncOptions(options2));
-      return toSync(release);
-    }
-    function unlock(file, options2) {
-      return toPromise(lockfile3.unlock)(file, options2);
-    }
-    function unlockSync(file, options2) {
-      return toSync(lockfile3.unlock)(file, toSyncOptions(options2));
-    }
-    function check2(file, options2) {
-      return toPromise(lockfile3.check)(file, options2);
-    }
-    function checkSync(file, options2) {
-      return toSync(lockfile3.check)(file, toSyncOptions(options2));
-    }
-    module.exports = lock;
-    module.exports.lock = lock;
-    module.exports.unlock = unlock;
-    module.exports.lockSync = lockSync;
-    module.exports.unlockSync = unlockSync;
-    module.exports.check = check2;
-    module.exports.checkSync = checkSync;
   }
 });
 
@@ -57840,7 +57840,7 @@ var SLASH_COMMANDS = [
   {
     id: "workspace",
     label: "/workspace",
-    description: "Choose the workspace whose agents to browse.",
+    description: "Switch the active workspace for this login.",
     title: "Workspace",
     subtitle: "Select a workspace by name or ID.",
     options: []
@@ -58090,11 +58090,10 @@ function resolveWorkspace(account, options2 = {}) {
     }
     throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
   }
-  const id = options2.savedWorkspaceId ?? account.activeWorkspaceId;
-  const workspace = account.workspaces.find((item) => item.id === id);
+  const workspace = account.workspaces.find((item) => item.id === account.activeWorkspaceId);
   if (workspace) return workspace;
   throw new WorkspaceSelectionError(
-    options2.savedWorkspaceId !== void 0 ? "Your saved workspace is no longer available. Use /workspace to select another." : "Aion could not confirm the active workspace for this login. Sign in again.",
+    "Aion could not confirm the active workspace for this login. Use /workspace to choose an available workspace.",
     account
   );
 }
@@ -58116,7 +58115,7 @@ function normalizeRegistryPreferences(value) {
     const record = raw;
     const selectedAgentKeys = record.selectedAgentKeys && typeof record.selectedAgentKeys === "object" && !Array.isArray(record.selectedAgentKeys) ? Object.fromEntries(Object.entries(record.selectedAgentKeys).filter((item) => typeof item[1] === "string" && Boolean(item[1].trim()))) : void 0;
     return [[scope, {
-      // Preserve invalid explicit saved choices as errors instead of falling back home.
+      // This records the last displayed workspace; the credential determines the active one.
       ...record.workspaceId !== void 0 ? { workspaceId: typeof record.workspaceId === "string" ? record.workspaceId : "" } : {},
       ...selectedAgentKeys ? { selectedAgentKeys } : {}
     }]];
@@ -59553,6 +59552,369 @@ async function resolveWorkspaceLogin(options2) {
   return { postAuthPath, workspace: null, message: "Logged in to Aion. Could not confirm the active workspace." };
 }
 
+// src/lib/credentialStore.ts
+import { spawn as spawn3 } from "child_process";
+var SERVICE_NAME = "aion-chat";
+var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
+function loginInstruction() {
+  return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
+}
+function accountName(environmentId, controlPlaneOrigin) {
+  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
+  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
+}
+function originField(environmentId, origin) {
+  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
+  return normalized ? { controlPlaneOrigin: normalized } : {};
+}
+function credentialError(action, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
+  );
+}
+async function loadKeyring() {
+  const packageName = "@napi-rs/keyring";
+  return import(packageName);
+}
+function parseCredentialHelperCommand(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
+    );
+  }
+  return parsed;
+}
+function parseCredentialHelperResponse(value) {
+  if (!value.trim()) {
+    return {};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("Credential helper returned invalid JSON.");
+  }
+  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
+    throw new Error("Credential helper returned an invalid refreshToken value.");
+  }
+  return parsed;
+}
+var HelperCredentialStore = class {
+  command;
+  constructor(commandValue) {
+    this.command = parseCredentialHelperCommand(commandValue);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+    return response.refreshToken?.trim() || void 0;
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async getAnonymousSession(sessionKey) {
+    const response = await this.request({ action: "get-session", sessionKey });
+    return typeof response.session === "string" ? response.session : void 0;
+  }
+  async setAnonymousSession(sessionKey, session) {
+    await this.request({ action: "set-session", sessionKey, session });
+  }
+  request(request) {
+    const [executable, ...args] = this.command;
+    return new Promise((resolve3, reject) => {
+      const child = spawn3(executable, args, {
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error("Credential helper timed out."));
+      }, 1e4);
+      child.once("error", () => clearTimeout(timer));
+      child.once("close", () => clearTimeout(timer));
+      if (!child.stdin || !child.stdout || !child.stderr) {
+        reject(new Error("Credential helper did not expose standard streams."));
+        return;
+      }
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) {
+          reject(
+            new Error(
+              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
+            )
+          );
+          return;
+        }
+        try {
+          resolve3(parseCredentialHelperResponse(stdout));
+        } catch (error) {
+          reject(error);
+        }
+      });
+      child.stdin.end(JSON.stringify(request));
+    });
+  }
+};
+var KeyringCredentialStore = class {
+  async getAnonymousSession(key) {
+    const { AsyncEntry } = await loadKeyring();
+    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
+  }
+  async setAnonymousSession(key, value) {
+    const { AsyncEntry } = await loadKeyring();
+    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      const token = await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).getPassword();
+      return token ?? void 0;
+    } catch (error) {
+      throw credentialError("read", error);
+    }
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
+        refreshToken
+      );
+    } catch (error) {
+      throw credentialError("store", error);
+    }
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).deletePassword();
+    } catch (error) {
+      throw credentialError("delete", error);
+    }
+  }
+};
+var keyringCredentialStore = new KeyringCredentialStore();
+function createDefaultCredentialStore(env3 = process.env) {
+  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
+  if (helperCommand) {
+    return new HelperCredentialStore(helperCommand);
+  }
+  return keyringCredentialStore;
+}
+var defaultCredentialStore = createDefaultCredentialStore();
+
+// src/lib/sourceCredentials.ts
+import { createHash as createHash2 } from "crypto";
+
+// src/lib/anonymousSession.ts
+var GUEST_HISTORY_WARNING = "A new guest session will not have access to the previous session's conversations.";
+var GuestSessionError = class extends Error {
+  constructor(reason) {
+    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
+    this.reason = reason;
+    this.name = "GuestSessionError";
+  }
+  reason;
+};
+function trustedUrl(value) {
+  const url = new URL(value);
+  if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Credential scope requires an absolute HTTP(S) URL.");
+  }
+  return url;
+}
+function anonymousSessionKey(scope) {
+  if (!scope.environmentId || !scope.sourceId) throw new Error("Missing session scope.");
+  return "aion-chat:anonymous-session:v1:" + [
+    trustedUrl(scope.controlPlaneUrl).href.replace(/\/$/, ""),
+    scope.environmentId,
+    scope.sourceId,
+    trustedUrl(scope.destinationOrigin).origin
+  ].map(encodeURIComponent).join(":");
+}
+function parseSession(value) {
+  if (!value || typeof value !== "object") return void 0;
+  const data = value;
+  if (data.version !== 1 || typeof data.sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(data.sessionId) || typeof data.token !== "string" || !data.token || /\s/.test(data.token) || data.token.length > 8192 || typeof data.expiresAt !== "string" || !data.expiresAt.endsWith("Z") || !Number.isFinite(Date.parse(data.expiresAt))) return void 0;
+  return data;
+}
+var AnonymousSession = class {
+  constructor(options2) {
+    this.options = options2;
+    this.key = anonymousSessionKey(options2);
+    this.now = options2.now ?? Date.now;
+    this.fetcher = options2.fetch ?? fetch;
+  }
+  options;
+  key;
+  session;
+  restored;
+  pending;
+  writes = Promise.resolve();
+  lifetime = new AbortController();
+  failures = 0;
+  nextAttemptAt = 0;
+  retryAfterAt = 0;
+  rejected = false;
+  now;
+  fetcher;
+  get signal() {
+    return this.lifetime.signal;
+  }
+  get owner() {
+    return this.session?.sessionId;
+  }
+  async restore() {
+    const signal = this.signal;
+    this.restored ??= (async () => {
+      try {
+        const value = await this.options.store.getAnonymousSession(this.key);
+        signal.throwIfAborted();
+        this.session = value ? parseSession(JSON.parse(value)) : void 0;
+      } catch {
+      }
+    })();
+    await this.restored;
+    signal.throwIfAborted();
+  }
+  async token() {
+    const signal = this.signal;
+    await this.restore();
+    if (this.session && Date.parse(this.session.expiresAt) <= this.now()) {
+      throw new GuestSessionError("expired");
+    }
+    if (this.rejected) throw new GuestSessionError("rejected");
+    if (!this.session || Date.parse(this.session.expiresAt) - this.now() < 7 * 864e5) {
+      if (this.now() >= Math.max(this.nextAttemptAt, this.retryAfterAt)) {
+        if (!this.pending) {
+          const pending = this.exchange();
+          this.pending = pending;
+          void pending.finally(() => {
+            if (this.pending === pending) this.pending = void 0;
+          }).catch(() => void 0);
+        }
+        await this.pending;
+      }
+    }
+    signal.throwIfAborted();
+    if (!this.session) throw new GuestSessionError("temporary");
+    if (this.rejected) throw new GuestSessionError("rejected");
+    if (Date.parse(this.session.expiresAt) <= this.now()) throw new GuestSessionError("expired");
+    return this.session.token;
+  }
+  /** A receiver's 401 cannot cause transparent identity replacement. */
+  reject() {
+    this.rejected = true;
+  }
+  async retry() {
+    this.failures = 0;
+    this.nextAttemptAt = 0;
+    await this.token();
+  }
+  async startNew() {
+    await this.restore();
+    this.cancelPending();
+    this.session = void 0;
+    this.rejected = false;
+    this.failures = 0;
+    this.nextAttemptAt = 0;
+    await this.token();
+  }
+  dispose() {
+    this.lifetime.abort();
+  }
+  /** Cancel stale work without losing a bearer already held in memory. */
+  cancelPending() {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    this.pending = void 0;
+    this.restored = this.session ? Promise.resolve() : void 0;
+  }
+  async exchange() {
+    const signal = this.signal;
+    const previous = this.session;
+    const endpoint = trustedUrl(this.options.controlPlaneUrl);
+    endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/auth/anonymous-sessions";
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 1e4);
+    try {
+      const response = await this.fetcher(endpoint, {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        headers: previous ? { Authorization: `Bearer ${previous.token}` } : {},
+        signal: AbortSignal.any([signal, timeout.signal])
+      });
+      signal.throwIfAborted();
+      if (response.status === 429) {
+        const value = response.headers.get("Retry-After") ?? "";
+        const deadline = /^\d+$/.test(value) ? this.now() + Number(value) * 1e3 : Date.parse(value);
+        this.retryAfterAt = Number.isFinite(deadline) ? Math.max(this.now(), deadline) : this.now() + 6e4;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        signal.throwIfAborted();
+        if (response.status === 401 && previous) this.rejected = true;
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          this.nextAttemptAt = Infinity;
+        }
+        throw new GuestSessionError("temporary");
+      }
+      const data = await response.json();
+      signal.throwIfAborted();
+      const next = parseSession({ ...data, version: 1 });
+      if (!next || Date.parse(next.expiresAt) <= this.now() || previous && previous.sessionId !== next.sessionId) {
+        throw new GuestSessionError("temporary");
+      }
+      this.session = next;
+      this.failures = 0;
+      this.nextAttemptAt = 0;
+      this.retryAfterAt = 0;
+      this.writes = this.writes.then(async () => {
+        if (!signal.aborted) {
+          await this.options.store.setAnonymousSession(this.key, JSON.stringify(next));
+        }
+      }).catch(() => {
+      });
+      await this.writes;
+    } catch {
+      signal.throwIfAborted();
+      if (this.nextAttemptAt !== Infinity) {
+        this.nextAttemptAt = this.now() + ([1e3, 5e3, 3e4][this.failures] ?? 3e5);
+        this.failures = this.failures >= 3 ? 0 : this.failures + 1;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
+
 // src/lib/credentialErrors.ts
 var CredentialDestinationError = class extends Error {
   constructor(source, trustedOrigin, requestedOrigin, includesUserInfo = false) {
@@ -59567,6 +59929,607 @@ var CredentialDestinationError = class extends Error {
   trustedOrigin;
   requestedOrigin;
 };
+
+// src/lib/sourceCredentials.ts
+function registryTokenScopes(token, origin) {
+  let account = token;
+  let workspace = token;
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    if (typeof claims.sub === "string") {
+      account = `${claims.iss}:${claims.sub}`;
+      workspace = JSON.stringify([claims.iss, claims.sub, claims.org_id]);
+    }
+  } catch {
+  }
+  return {
+    owner: "account:" + hashValue(origin ? `${origin}:${account}` : account),
+    workspace: createHash2("sha256").update(workspace).digest("hex")
+  };
+}
+var SourceCredentials = class {
+  constructor(options2) {
+    this.options = options2;
+    this.fetcher = options2.fetch ?? fetch;
+  }
+  options;
+  guests = /* @__PURE__ */ new Map();
+  owners = /* @__PURE__ */ new Map();
+  lifetime = new AbortController();
+  fetcher;
+  get signal() {
+    return this.lifetime.signal;
+  }
+  isRegistry(source) {
+    return source.type === "registry" && normalizeSourceUrl(source.url) === normalizeSourceUrl(getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+  }
+  explicitHeaders(source) {
+    const headers = new Headers(isTransientAgentSource(source) ? this.options.cli.headers : {});
+    if (isTransientAgentSource(source) && this.options.cli.token) {
+      headers.set("Authorization", `Bearer ${this.options.cli.token}`);
+    }
+    return headers;
+  }
+  guest(source) {
+    if (source.type === "registry" || this.explicitHeaders(source).has("Authorization")) {
+      throw new Error("This source does not use a guest session.");
+    }
+    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
+    let guest = this.guests.get(key);
+    if (!guest) {
+      guest = new AnonymousSession({
+        controlPlaneUrl: getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin),
+        environmentId: this.options.environmentId,
+        sourceId: source.sourceKey,
+        destinationOrigin: trustedUrl(source.url).origin,
+        store: this.options.store ?? defaultCredentialStore,
+        fetch: this.fetcher
+      });
+      this.guests.set(key, guest);
+    }
+    return guest;
+  }
+  /** Non-secret cache namespace, never used as an authorization assertion. */
+  owner(source) {
+    return this.owners.get(source.sourceKey);
+  }
+  async startNew(source) {
+    const guest = this.guest(source);
+    this.cancelPending();
+    await guest.startNew();
+  }
+  async retry(source) {
+    await this.guest(source).retry();
+  }
+  cancelSource(source) {
+    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
+    this.guests.get(key)?.cancelPending();
+  }
+  /** Pin credentials to the source origin and a discovered agent to its workspace login. */
+  fetch(source, signal, expectedWorkspace) {
+    const destination = trustedUrl(source.url).origin;
+    const epoch = this.signal;
+    return async (input, init) => {
+      const request = input instanceof Request ? input : void 0;
+      const url = new URL(request?.url ?? String(input));
+      if (url.origin !== destination || url.username || url.password) {
+        throw new CredentialDestinationError(
+          source,
+          destination,
+          url.origin,
+          Boolean(url.username || url.password)
+        );
+      }
+      const signals = [epoch, signal, init?.signal, request?.signal].filter(
+        (value) => !!value
+      );
+      let lifetime = AbortSignal.any(signals);
+      lifetime.throwIfAborted();
+      const explicit = this.explicitHeaders(source);
+      const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
+      let guest;
+      if (this.isRegistry(source)) {
+        const token = await this.options.accountToken();
+        lifetime.throwIfAborted();
+        if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
+        const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin && getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+        if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
+          throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
+        }
+        headers.set("Authorization", `Bearer ${token}`);
+        this.owners.set(source.sourceKey, scopes.owner);
+      } else if (source.type === "registry") {
+        throw new Error("Account credentials are restricted to the selected control-plane registry.");
+      } else if (explicit.has("Authorization")) {
+        this.owners.set(source.sourceKey, `explicit:${hashValue(explicit.get("Authorization"))}`);
+      } else {
+        guest = this.guest(source);
+        lifetime = AbortSignal.any([lifetime, guest.signal]);
+        const token = await guest.token();
+        lifetime.throwIfAborted();
+        headers.set("Authorization", `Bearer ${token}`);
+        this.owners.set(source.sourceKey, `guest:${guest.owner}`);
+      }
+      lifetime.throwIfAborted();
+      const response = await this.fetcher(input, {
+        ...init,
+        headers,
+        credentials: "omit",
+        redirect: "error",
+        signal: lifetime
+      });
+      lifetime.throwIfAborted();
+      if (response.status === 401) {
+        await response.body?.cancel();
+        lifetime.throwIfAborted();
+        if (guest) {
+          guest.reject();
+          await guest.token();
+        }
+        throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
+      }
+      return response;
+    };
+  }
+  /** Login/source switches retire outstanding requests, not stored guests. */
+  cancelPending() {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    for (const guest of this.guests.values()) guest.cancelPending();
+  }
+  dispose() {
+    this.lifetime.abort();
+    for (const guest of this.guests.values()) guest.dispose();
+  }
+};
+
+// src/lib/authConfig.ts
+function isObject3(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function readString(value, key, path8) {
+  const next = value[key];
+  if (typeof next !== "string" || !next.trim()) {
+    throw new Error(`Invalid CLI auth config: missing ${path8}`);
+  }
+  return next;
+}
+function readBoolean(value, key, path8) {
+  const next = value[key];
+  if (typeof next !== "boolean") {
+    throw new Error(`Invalid CLI auth config: missing ${path8}`);
+  }
+  return next;
+}
+function parseCliAuthConfig(value) {
+  if (!isObject3(value)) {
+    throw new Error("Invalid CLI auth config: expected object response");
+  }
+  const authProvider = readString(value, "authProvider", "authProvider");
+  const authMode = readString(value, "authMode", "authMode");
+  if (authProvider !== "workos") {
+    throw new Error(`Unsupported CLI auth provider: ${authProvider}`);
+  }
+  if (authMode !== "cliDevice") {
+    throw new Error(`Unsupported CLI auth mode: ${authMode}`);
+  }
+  const workos = value.workos;
+  if (!isObject3(workos)) {
+    throw new Error("Invalid CLI auth config: missing workos");
+  }
+  return {
+    apiBaseUrl: readString(value, "apiBaseUrl", "apiBaseUrl"),
+    authProvider,
+    authMode,
+    workos: {
+      clientId: readString(workos, "clientId", "workos.clientId"),
+      issuer: readString(workos, "issuer", "workos.issuer"),
+      deviceAuthorizationUrl: readString(
+        workos,
+        "deviceAuthorizationUrl",
+        "workos.deviceAuthorizationUrl"
+      ),
+      tokenUrl: readString(workos, "tokenUrl", "workos.tokenUrl"),
+      refreshTokenUrl: readString(
+        workos,
+        "refreshTokenUrl",
+        "workos.refreshTokenUrl"
+      ),
+      supportsDirectRefresh: readBoolean(
+        workos,
+        "supportsDirectRefresh",
+        "workos.supportsDirectRefresh"
+      )
+    }
+  };
+}
+async function fetchCliAuthConfig(environmentId, fetchImpl = fetch, controlPlaneOrigin) {
+  const url = getAuthConfigUrl(environmentId, controlPlaneOrigin);
+  const response = await fetchImpl(url);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch CLI auth config from ${url}: ${response.status}`);
+  }
+  return parseCliAuthConfig(await response.json());
+}
+
+// src/lib/workosSessionState.ts
+var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
+import { createHash as createHash3, randomUUID as randomUUID4 } from "crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
+import path4 from "path";
+function digest(value) {
+  return createHash3("sha256").update(value).digest("hex");
+}
+async function withWorkOSSessionState(profile, work) {
+  const directory = path4.join(resolveAionConfigDirectory(), "workos-sessions");
+  await mkdir(directory, { recursive: true, mode: 448 });
+  const namespace = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "python" : "npm";
+  const file = path4.join(directory, `${digest(JSON.stringify([profile, namespace]))}.json`);
+  const release = await import_proper_lockfile.default.lock(file, {
+    realpath: false,
+    stale: 3e4,
+    retries: { retries: 75, minTimeout: 50, maxTimeout: 500 }
+  });
+  try {
+    return await work({
+      async organizationFor(token) {
+        try {
+          const binding = JSON.parse(await readFile(file, "utf8"));
+          if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string") {
+            throw new Error("Invalid workspace binding");
+          }
+          return binding.tokenHashes.includes(digest(token)) ? binding.organizationId : void 0;
+        } catch (error) {
+          if (error.code === "ENOENT") return void 0;
+          throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
+        }
+      },
+      async save(token, organizationId, previousToken) {
+        if (!organizationId) {
+          await rm(file, { force: true });
+          return;
+        }
+        const tokenHashes = [digest(token)];
+        if (previousToken && previousToken !== token) tokenHashes.push(digest(previousToken));
+        const temporary = `${file}.${randomUUID4()}.tmp`;
+        try {
+          await writeFile(temporary, JSON.stringify({ tokenHashes, organizationId }), { mode: 384 });
+          await rename(temporary, file);
+        } finally {
+          await rm(temporary, { force: true });
+        }
+      }
+    });
+  } finally {
+    await release();
+  }
+}
+
+// src/lib/workosAuth.ts
+var DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
+var REFRESH_TOKEN_GRANT_TYPE = "refresh_token";
+var DEFAULT_POLL_INTERVAL_SECONDS = 5;
+var SLOW_DOWN_INCREMENT_SECONDS = 5;
+var REFRESH_SKEW_SECONDS = 60;
+var accessTokenCache = /* @__PURE__ */ new Map();
+function cacheKey(id, origin) {
+  return JSON.stringify([id, getControlPlaneApiBaseUrl(id, origin)]);
+}
+function originArgs(id, origin) {
+  const normalized = normalizeControlPlaneOrigin(id, origin);
+  return normalized ? [normalized] : [];
+}
+function wait(ms) {
+  return new Promise((resolve3) => {
+    setTimeout(resolve3, ms);
+  });
+}
+function requireString(value, name) {
+  if (!value) {
+    throw new Error(`WorkOS response was missing ${name}`);
+  }
+  return value;
+}
+function decodeJwtPayload(token) {
+  const [, payload] = token.split(".");
+  if (!payload) {
+    return void 0;
+  }
+  try {
+    const decoded = Buffer.from(payload, "base64url").toString("utf8");
+    const value = JSON.parse(decoded);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function getAccessTokenExpiresAt(accessToken, expiresIn) {
+  if (typeof expiresIn === "number") {
+    return Date.now() + expiresIn * 1e3;
+  }
+  const exp = decodeJwtPayload(accessToken)?.exp;
+  return typeof exp === "number" ? exp * 1e3 : void 0;
+}
+function normalizeTokenResponse(response) {
+  const accessToken = requireString(
+    response.access_token ?? response.accessToken,
+    "access token"
+  );
+  const refreshToken = response.refresh_token ?? response.refreshToken;
+  const expiresIn = response.expires_in ?? response.expiresIn;
+  const expiresAt = getAccessTokenExpiresAt(accessToken, expiresIn);
+  return {
+    accessToken,
+    refreshToken: requireString(refreshToken, "refresh token"),
+    ...typeof expiresAt === "number" ? { expiresAt } : {}
+  };
+}
+function tokenNeedsRefresh(session) {
+  if (!session.expiresAt) {
+    return false;
+  }
+  return Date.now() >= session.expiresAt - REFRESH_SKEW_SECONDS * 1e3;
+}
+async function postJson(url, body, fetchImpl) {
+  return fetchImpl(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(body)
+  });
+}
+async function postForm(url, body, fetchImpl) {
+  return fetchImpl(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams(body)
+  });
+}
+async function readOAuthError(response) {
+  try {
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
+async function requestDeviceAuthorization(config, fetchImpl) {
+  const response = await postJson(
+    config.workos.deviceAuthorizationUrl,
+    { client_id: config.workos.clientId },
+    fetchImpl
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Failed to start WorkOS CLI login: ${response.status} ${response.statusText}`
+    );
+  }
+  const payload = await response.json();
+  return {
+    device_code: requireString(payload.device_code, "device code"),
+    user_code: requireString(payload.user_code, "user code"),
+    verification_uri: requireString(payload.verification_uri, "verification URI"),
+    expires_in: typeof payload.expires_in === "number" ? payload.expires_in : 300,
+    ...payload.verification_uri_complete ? { verification_uri_complete: payload.verification_uri_complete } : {},
+    ...typeof payload.interval === "number" ? { interval: payload.interval } : {}
+  };
+}
+async function pollForToken(config, deviceCode, expiresInSeconds, initialIntervalSeconds, callbacks, fetchImpl) {
+  let intervalSeconds = Math.max(1, initialIntervalSeconds);
+  const expiresAt = Date.now() + expiresInSeconds * 1e3;
+  while (Date.now() < expiresAt) {
+    await wait(intervalSeconds * 1e3);
+    const response = await postForm(
+      config.workos.tokenUrl,
+      {
+        grant_type: DEVICE_CODE_GRANT_TYPE,
+        device_code: deviceCode,
+        client_id: config.workos.clientId
+      },
+      fetchImpl
+    );
+    if (response.ok) {
+      return normalizeTokenResponse(await response.json());
+    }
+    const error = await readOAuthError(response);
+    switch (error.error) {
+      case "authorization_pending":
+        callbacks.onPending?.();
+        break;
+      case "slow_down":
+        intervalSeconds += SLOW_DOWN_INCREMENT_SECONDS;
+        callbacks.onSlowDown?.(intervalSeconds);
+        break;
+      case "access_denied":
+        throw new Error("WorkOS login was denied.");
+      case "expired_token":
+        throw new Error("WorkOS login expired before authorization completed.");
+      default:
+        throw new Error(
+          `WorkOS login failed: ${error.error_description ?? error.error ?? response.statusText}`
+        );
+    }
+  }
+  throw new Error("WorkOS login expired before authorization completed.");
+}
+async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
+  if (!config.workos.supportsDirectRefresh) {
+    throw new Error("This Aion API environment does not support direct CLI refresh.");
+  }
+  const response = await postForm(
+    config.workos.refreshTokenUrl,
+    {
+      grant_type: REFRESH_TOKEN_GRANT_TYPE,
+      refresh_token: refreshToken,
+      client_id: config.workos.clientId,
+      ...organizationId ? { organization_id: organizationId } : {}
+    },
+    fetchImpl
+  );
+  if (!response.ok) {
+    const error = await readOAuthError(response);
+    if (organizationId && [400, 401, 403].includes(response.status)) {
+      throw new Error(`WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`);
+    }
+    throw new Error(
+      `WorkOS token refresh failed: ${error.error_description ?? error.error ?? response.statusText}`
+    );
+  }
+  return normalizeTokenResponse(await response.json());
+}
+async function loginWithWorkOS(environmentId, callbacks = {}, options2 = {}) {
+  const controlPlaneOrigin = normalizeControlPlaneOrigin(environmentId, options2.controlPlaneOrigin);
+  const fetchImpl = options2.fetchImpl ?? fetch;
+  const credentialStore = options2.credentialStore ?? defaultCredentialStore;
+  const config = await fetchCliAuthConfig(environmentId, fetchImpl, controlPlaneOrigin);
+  const deviceAuthorization = await requestDeviceAuthorization(config, fetchImpl);
+  await callbacks.onDeviceAuthorization?.({
+    userCode: deviceAuthorization.user_code,
+    verificationUri: deviceAuthorization.verification_uri,
+    ...deviceAuthorization.verification_uri_complete ? { verificationUriComplete: deviceAuthorization.verification_uri_complete } : {},
+    expiresInSeconds: deviceAuthorization.expires_in
+  });
+  const session = await pollForToken(
+    config,
+    deviceAuthorization.device_code,
+    deviceAuthorization.expires_in,
+    deviceAuthorization.interval ?? DEFAULT_POLL_INTERVAL_SECONDS,
+    callbacks,
+    fetchImpl
+  );
+  const profile = cacheKey(environmentId, controlPlaneOrigin);
+  await withWorkOSSessionState(profile, async (state) => {
+    await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
+    await state.save(session.refreshToken);
+    accessTokenCache.set(profile, session);
+  });
+  return session;
+}
+async function withStoredWorkOSLogin(environmentId, options2, use16) {
+  const origin = normalizeControlPlaneOrigin(environmentId, options2.controlPlaneOrigin);
+  const profile = cacheKey(environmentId, origin);
+  const store = options2.credentialStore ?? defaultCredentialStore;
+  const args = originArgs(environmentId, origin);
+  const fetchImpl = options2.fetchImpl ?? fetch;
+  return withWorkOSSessionState(profile, async (state) => {
+    const stored = await store.getRefreshToken(environmentId, ...args);
+    if (!stored) return void 0;
+    const pin = await state.organizationFor(stored);
+    let refreshToken = stored;
+    let config;
+    async function rotate(requestedOrganization, retainedOrganization) {
+      config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
+      const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
+      try {
+        await state.save(next.refreshToken, retainedOrganization, refreshToken);
+      } finally {
+        accessTokenCache.delete(profile);
+        await store.setRefreshToken(environmentId, next.refreshToken, ...args);
+        refreshToken = next.refreshToken;
+      }
+      return next;
+    }
+    let session = accessTokenCache.get(profile);
+    if (!session || session.refreshToken !== stored || options2.forceRefresh || tokenNeedsRefresh(session)) {
+      session = await rotate(pin, pin);
+      if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+        throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
+      }
+      accessTokenCache.set(profile, session);
+    }
+    const currentAccessToken = session.accessToken;
+    const claim = decodeJwtPayload(currentAccessToken)?.org_id;
+    const currentOrganizationId = typeof claim === "string" ? claim : void 0;
+    return use16({
+      accessToken: currentAccessToken,
+      organizationId: currentOrganizationId,
+      async switchOrganization(organizationId, confirm) {
+        const next = await rotate(organizationId, pin ?? currentOrganizationId);
+        if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
+          throw new Error("WorkOS returned a token for a different organization.");
+        }
+        await confirm(next.accessToken);
+        await state.save(next.refreshToken, organizationId);
+        accessTokenCache.set(profile, next);
+      }
+    });
+  });
+}
+async function getStoredAccessToken(environmentId, options2 = {}) {
+  const cached = accessTokenCache.get(cacheKey(environmentId, options2.controlPlaneOrigin));
+  if (!options2.forceRefresh && cached && !tokenNeedsRefresh(cached)) {
+    return cached.accessToken;
+  }
+  return withStoredWorkOSLogin(environmentId, options2, async (login) => login.accessToken);
+}
+
+// src/workspace.ts
+function workspaceDescription(workspace) {
+  const name = workspaceLabel(workspace.name);
+  return name ? `${name} (${workspace.id})` : workspace.id;
+}
+async function loginWorkspaces(environmentId, selector, options2 = {}) {
+  const { controlPlaneOrigin, signal } = options2;
+  const graphQLUrl = getGraphQLHttpUrl(environmentId, controlPlaneOrigin);
+  const fetchImpl = options2.fetchImpl ?? fetch;
+  const graphQLFetch = (input, init) => fetchImpl(input, { ...init, redirect: "error", signal });
+  const result = await withStoredWorkOSLogin(environmentId, options2, async (login) => {
+    signal?.throwIfAborted();
+    const request = { environmentId, graphQLUrl, accessToken: login.accessToken, fetchImpl: graphQLFetch, logger: options2.logger };
+    const account = await fetchRegistryAccount(request);
+    signal?.throwIfAborted();
+    if (selector === void 0) return account;
+    const workspace = resolveWorkspace(account, { selector });
+    let activeToken = login.accessToken;
+    if (workspace.id !== account.activeWorkspaceId || !login.organizationId) {
+      options2.onSwitching?.(`Switching to ${workspaceDescription(workspace)}...`);
+      const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
+      signal?.throwIfAborted();
+      await login.switchOrganization(organizationId, async (accessToken) => {
+        const confirmed = await runLoginBootstrap({ ...request, accessToken });
+        signal?.throwIfAborted();
+        if (confirmed.activeOrganizationId !== workspace.id) {
+          throw new Error("Aion could not confirm the new token for the requested workspace.");
+        }
+        activeToken = accessToken;
+      });
+    }
+    const activeAccount = { ...account, activeWorkspaceId: workspace.id };
+    options2.onSelected?.({
+      account: activeAccount,
+      workspace,
+      credentialWorkspace: registryTokenScopes(activeToken).workspace,
+      accountScope: registryAccountScope(environmentId, account.userId, controlPlaneOrigin)
+    });
+    return activeAccount;
+  });
+  if (!result) throw new Error(`${loginInstruction()} before choosing a workspace.`);
+  return result;
+}
+async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
+  const { settings } = loadChatSettings(settingsPath);
+  const environmentId = settings.selectedEnvironment;
+  const account = await loginWorkspaces(environmentId, selector, {
+    ...auth,
+    controlPlaneOrigin: settings.environments[environmentId].controlPlaneOrigin,
+    onSwitching: (message) => console.error(message),
+    onSelected: ({ accountScope, workspace }) => {
+      const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, { accountScope, id: workspace.id }), settingsPath);
+      if (warning) throw new Error(`${workspaceDescription(workspace)} is active, but the chat preference could not be saved. ${warning}`);
+    }
+  });
+  if (selector !== void 0) return `${workspaceDescription(resolveWorkspace(account))} is your active workspace.`;
+  if (!account.workspaces.length) return "No workspaces are available for this login.";
+  const lines = account.workspaces.map(
+    ({ id, name }) => `${workspaceLabel(name)}  ${id}${id === account.activeWorkspaceId ? "  (current)" : ""}`
+  );
+  if (!account.workspaces.some(({ id }) => id === account.activeWorkspaceId)) {
+    lines.push("Aion could not confirm the current workspace.");
+  }
+  return lines.join("\n");
+}
 
 // src/lib/agents/discovery.ts
 var MANIFEST_PATH = "/.well-known/manifest.json";
@@ -59872,14 +60835,11 @@ async function fetchRegistryIdentitiesWithToken(source, accessToken, options2) {
     throw new RegistryLookupError("Workspace membership lookup failed", error);
   }
   const accountScope = registryAccountScope(options2.environmentId, account.userId, options2.controlPlaneOrigin);
-  const workspace = resolveWorkspace(account, {
-    selector: options2.workspaceSelector,
-    savedWorkspaceId: options2.registryPreferences?.[accountScope]?.workspaceId
-  });
+  const workspace = resolveWorkspace(account);
   try {
     return {
       identities: await fetchRegistryAgentIdentities({ ...request, organizationId: workspace.id }),
-      registry: { account, workspace, accountScope }
+      registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(accessToken).workspace }
     };
   } catch (error) {
     throw new RegistryLookupError(`Agent catalog lookup failed for workspace "${workspace.name}" (${workspace.id})`, error, account);
@@ -60171,22 +61131,22 @@ function selectDiscoveredAgent(agents, options2) {
 
 // src/lib/agents/sessionStore.ts
 import { chmodSync, mkdirSync as mkdirSync4, readFileSync as readFileSync5, readdirSync as readdirSync2, writeFileSync as writeFileSync3 } from "fs";
-import path4 from "path";
+import path5 from "path";
 function resolveSessionsDirectory(env3 = process.env, homeDirectory) {
-  return path4.join(resolveAionConfigDirectory(env3, homeDirectory), "sessions");
+  return path5.join(resolveAionConfigDirectory(env3, homeDirectory), "sessions");
 }
 function safeSessionPathSegment(value) {
   return `${slugKey(value)}-${hashValue(value).slice(0, 8)}`;
 }
 function resolveAgentSessionsDirectory(environment, agentKey, sessionsDirectory = resolveSessionsDirectory()) {
-  return path4.join(
+  return path5.join(
     sessionsDirectory,
     safeSessionPathSegment(environment),
     safeSessionPathSegment(agentKey)
   );
 }
 function resolveSessionFilePath(environment, agentKey, contextId, sessionsDirectory = resolveSessionsDirectory()) {
-  return path4.join(
+  return path5.join(
     resolveAgentSessionsDirectory(environment, agentKey, sessionsDirectory),
     `${safeSessionPathSegment(contextId)}.json`
   );
@@ -60199,7 +61159,7 @@ function readSessionFile(filePath) {
   }
 }
 function writePrivateSessionFile(filePath, contents) {
-  mkdirSync4(path4.dirname(filePath), { recursive: true, mode: 448 });
+  mkdirSync4(path5.dirname(filePath), { recursive: true, mode: 448 });
   writeFileSync3(filePath, contents, { encoding: "utf8", mode: 384 });
   chmodSync(filePath, 384);
 }
@@ -60316,7 +61276,7 @@ var ChatOperationGate = class {
 };
 
 // src/lib/responseAnswer.ts
-import { randomUUID as randomUUID4 } from "crypto";
+import { randomUUID as randomUUID5 } from "crypto";
 
 // src/lib/messageDisplay.ts
 function formatRawPart(part) {
@@ -60378,7 +61338,7 @@ function isConversationMessage(message) {
 var ResponseAnswer = class {
   constructor(requestMessageId) {
     this.requestMessageId = requestMessageId;
-    this.entryId = `answer:${requestMessageId ?? randomUUID4()}`;
+    this.entryId = `answer:${requestMessageId ?? randomUUID5()}`;
   }
   requestMessageId;
   entryId;
@@ -60711,889 +61671,13 @@ async function startPushNotificationServer(receiverUrl, onEvent) {
   };
 }
 
-// src/lib/authConfig.ts
-function isObject3(value) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-function readString(value, key, path8) {
-  const next = value[key];
-  if (typeof next !== "string" || !next.trim()) {
-    throw new Error(`Invalid CLI auth config: missing ${path8}`);
-  }
-  return next;
-}
-function readBoolean(value, key, path8) {
-  const next = value[key];
-  if (typeof next !== "boolean") {
-    throw new Error(`Invalid CLI auth config: missing ${path8}`);
-  }
-  return next;
-}
-function parseCliAuthConfig(value) {
-  if (!isObject3(value)) {
-    throw new Error("Invalid CLI auth config: expected object response");
-  }
-  const authProvider = readString(value, "authProvider", "authProvider");
-  const authMode = readString(value, "authMode", "authMode");
-  if (authProvider !== "workos") {
-    throw new Error(`Unsupported CLI auth provider: ${authProvider}`);
-  }
-  if (authMode !== "cliDevice") {
-    throw new Error(`Unsupported CLI auth mode: ${authMode}`);
-  }
-  const workos = value.workos;
-  if (!isObject3(workos)) {
-    throw new Error("Invalid CLI auth config: missing workos");
-  }
-  return {
-    apiBaseUrl: readString(value, "apiBaseUrl", "apiBaseUrl"),
-    authProvider,
-    authMode,
-    workos: {
-      clientId: readString(workos, "clientId", "workos.clientId"),
-      issuer: readString(workos, "issuer", "workos.issuer"),
-      deviceAuthorizationUrl: readString(
-        workos,
-        "deviceAuthorizationUrl",
-        "workos.deviceAuthorizationUrl"
-      ),
-      tokenUrl: readString(workos, "tokenUrl", "workos.tokenUrl"),
-      refreshTokenUrl: readString(
-        workos,
-        "refreshTokenUrl",
-        "workos.refreshTokenUrl"
-      ),
-      supportsDirectRefresh: readBoolean(
-        workos,
-        "supportsDirectRefresh",
-        "workos.supportsDirectRefresh"
-      )
-    }
-  };
-}
-async function fetchCliAuthConfig(environmentId, fetchImpl = fetch, controlPlaneOrigin) {
-  const url = getAuthConfigUrl(environmentId, controlPlaneOrigin);
-  const response = await fetchImpl(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch CLI auth config from ${url}: ${response.status}`);
-  }
-  return parseCliAuthConfig(await response.json());
-}
-
-// src/lib/credentialStore.ts
-import { spawn as spawn3 } from "child_process";
-var SERVICE_NAME = "aion-chat";
-var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
-function accountName(environmentId, controlPlaneOrigin) {
-  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
-  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
-}
-function originField(environmentId, origin) {
-  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
-  return normalized ? { controlPlaneOrigin: normalized } : {};
-}
-function credentialError(action, error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(
-    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
-  );
-}
-async function loadKeyring() {
-  const packageName = "@napi-rs/keyring";
-  return import(packageName);
-}
-function parseCredentialHelperCommand(value) {
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch (error) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
-    );
-  }
-  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
-    );
-  }
-  return parsed;
-}
-function parseCredentialHelperResponse(value) {
-  if (!value.trim()) {
-    return {};
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error("Credential helper returned invalid JSON.");
-  }
-  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
-    throw new Error("Credential helper returned an invalid refreshToken value.");
-  }
-  return parsed;
-}
-var HelperCredentialStore = class {
-  command;
-  constructor(commandValue) {
-    this.command = parseCredentialHelperCommand(commandValue);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-    return response.refreshToken?.trim() || void 0;
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async getAnonymousSession(sessionKey) {
-    const response = await this.request({ action: "get-session", sessionKey });
-    return typeof response.session === "string" ? response.session : void 0;
-  }
-  async setAnonymousSession(sessionKey, session) {
-    await this.request({ action: "set-session", sessionKey, session });
-  }
-  request(request) {
-    const [executable, ...args] = this.command;
-    return new Promise((resolve3, reject) => {
-      const child = spawn3(executable, args, {
-        stdio: ["pipe", "pipe", "pipe"]
-      });
-      const timer = setTimeout(() => {
-        child.kill();
-        reject(new Error("Credential helper timed out."));
-      }, 1e4);
-      child.once("error", () => clearTimeout(timer));
-      child.once("close", () => clearTimeout(timer));
-      if (!child.stdin || !child.stdout || !child.stderr) {
-        reject(new Error("Credential helper did not expose standard streams."));
-        return;
-      }
-      let stdout = "";
-      let stderr = "";
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-      });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-      child.on("error", reject);
-      child.on("close", (code) => {
-        if (code !== 0) {
-          reject(
-            new Error(
-              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
-            )
-          );
-          return;
-        }
-        try {
-          resolve3(parseCredentialHelperResponse(stdout));
-        } catch (error) {
-          reject(error);
-        }
-      });
-      child.stdin.end(JSON.stringify(request));
-    });
-  }
-};
-var KeyringCredentialStore = class {
-  async getAnonymousSession(key) {
-    const { AsyncEntry } = await loadKeyring();
-    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
-  }
-  async setAnonymousSession(key, value) {
-    const { AsyncEntry } = await loadKeyring();
-    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      const token = await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).getPassword();
-      return token ?? void 0;
-    } catch (error) {
-      throw credentialError("read", error);
-    }
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
-        refreshToken
-      );
-    } catch (error) {
-      throw credentialError("store", error);
-    }
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).deletePassword();
-    } catch (error) {
-      throw credentialError("delete", error);
-    }
-  }
-};
-var keyringCredentialStore = new KeyringCredentialStore();
-function createDefaultCredentialStore(env3 = process.env) {
-  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
-  if (helperCommand) {
-    return new HelperCredentialStore(helperCommand);
-  }
-  return keyringCredentialStore;
-}
-var defaultCredentialStore = createDefaultCredentialStore();
-
-// src/lib/workosSessionState.ts
-var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
-import { createHash as createHash2, randomUUID as randomUUID5 } from "crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
-import path5 from "path";
-function digest(value) {
-  return createHash2("sha256").update(value).digest("hex");
-}
-async function withWorkOSSessionState(profile, work) {
-  const directory = path5.join(resolveAionConfigDirectory(), "workos-sessions");
-  await mkdir(directory, { recursive: true, mode: 448 });
-  const namespace = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "python" : "npm";
-  const file = path5.join(directory, `${digest(JSON.stringify([profile, namespace]))}.json`);
-  const release = await import_proper_lockfile.default.lock(file, {
-    realpath: false,
-    stale: 3e4,
-    retries: { retries: 75, minTimeout: 50, maxTimeout: 500 }
-  });
-  try {
-    return await work({
-      async organizationFor(token) {
-        try {
-          const binding = JSON.parse(await readFile(file, "utf8"));
-          if (!Array.isArray(binding?.tokenHashes) || typeof binding.organizationId !== "string") {
-            throw new Error("Invalid workspace binding");
-          }
-          return binding.tokenHashes.includes(digest(token)) ? binding.organizationId : void 0;
-        } catch (error) {
-          if (error.code === "ENOENT") return void 0;
-          throw new Error("Could not read the saved workspace for this session. Run aio login to sign in again.", { cause: error });
-        }
-      },
-      async save(token, organizationId, previousToken) {
-        if (!organizationId) {
-          await rm(file, { force: true });
-          return;
-        }
-        const tokenHashes = [digest(token)];
-        if (previousToken && previousToken !== token) tokenHashes.push(digest(previousToken));
-        const temporary = `${file}.${randomUUID5()}.tmp`;
-        try {
-          await writeFile(temporary, JSON.stringify({ tokenHashes, organizationId }), { mode: 384 });
-          await rename(temporary, file);
-        } finally {
-          await rm(temporary, { force: true });
-        }
-      }
-    });
-  } finally {
-    await release();
-  }
-}
-
-// src/lib/workosAuth.ts
-var DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
-var REFRESH_TOKEN_GRANT_TYPE = "refresh_token";
-var DEFAULT_POLL_INTERVAL_SECONDS = 5;
-var SLOW_DOWN_INCREMENT_SECONDS = 5;
-var REFRESH_SKEW_SECONDS = 60;
-var accessTokenCache = /* @__PURE__ */ new Map();
-function cacheKey(id, origin) {
-  return JSON.stringify([id, getControlPlaneApiBaseUrl(id, origin)]);
-}
-function originArgs(id, origin) {
-  const normalized = normalizeControlPlaneOrigin(id, origin);
-  return normalized ? [normalized] : [];
-}
-function wait(ms) {
-  return new Promise((resolve3) => {
-    setTimeout(resolve3, ms);
-  });
-}
-function requireString(value, name) {
-  if (!value) {
-    throw new Error(`WorkOS response was missing ${name}`);
-  }
-  return value;
-}
-function decodeJwtPayload(token) {
-  const [, payload] = token.split(".");
-  if (!payload) {
-    return void 0;
-  }
-  try {
-    const decoded = Buffer.from(payload, "base64url").toString("utf8");
-    const value = JSON.parse(decoded);
-    return value && typeof value === "object" && !Array.isArray(value) ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function getAccessTokenExpiresAt(accessToken, expiresIn) {
-  if (typeof expiresIn === "number") {
-    return Date.now() + expiresIn * 1e3;
-  }
-  const exp = decodeJwtPayload(accessToken)?.exp;
-  return typeof exp === "number" ? exp * 1e3 : void 0;
-}
-function normalizeTokenResponse(response) {
-  const accessToken = requireString(
-    response.access_token ?? response.accessToken,
-    "access token"
-  );
-  const refreshToken = response.refresh_token ?? response.refreshToken;
-  const expiresIn = response.expires_in ?? response.expiresIn;
-  const expiresAt = getAccessTokenExpiresAt(accessToken, expiresIn);
-  return {
-    accessToken,
-    refreshToken: requireString(refreshToken, "refresh token"),
-    ...typeof expiresAt === "number" ? { expiresAt } : {}
-  };
-}
-function tokenNeedsRefresh(session) {
-  if (!session.expiresAt) {
-    return false;
-  }
-  return Date.now() >= session.expiresAt - REFRESH_SKEW_SECONDS * 1e3;
-}
-async function postJson(url, body, fetchImpl) {
-  return fetchImpl(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body)
-  });
-}
-async function postForm(url, body, fetchImpl) {
-  return fetchImpl(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded"
-    },
-    body: new URLSearchParams(body)
-  });
-}
-async function readOAuthError(response) {
-  try {
-    return await response.json();
-  } catch {
-    return {};
-  }
-}
-async function requestDeviceAuthorization(config, fetchImpl) {
-  const response = await postJson(
-    config.workos.deviceAuthorizationUrl,
-    { client_id: config.workos.clientId },
-    fetchImpl
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to start WorkOS CLI login: ${response.status} ${response.statusText}`
-    );
-  }
-  const payload = await response.json();
-  return {
-    device_code: requireString(payload.device_code, "device code"),
-    user_code: requireString(payload.user_code, "user code"),
-    verification_uri: requireString(payload.verification_uri, "verification URI"),
-    expires_in: typeof payload.expires_in === "number" ? payload.expires_in : 300,
-    ...payload.verification_uri_complete ? { verification_uri_complete: payload.verification_uri_complete } : {},
-    ...typeof payload.interval === "number" ? { interval: payload.interval } : {}
-  };
-}
-async function pollForToken(config, deviceCode, expiresInSeconds, initialIntervalSeconds, callbacks, fetchImpl) {
-  let intervalSeconds = Math.max(1, initialIntervalSeconds);
-  const expiresAt = Date.now() + expiresInSeconds * 1e3;
-  while (Date.now() < expiresAt) {
-    await wait(intervalSeconds * 1e3);
-    const response = await postForm(
-      config.workos.tokenUrl,
-      {
-        grant_type: DEVICE_CODE_GRANT_TYPE,
-        device_code: deviceCode,
-        client_id: config.workos.clientId
-      },
-      fetchImpl
-    );
-    if (response.ok) {
-      return normalizeTokenResponse(await response.json());
-    }
-    const error = await readOAuthError(response);
-    switch (error.error) {
-      case "authorization_pending":
-        callbacks.onPending?.();
-        break;
-      case "slow_down":
-        intervalSeconds += SLOW_DOWN_INCREMENT_SECONDS;
-        callbacks.onSlowDown?.(intervalSeconds);
-        break;
-      case "access_denied":
-        throw new Error("WorkOS login was denied.");
-      case "expired_token":
-        throw new Error("WorkOS login expired before authorization completed.");
-      default:
-        throw new Error(
-          `WorkOS login failed: ${error.error_description ?? error.error ?? response.statusText}`
-        );
-    }
-  }
-  throw new Error("WorkOS login expired before authorization completed.");
-}
-async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
-  if (!config.workos.supportsDirectRefresh) {
-    throw new Error("This Aion API environment does not support direct CLI refresh.");
-  }
-  const response = await postForm(
-    config.workos.refreshTokenUrl,
-    {
-      grant_type: REFRESH_TOKEN_GRANT_TYPE,
-      refresh_token: refreshToken,
-      client_id: config.workos.clientId,
-      ...organizationId ? { organization_id: organizationId } : {}
-    },
-    fetchImpl
-  );
-  if (!response.ok) {
-    const error = await readOAuthError(response);
-    if (organizationId && [400, 401, 403].includes(response.status)) {
-      throw new Error("WorkOS could not authorize that workspace for this session. Run aio login and choose the workspace during sign-in.");
-    }
-    throw new Error(
-      `WorkOS token refresh failed: ${error.error_description ?? error.error ?? response.statusText}`
-    );
-  }
-  return normalizeTokenResponse(await response.json());
-}
-async function loginWithWorkOS(environmentId, callbacks = {}, options2 = {}) {
-  const controlPlaneOrigin = normalizeControlPlaneOrigin(environmentId, options2.controlPlaneOrigin);
-  const fetchImpl = options2.fetchImpl ?? fetch;
-  const credentialStore = options2.credentialStore ?? defaultCredentialStore;
-  const config = await fetchCliAuthConfig(environmentId, fetchImpl, controlPlaneOrigin);
-  const deviceAuthorization = await requestDeviceAuthorization(config, fetchImpl);
-  await callbacks.onDeviceAuthorization?.({
-    userCode: deviceAuthorization.user_code,
-    verificationUri: deviceAuthorization.verification_uri,
-    ...deviceAuthorization.verification_uri_complete ? { verificationUriComplete: deviceAuthorization.verification_uri_complete } : {},
-    expiresInSeconds: deviceAuthorization.expires_in
-  });
-  const session = await pollForToken(
-    config,
-    deviceAuthorization.device_code,
-    deviceAuthorization.expires_in,
-    deviceAuthorization.interval ?? DEFAULT_POLL_INTERVAL_SECONDS,
-    callbacks,
-    fetchImpl
-  );
-  const profile = cacheKey(environmentId, controlPlaneOrigin);
-  await withWorkOSSessionState(profile, async (state) => {
-    await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
-    await state.save(session.refreshToken);
-    accessTokenCache.set(profile, session);
-  });
-  return session;
-}
-async function withStoredWorkOSLogin(environmentId, options2, use16) {
-  const origin = normalizeControlPlaneOrigin(environmentId, options2.controlPlaneOrigin);
-  const profile = cacheKey(environmentId, origin);
-  const store = options2.credentialStore ?? defaultCredentialStore;
-  const args = originArgs(environmentId, origin);
-  const fetchImpl = options2.fetchImpl ?? fetch;
-  return withWorkOSSessionState(profile, async (state) => {
-    const stored = await store.getRefreshToken(environmentId, ...args);
-    if (!stored) return void 0;
-    const pin = await state.organizationFor(stored);
-    let refreshToken = stored;
-    let config;
-    async function rotate(requestedOrganization, retainedOrganization) {
-      config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
-      const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
-      try {
-        await state.save(next.refreshToken, retainedOrganization, refreshToken);
-      } finally {
-        accessTokenCache.delete(profile);
-        await store.setRefreshToken(environmentId, next.refreshToken, ...args);
-        refreshToken = next.refreshToken;
-      }
-      return next;
-    }
-    let session = accessTokenCache.get(profile);
-    if (!session || session.refreshToken !== stored || options2.forceRefresh || tokenNeedsRefresh(session)) {
-      session = await rotate(pin, pin);
-      if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
-        throw new Error("WorkOS returned a different workspace for this login. Run aio login to sign in again.");
-      }
-      accessTokenCache.set(profile, session);
-    }
-    const currentAccessToken = session.accessToken;
-    const claim = decodeJwtPayload(currentAccessToken)?.org_id;
-    const currentOrganizationId = typeof claim === "string" ? claim : void 0;
-    return use16({
-      accessToken: currentAccessToken,
-      organizationId: currentOrganizationId,
-      async switchOrganization(organizationId, confirm) {
-        const next = await rotate(organizationId, pin ?? currentOrganizationId);
-        if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
-          throw new Error("WorkOS returned a token for a different organization.");
-        }
-        await confirm(next.accessToken);
-        await state.save(next.refreshToken, organizationId);
-        accessTokenCache.set(profile, next);
-      }
-    });
-  });
-}
-async function getStoredAccessToken(environmentId, options2 = {}) {
-  const cached = accessTokenCache.get(cacheKey(environmentId, options2.controlPlaneOrigin));
-  if (!options2.forceRefresh && cached && !tokenNeedsRefresh(cached)) {
-    return cached.accessToken;
-  }
-  return withStoredWorkOSLogin(environmentId, options2, async (login) => login.accessToken);
-}
-
-// src/lib/anonymousSession.ts
-var GUEST_HISTORY_WARNING = "A new guest session will not have access to the previous session's conversations.";
-var GuestSessionError = class extends Error {
-  constructor(reason) {
-    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
-    this.reason = reason;
-    this.name = "GuestSessionError";
-  }
-  reason;
-};
-function trustedUrl(value) {
-  const url = new URL(value);
-  if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) {
-    throw new Error("Credential scope requires an absolute HTTP(S) URL.");
-  }
-  return url;
-}
-function anonymousSessionKey(scope) {
-  if (!scope.environmentId || !scope.sourceId) throw new Error("Missing session scope.");
-  return "aion-chat:anonymous-session:v1:" + [
-    trustedUrl(scope.controlPlaneUrl).href.replace(/\/$/, ""),
-    scope.environmentId,
-    scope.sourceId,
-    trustedUrl(scope.destinationOrigin).origin
-  ].map(encodeURIComponent).join(":");
-}
-function parseSession(value) {
-  if (!value || typeof value !== "object") return void 0;
-  const data = value;
-  if (data.version !== 1 || typeof data.sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(data.sessionId) || typeof data.token !== "string" || !data.token || /\s/.test(data.token) || data.token.length > 8192 || typeof data.expiresAt !== "string" || !data.expiresAt.endsWith("Z") || !Number.isFinite(Date.parse(data.expiresAt))) return void 0;
-  return data;
-}
-var AnonymousSession = class {
-  constructor(options2) {
-    this.options = options2;
-    this.key = anonymousSessionKey(options2);
-    this.now = options2.now ?? Date.now;
-    this.fetcher = options2.fetch ?? fetch;
-  }
-  options;
-  key;
-  session;
-  restored;
-  pending;
-  writes = Promise.resolve();
-  lifetime = new AbortController();
-  failures = 0;
-  nextAttemptAt = 0;
-  retryAfterAt = 0;
-  rejected = false;
-  now;
-  fetcher;
-  get signal() {
-    return this.lifetime.signal;
-  }
-  get owner() {
-    return this.session?.sessionId;
-  }
-  async restore() {
-    const signal = this.signal;
-    this.restored ??= (async () => {
-      try {
-        const value = await this.options.store.getAnonymousSession(this.key);
-        signal.throwIfAborted();
-        this.session = value ? parseSession(JSON.parse(value)) : void 0;
-      } catch {
-      }
-    })();
-    await this.restored;
-    signal.throwIfAborted();
-  }
-  async token() {
-    const signal = this.signal;
-    await this.restore();
-    if (this.session && Date.parse(this.session.expiresAt) <= this.now()) {
-      throw new GuestSessionError("expired");
-    }
-    if (this.rejected) throw new GuestSessionError("rejected");
-    if (!this.session || Date.parse(this.session.expiresAt) - this.now() < 7 * 864e5) {
-      if (this.now() >= Math.max(this.nextAttemptAt, this.retryAfterAt)) {
-        if (!this.pending) {
-          const pending = this.exchange();
-          this.pending = pending;
-          void pending.finally(() => {
-            if (this.pending === pending) this.pending = void 0;
-          }).catch(() => void 0);
-        }
-        await this.pending;
-      }
-    }
-    signal.throwIfAborted();
-    if (!this.session) throw new GuestSessionError("temporary");
-    if (this.rejected) throw new GuestSessionError("rejected");
-    if (Date.parse(this.session.expiresAt) <= this.now()) throw new GuestSessionError("expired");
-    return this.session.token;
-  }
-  /** A receiver's 401 cannot cause transparent identity replacement. */
-  reject() {
-    this.rejected = true;
-  }
-  async retry() {
-    this.failures = 0;
-    this.nextAttemptAt = 0;
-    await this.token();
-  }
-  async startNew() {
-    await this.restore();
-    this.cancelPending();
-    this.session = void 0;
-    this.rejected = false;
-    this.failures = 0;
-    this.nextAttemptAt = 0;
-    await this.token();
-  }
-  dispose() {
-    this.lifetime.abort();
-  }
-  /** Cancel stale work without losing a bearer already held in memory. */
-  cancelPending() {
-    this.lifetime.abort();
-    this.lifetime = new AbortController();
-    this.pending = void 0;
-    this.restored = this.session ? Promise.resolve() : void 0;
-  }
-  async exchange() {
-    const signal = this.signal;
-    const previous = this.session;
-    const endpoint = trustedUrl(this.options.controlPlaneUrl);
-    endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/auth/anonymous-sessions";
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 1e4);
-    try {
-      const response = await this.fetcher(endpoint, {
-        method: "POST",
-        credentials: "omit",
-        redirect: "error",
-        headers: previous ? { Authorization: `Bearer ${previous.token}` } : {},
-        signal: AbortSignal.any([signal, timeout.signal])
-      });
-      signal.throwIfAborted();
-      if (response.status === 429) {
-        const value = response.headers.get("Retry-After") ?? "";
-        const deadline = /^\d+$/.test(value) ? this.now() + Number(value) * 1e3 : Date.parse(value);
-        this.retryAfterAt = Number.isFinite(deadline) ? Math.max(this.now(), deadline) : this.now() + 6e4;
-      }
-      if (!response.ok) {
-        await response.body?.cancel();
-        signal.throwIfAborted();
-        if (response.status === 401 && previous) this.rejected = true;
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-          this.nextAttemptAt = Infinity;
-        }
-        throw new GuestSessionError("temporary");
-      }
-      const data = await response.json();
-      signal.throwIfAborted();
-      const next = parseSession({ ...data, version: 1 });
-      if (!next || Date.parse(next.expiresAt) <= this.now() || previous && previous.sessionId !== next.sessionId) {
-        throw new GuestSessionError("temporary");
-      }
-      this.session = next;
-      this.failures = 0;
-      this.nextAttemptAt = 0;
-      this.retryAfterAt = 0;
-      this.writes = this.writes.then(async () => {
-        if (!signal.aborted) {
-          await this.options.store.setAnonymousSession(this.key, JSON.stringify(next));
-        }
-      }).catch(() => {
-      });
-      await this.writes;
-    } catch {
-      signal.throwIfAborted();
-      if (this.nextAttemptAt !== Infinity) {
-        this.nextAttemptAt = this.now() + ([1e3, 5e3, 3e4][this.failures] ?? 3e5);
-        this.failures = this.failures >= 3 ? 0 : this.failures + 1;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-};
-
-// src/lib/sourceCredentials.ts
-var SourceCredentials = class {
-  constructor(options2) {
-    this.options = options2;
-    this.fetcher = options2.fetch ?? fetch;
-  }
-  options;
-  guests = /* @__PURE__ */ new Map();
-  owners = /* @__PURE__ */ new Map();
-  lifetime = new AbortController();
-  fetcher;
-  get signal() {
-    return this.lifetime.signal;
-  }
-  isRegistry(source) {
-    return source.type === "registry" && normalizeSourceUrl(source.url) === normalizeSourceUrl(getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
-  }
-  explicitHeaders(source) {
-    const headers = new Headers(isTransientAgentSource(source) ? this.options.cli.headers : {});
-    if (isTransientAgentSource(source) && this.options.cli.token) {
-      headers.set("Authorization", `Bearer ${this.options.cli.token}`);
-    }
-    return headers;
-  }
-  guest(source) {
-    if (source.type === "registry" || this.explicitHeaders(source).has("Authorization")) {
-      throw new Error("This source does not use a guest session.");
-    }
-    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
-    let guest = this.guests.get(key);
-    if (!guest) {
-      guest = new AnonymousSession({
-        controlPlaneUrl: getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin),
-        environmentId: this.options.environmentId,
-        sourceId: source.sourceKey,
-        destinationOrigin: trustedUrl(source.url).origin,
-        store: this.options.store ?? defaultCredentialStore,
-        fetch: this.fetcher
-      });
-      this.guests.set(key, guest);
-    }
-    return guest;
-  }
-  /** Non-secret cache namespace, never used as an authorization assertion. */
-  owner(source) {
-    return this.owners.get(source.sourceKey);
-  }
-  async startNew(source) {
-    const guest = this.guest(source);
-    this.cancelPending();
-    await guest.startNew();
-  }
-  async retry(source) {
-    await this.guest(source).retry();
-  }
-  cancelSource(source) {
-    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
-    this.guests.get(key)?.cancelPending();
-  }
-  /** Pins credentials to configured origin and refuses redirects/card pivots. */
-  fetch(source, signal) {
-    const destination = trustedUrl(source.url).origin;
-    const epoch = this.signal;
-    return async (input, init) => {
-      const request = input instanceof Request ? input : void 0;
-      const url = new URL(request?.url ?? String(input));
-      if (url.origin !== destination || url.username || url.password) {
-        throw new CredentialDestinationError(
-          source,
-          destination,
-          url.origin,
-          Boolean(url.username || url.password)
-        );
-      }
-      const signals = [epoch, signal, init?.signal, request?.signal].filter(
-        (value) => !!value
-      );
-      let lifetime = AbortSignal.any(signals);
-      lifetime.throwIfAborted();
-      const explicit = this.explicitHeaders(source);
-      const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
-      let guest;
-      if (this.isRegistry(source)) {
-        const token = await this.options.accountToken();
-        lifetime.throwIfAborted();
-        if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
-        headers.set("Authorization", `Bearer ${token}`);
-        let owner = token;
-        try {
-          const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
-          if (typeof claims.sub === "string") owner = `${claims.iss}:${claims.sub}`;
-        } catch {
-        }
-        if (this.options.controlPlaneOrigin) owner = `${getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin)}:${owner}`;
-        this.owners.set(source.sourceKey, `account:${hashValue(owner)}`);
-      } else if (source.type === "registry") {
-        throw new Error("Account credentials are restricted to the selected control-plane registry.");
-      } else if (explicit.has("Authorization")) {
-        this.owners.set(source.sourceKey, `explicit:${hashValue(explicit.get("Authorization"))}`);
-      } else {
-        guest = this.guest(source);
-        lifetime = AbortSignal.any([lifetime, guest.signal]);
-        const token = await guest.token();
-        lifetime.throwIfAborted();
-        headers.set("Authorization", `Bearer ${token}`);
-        this.owners.set(source.sourceKey, `guest:${guest.owner}`);
-      }
-      lifetime.throwIfAborted();
-      const response = await this.fetcher(input, {
-        ...init,
-        headers,
-        credentials: "omit",
-        redirect: "error",
-        signal: lifetime
-      });
-      lifetime.throwIfAborted();
-      if (response.status === 401) {
-        await response.body?.cancel();
-        lifetime.throwIfAborted();
-        if (guest) {
-          guest.reject();
-          await guest.token();
-        }
-        throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
-      }
-      return response;
-    };
-  }
-  /** Login/source switches retire outstanding requests, not stored guests. */
-  cancelPending() {
-    this.lifetime.abort();
-    this.lifetime = new AbortController();
-    for (const guest of this.guests.values()) guest.cancelPending();
-  }
-  dispose() {
-    this.lifetime.abort();
-    for (const guest of this.guests.values()) guest.dispose();
-  }
-};
-
 // src/app.tsx
 var import_jsx_runtime11 = __toESM(require_jsx_runtime(), 1);
 var NO_AGENT_MESSAGE_NOTICE = "Task completed with no agent message.";
 var NOTIFICATION_TTL_MS = 12e3;
+function sameRegistryWorkspace(left, right) {
+  return left?.accountScope === right?.accountScope && left?.workspace.id === right?.workspace.id && left?.credentialWorkspace === right?.credentialWorkspace;
+}
 function summarizeOptionsForLog(options2) {
   return {
     hasAgentEndpointUrl: Boolean(options2.url),
@@ -62094,12 +62178,12 @@ function ChatApp({ options: options2 }) {
       subtitle: command.subtitle,
       options: command.id === "workspace" ? (workspaceAccount?.workspaces ?? []).map((workspace) => ({
         value: workspace.id,
-        label: workspace.name + (registrySelection?.workspace.id === workspace.id ? " (current)" : ""),
+        label: (workspaceLabel(workspace.name) || workspace.id) + (workspaceAccount?.activeWorkspaceId === workspace.id ? " (current)" : ""),
         description: workspace.id
       })) : command.options,
       selectedIndex: selectedSlashSubmenuIndex
     };
-  }, [selectedSlashSubmenuIndex, slashSubmenuId, workspaceAccount, registrySelection]);
+  }, [selectedSlashSubmenuIndex, slashSubmenuId, workspaceAccount]);
   const agentSuggestions = (0, import_react44.useMemo)(() => {
     if (slashQuery !== void 0 || slashSubmenuId || !isCursorAtDraftEnd) {
       return [];
@@ -62159,10 +62243,17 @@ function ChatApp({ options: options2 }) {
       return Math.min(current, optionCount - 1);
     });
   }, [slashSubmenuId, workspaceAccount]);
+  const disconnectWorkspace = () => {
+    welcomeLifetimeRef.current.abort();
+    welcomeLifetimeRef.current = new AbortController();
+    connectionAbortRef.current?.abort();
+    setClientState(void 0);
+    connectedAgentKeyRef.current = void 0;
+    clearTranscript();
+  };
   const refreshAgentDiscovery = async ({
     announceExplicitSourceErrors = true,
     isClosed = () => false,
-    workspaceSelector,
     workspaceChange
   } = {}) => {
     discoveryLifetimeRef.current.abort();
@@ -62194,8 +62285,6 @@ function ChatApp({ options: options2 }) {
         {
           environmentId: selectedEnvironment,
           controlPlaneOrigin,
-          workspaceSelector,
-          registryPreferences: latestEnvironment.registryAccounts,
           controlPlaneAccessTokenProvider: (request) => getStoredAccessToken(selectedEnvironment, {
             forceRefresh: request?.forceRefresh,
             controlPlaneOrigin
@@ -62218,15 +62307,15 @@ function ChatApp({ options: options2 }) {
         appendNotification(discovery.errors.find((error) => error.source.type === "registry")?.error ?? "Workspace lookup failed. Please try again.");
         return void 0;
       }
-      const switchingScope = !!(workspaceChange || registrySelection) && (registrySelection?.accountScope !== discovery.registry?.accountScope || registrySelection?.workspace.id !== discovery.registry?.workspace.id);
-      if (switchingScope) {
-        welcomeLifetimeRef.current.abort();
-        welcomeLifetimeRef.current = new AbortController();
-        connectionAbortRef.current?.abort();
-        setClientState(void 0);
-        connectedAgentKeyRef.current = void 0;
-        clearTranscript();
+      if (workspaceChange?.confirmed && !sameRegistryWorkspace(workspaceChange.confirmed, discovery.registry)) {
+        disconnectWorkspace();
+        setDiscoveredAgents([]);
+        setRegistrySelection(void 0);
+        appendNotification("The active login changed during agent discovery. Use /workspace to reconnect.");
+        return void 0;
       }
+      const switchingScope = !!(workspaceChange || registrySelection) && !sameRegistryWorkspace(workspaceChange?.confirmed ?? registrySelection, discovery.registry);
+      if (switchingScope) disconnectWorkspace();
       setRegistrySelection(discovery.registry);
       setWorkspaceAccount(discovery.workspaceAccount);
       if (discovery.workspaceAccount && !discovery.registry) setSlashSubmenuId("workspace");
@@ -62279,7 +62368,7 @@ function ChatApp({ options: options2 }) {
         credentialScope: credentials.owner(agent.source)
       })?.agentKey === currentEnvironment.selectedAgentKey) : void 0;
       const savedDirect = discovery.agents.find((agent) => agent.source.type !== "registry" && agent.agentKey === currentEnvironment.selectedAgentKey);
-      const registryOnly = workspaceChange && workspaceChange.requireRegistry !== false || workspaceSelector !== void 0 || discovery.workspaceAccount && !discovery.registry;
+      const registryOnly = workspaceChange && workspaceChange.requireRegistry !== false || discovery.workspaceAccount && !discovery.registry;
       const candidates = registryOnly ? discovery.agents.filter((agent) => agent.source.type === "registry") : discovery.agents;
       const nextSelected = selectDiscoveredAgent(candidates, {
         requestedAgentId: options2.agentId,
@@ -62400,7 +62489,7 @@ ${JSON.stringify(
           ...options2,
           headers: {},
           token: void 0,
-          fetchImpl: credentials.fetch(selectedAgent.source, connectionSignal),
+          fetchImpl: credentials.fetch(selectedAgent.source, connectionSignal, selectedAgent.registry?.credentialWorkspace),
           url: selectedAgent.connectionUrl,
           agentId: selectedAgent.connectionAgentId
         });
@@ -62488,6 +62577,7 @@ ${JSON.stringify(
     selectedAgent?.agentKey,
     selectedAgent?.connectionUrl,
     selectedAgent?.connectionAgentId,
+    selectedAgent?.registry?.credentialWorkspace,
     selectedAgent?.source.sourceKey,
     selectedAgent?.source.url,
     selectedAgent?.source.type,
@@ -62837,36 +62927,48 @@ ${JSON.stringify(
     if (!transition) return;
     const { operation, finish } = transition;
     try {
-      if (selector !== void 0) {
-        await refreshAgentDiscovery({ workspaceSelector: selector, workspaceChange: { operation, finish } });
-      } else {
-        const signal = AbortSignal.any([operation.signal, credentials.signal]);
-        const token = await getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin });
-        if (signal.aborted) return;
-        if (!token) {
-          appendNotification("Use /login before choosing a workspace.");
-          return;
+      const signal = AbortSignal.any([operation.signal, credentials.signal]);
+      let confirmed;
+      const account = await loginWorkspaces(selectedEnvironment, selector, {
+        controlPlaneOrigin,
+        signal,
+        logger: chatSessionLogger,
+        onSwitching: appendNotification,
+        onSelected(selection) {
+          if (signal.aborted) return;
+          confirmed = selection;
+          if (!sameRegistryWorkspace(registrySelection, selection)) {
+            disconnectWorkspace();
+            setDiscoveredAgents([]);
+            setSelectedAgentKey(void 0);
+            setSelectedAgentId(void 0);
+          }
+          setRegistrySelection(selection);
+          setWorkspaceAccount(selection.account);
+          persistSettings(selectLoginWorkspace(chatSettingsRef.current, selectedEnvironment, {
+            accountScope: selection.accountScope,
+            id: selection.workspace.id
+          }));
+          appendNotification(`${workspaceLabel(selection.workspace.name) || selection.workspace.id} is your active workspace.`);
         }
-        const account = await fetchRegistryAccount({
-          environmentId: selectedEnvironment,
-          accessToken: token,
-          graphQLUrl: getGraphQLHttpUrl(selectedEnvironment, controlPlaneOrigin),
-          fetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin), signal),
-          logger: chatSessionLogger
-        });
-        if (signal.aborted) return;
+      });
+      if (signal.aborted) return;
+      if (confirmed) {
+        await refreshAgentDiscovery({ workspaceChange: { operation, finish, confirmed } });
+      } else {
         setWorkspaceAccount(account);
         setSelectedSlashSubmenuIndex(0);
         setSlashSubmenuId("workspace");
         if (!account.workspaces.length) appendNotification("No accessible workspaces were returned for this account.");
       }
     } catch (error) {
-      if (!operation.signal.aborted) appendNotification(`Workspace lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+      if (!operation.signal.aborted) appendNotification(`Workspace selection failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       if (workspaceConnectionRef.current?.operation !== operation) finish();
     }
   };
   const runLoginSlashCommand = async () => {
+    if (operationGate.kind === "workspace") operationGate.cancel();
     appendSystem(`Starting Aion login for ${selectedEnvironment}.`);
     chatSessionLogger.info("auth.login.started", {
       environmentId: selectedEnvironment
@@ -64236,7 +64338,7 @@ async function runHeadless(options2, dependencies = {}) {
       token: void 0,
       url: selectedAgent.connectionUrl,
       agentId: selectedAgent.connectionAgentId,
-      fetchImpl: credentials.fetch(selectedAgent.source)
+      fetchImpl: credentials.fetch(selectedAgent.source, void 0, selectedAgent.registry?.credentialWorkspace)
     });
     const parts = await buildMessagePartsImpl(options2.message ?? "");
     const pushConfig = options2.pushNotifications ? createPushNotificationConfig(options2.pushReceiver) : void 0;
@@ -64303,7 +64405,7 @@ import { parseArgs as parseArgs2, stripVTControlCharacters as stripVTControlChar
 import { createInterface as createInterface2 } from "readline/promises";
 
 // src/skills/catalog.ts
-import { createHash as createHash3 } from "crypto";
+import { createHash as createHash4 } from "crypto";
 
 // node_modules/fflate/esm/index.mjs
 import { createRequire } from "module";
@@ -64793,7 +64895,7 @@ var uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 var canonical = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 var maxArchive = 20 * 1024 * 1024;
 var maxExpanded = 64 * 1024 * 1024;
-var digest2 = (bytes) => createHash3("sha256").update(bytes).digest("hex");
+var digest2 = (bytes) => createHash4("sha256").update(bytes).digest("hex");
 function validName(name) {
   return typeof name === "string" && name.length <= 64 && canonical.test(name);
 }
@@ -64906,7 +65008,7 @@ async function connectCatalog() {
     return new SkillCatalog(origin, apiKey, digest2(Buffer.from(apiKey)));
   }
   const token = await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
-  if (!token) throw new Error("Sign in with aio login or the login command inside aion chat.");
+  if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
   const account = await fetchRegistryAccount({
     environmentId: env3,
     accessToken: token,
@@ -65353,48 +65455,6 @@ async function runSkills(argv) {
     await local.report(catalog, registry);
     if (unavailable.length) throw new Error(`Could not update: ${unavailable.join(", ")}.`);
   });
-}
-
-// src/workspace.ts
-async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
-  const { settings } = loadChatSettings(settingsPath);
-  const environmentId = settings.selectedEnvironment;
-  const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
-  const graphQLUrl = getGraphQLHttpUrl(environmentId, controlPlaneOrigin);
-  const output = await withStoredWorkOSLogin(environmentId, { ...auth, controlPlaneOrigin }, async (login) => {
-    const request = { environmentId, graphQLUrl, accessToken: login.accessToken, fetchImpl: auth.fetchImpl };
-    const { activeOrganizationId } = await runLoginBootstrap(request);
-    const account = await fetchCurrentRegistryAccount(request);
-    if (selector === void 0) {
-      if (!account.workspaces.length) return "No workspaces are available for this login.";
-      const lines = account.workspaces.map(
-        ({ id, name: name2 }) => `${workspaceLabel(name2)}  ${id}${id === activeOrganizationId ? "  (current)" : ""}`
-      );
-      if (!account.workspaces.some(({ id }) => id === activeOrganizationId)) {
-        lines.push("Aion could not confirm the current workspace.");
-      }
-      return lines.join("\n");
-    }
-    const workspace = resolveWorkspace(account, { selector });
-    const name = workspaceLabel(workspace.name);
-    const label = name ? `${name} (${workspace.id})` : workspace.id;
-    if (workspace.id !== activeOrganizationId || !login.organizationId) {
-      console.error(`Switching to ${label}...`);
-      const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
-      await login.switchOrganization(organizationId, async (accessToken) => {
-        const confirmed = await runLoginBootstrap({ ...request, accessToken });
-        if (confirmed.activeOrganizationId !== workspace.id) {
-          throw new Error("Aion could not confirm the new token for the requested workspace.");
-        }
-      });
-    }
-    const accountScope = registryAccountScope(environmentId, account.userId, controlPlaneOrigin);
-    const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, { accountScope, id: workspace.id }), settingsPath);
-    if (warning) throw new Error(`${label} is active, but the chat preference could not be saved. ${warning}`);
-    return `${label} is your active workspace.`;
-  });
-  if (output === void 0) throw new Error("Run aio login to sign in before choosing a workspace.");
-  return output;
 }
 
 // src/cli.tsx
