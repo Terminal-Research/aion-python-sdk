@@ -18,7 +18,9 @@ import {
 	resolveChatSettingsPath,
 	saveChatSettings,
 	saveChatModeSettings,
-	saveSkippedUpdateVersion
+	saveSkippedUpdateVersion,
+	selectLoginWorkspace,
+	updateChatSettings
 } from "../src/lib/chatSettings.js";
 import {
 	createDefaultLocalAgentSource,
@@ -47,6 +49,24 @@ afterEach(() => {
 });
 
 describe("chatSettings", () => {
+	it("replaces only the signing-in account's default and retains its per-workspace agents", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "chat2-login-"));
+		tempDirectories.push(directory);
+		const file = path.join(directory, "chat2.json");
+		const { settings } = loadChatSettings(file);
+		const selectedAgentKeys = { personal: "previous-agent" };
+		settings.environments.production.registryAccounts = {
+			current: { workspaceId: "personal", selectedAgentKeys },
+			other: { workspaceId: "another-workspace" }
+		};
+		saveChatSettings(settings, file);
+		const workspace = { accountScope: "current", id: "team" };
+		expect(updateChatSettings((current) => selectLoginWorkspace(current, "production", workspace), file)).toBeUndefined();
+		expect(loadChatSettings(file).settings.environments.production.registryAccounts).toEqual({
+			current: { workspaceId: "team", selectedAgentKeys }, other: { workspaceId: "another-workspace" }
+		});
+	});
+
 	it("resolves settings into the XDG config home", () => {
 		expect(
 			resolveChatSettingsPath({ XDG_CONFIG_HOME: "/tmp/xdg" }, "/tmp/home")

@@ -1,7 +1,17 @@
 query LoginBootstrap($token: String!) {
 	login(token: $token) {
+		activeOrganizationId
 		nextRoute
 		email
 		name
+	}
+}
+
+mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
+	prepareWorkspaceAuthentication(organizationId: $organizationId) {
+		status
+		organizationId
+		workOSOrganizationId
+		message
 	}
 }

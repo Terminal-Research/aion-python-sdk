@@ -17,6 +17,7 @@ Requires Node.js 22 or later.
 | Command | What for |
 | --- | --- |
 | `aio login` | Sign in to Aion. |
+| `aio workspace [name or UUID]` | List workspaces or switch your active login. |
 | `aio chat` | Chat with an agent in the terminal. |
 | `aio run` | Send one message and print the reply. |
 | `aio skills` | Install and update skills for coding agents. |
@@ -33,8 +34,11 @@ Type `@` to choose an agent, and `/` for commands such as `/workspace` and
 chat.
 
 ```bash
-aio chat --workspace "Terminal Research"   # the agents of another workspace
+aio workspace                      # list workspaces and show the active login
+aio workspace "Terminal Research"   # switch the active login
 ```
+
+Use the UUID from the list when several workspaces have the same name.
 
 ## Try an agent you run locally
 

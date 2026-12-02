@@ -4,6 +4,7 @@ import {
 	type CredentialStore
 } from "./credentialStore.js";
 import { getControlPlaneApiBaseUrl, normalizeControlPlaneOrigin, type AionEnvironmentId } from "./environment.js";
+import { withWorkOSSessionState } from "./workosSessionState.js";
 
 const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const REFRESH_TOKEN_GRANT_TYPE = "refresh_token";
@@ -55,7 +56,7 @@ export interface AuthSession {
 	expiresAt?: number;
 }
 
-interface AuthOptions {
+export interface AuthOptions {
 	controlPlaneOrigin?: string;
 	fetchImpl?: typeof fetch;
 	credentialStore?: CredentialStore;
@@ -257,12 +258,10 @@ async function pollForToken(
 }
 
 async function refreshSession(
-	environmentId: AionEnvironmentId,
 	config: CliAuthConfig,
 	refreshToken: string,
 	fetchImpl: typeof fetch,
-	credentialStore: CredentialStore,
-	controlPlaneOrigin?: string
+	organizationId?: string
 ): Promise<AuthSession> {
 	if (!config.workos.supportsDirectRefresh) {
 		throw new Error("This Aion API environment does not support direct CLI refresh.");
@@ -273,12 +272,16 @@ async function refreshSession(
 		{
 			grant_type: REFRESH_TOKEN_GRANT_TYPE,
 			refresh_token: refreshToken,
-			client_id: config.workos.clientId
+			client_id: config.workos.clientId,
+			...(organizationId ? { organization_id: organizationId } : {})
 		},
 		fetchImpl
 	);
 	if (!response.ok) {
 		const error = await readOAuthError(response);
+		if (organizationId && [400, 401, 403].includes(response.status)) {
+			throw new Error("WorkOS could not authorize that workspace for this session. Run aio login and choose the workspace during sign-in.");
+		}
 		throw new Error(
 			`WorkOS token refresh failed: ${
 				error.error_description ?? error.error ?? response.statusText
@@ -286,10 +289,7 @@ async function refreshSession(
 		);
 	}
 
-	const session = normalizeTokenResponse((await response.json()) as WorkOSTokenResponse);
-	await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
-	accessTokenCache.set(cacheKey(environmentId, controlPlaneOrigin), session);
-	return session;
+	return normalizeTokenResponse((await response.json()) as WorkOSTokenResponse);
 }
 
 export async function loginWithWorkOS(
@@ -319,9 +319,75 @@ export async function loginWithWorkOS(
 		callbacks,
 		fetchImpl
 	);
-	await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
-	accessTokenCache.set(cacheKey(environmentId, controlPlaneOrigin), session);
+	const profile = cacheKey(environmentId, controlPlaneOrigin);
+	await withWorkOSSessionState(profile, async (state) => {
+		await credentialStore.setRefreshToken(environmentId, session.refreshToken, ...originArgs(environmentId, controlPlaneOrigin));
+		await state.save(session.refreshToken);
+		accessTokenCache.set(profile, session);
+	});
 	return session;
+}
+
+interface WorkspaceLoginSession {
+	accessToken: string;
+	organizationId?: string;
+	switchOrganization(organizationId: string, confirm: (accessToken: string) => Promise<void>): Promise<void>;
+}
+
+/** Read or switch the same device login while holding its credential lock. */
+export async function withStoredWorkOSLogin<T>(
+	environmentId: AionEnvironmentId, options: AuthOptions, use: (login: WorkspaceLoginSession) => Promise<T>
+): Promise<T | undefined> {
+	const origin = normalizeControlPlaneOrigin(environmentId, options.controlPlaneOrigin);
+	const profile = cacheKey(environmentId, origin);
+	const store = options.credentialStore ?? defaultCredentialStore;
+	const args = originArgs(environmentId, origin);
+	const fetchImpl = options.fetchImpl ?? fetch;
+	return withWorkOSSessionState(profile, async (state) => {
+		const stored = await store.getRefreshToken(environmentId, ...args);
+		if (!stored) return undefined;
+		const pin = await state.organizationFor(stored);
+		let refreshToken = stored;
+		let config: CliAuthConfig | undefined;
+		async function rotate(requestedOrganization?: string, retainedOrganization?: string) {
+			config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
+			const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
+			// Both keychain values resolve to the retained workspace if interrupted.
+			// Always save the provider's rotated credential, even if the metadata write fails.
+			try {
+				await state.save(next.refreshToken, retainedOrganization, refreshToken);
+			} finally {
+				accessTokenCache.delete(profile);
+				await store.setRefreshToken(environmentId, next.refreshToken, ...args);
+				refreshToken = next.refreshToken;
+			}
+			return next;
+		}
+		let session = accessTokenCache.get(profile);
+		if (!session || session.refreshToken !== stored || options.forceRefresh || tokenNeedsRefresh(session)) {
+			session = await rotate(pin, pin);
+			if (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+				throw new Error("WorkOS returned a different workspace for this login. Run aio login to sign in again.");
+			}
+			accessTokenCache.set(profile, session);
+		}
+		const currentAccessToken = session.accessToken;
+		const claim = decodeJwtPayload(currentAccessToken)?.org_id;
+		const currentOrganizationId = typeof claim === "string" ? claim : undefined;
+		return use({
+			accessToken: currentAccessToken,
+			organizationId: currentOrganizationId,
+			async switchOrganization(organizationId, confirm) {
+				const next = await rotate(organizationId, pin ?? currentOrganizationId);
+				if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
+					throw new Error("WorkOS returned a token for a different organization.");
+				}
+				await confirm(next.accessToken);
+				await state.save(next.refreshToken, organizationId);
+				accessTokenCache.set(profile, next);
+			}
+		});
+	});
 }
 
 export async function getStoredAccessToken(
@@ -333,22 +399,5 @@ export async function getStoredAccessToken(
 		return cached.accessToken;
 	}
 
-	const controlPlaneOrigin = normalizeControlPlaneOrigin(environmentId, options.controlPlaneOrigin);
-	const fetchImpl = options.fetchImpl ?? fetch;
-	const credentialStore = options.credentialStore ?? defaultCredentialStore;
-	const refreshToken = await credentialStore.getRefreshToken(environmentId, ...originArgs(environmentId, controlPlaneOrigin));
-	if (!refreshToken) {
-		return undefined;
-	}
-
-	const config = await fetchCliAuthConfig(environmentId, fetchImpl, controlPlaneOrigin);
-	const session = await refreshSession(
-		environmentId,
-		config,
-		refreshToken,
-		fetchImpl,
-		credentialStore,
-		controlPlaneOrigin
-	);
-	return session.accessToken;
+	return withStoredWorkOSLogin(environmentId, options, async (login) => login.accessToken);
 }

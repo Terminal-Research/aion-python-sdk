@@ -10,13 +10,12 @@ import {
 	loadChatSettings,
 	loadSkippedUpdateVersion,
 	saveSelectedEnvironment,
-	saveSkippedUpdateVersion
+	saveSkippedUpdateVersion,
+	selectLoginWorkspace,
+	updateChatSettings
 } from "./lib/chatSettings.js";
-import {
-	buildWebAppRouteUrl,
-	resolvePostAuthPath,
-	runLoginBootstrap
-} from "./lib/graphql/authBootstrap.js";
+import { buildWebAppRouteUrl } from "./lib/graphql/authBootstrap.js";
+import { resolveWorkspaceLogin } from "./lib/workspaceLogin.js";
 import {
 	detectPackageUpdate,
 	formatInstallCommand,
@@ -26,9 +25,10 @@ import {
 } from "./lib/updateCheck.js";
 import { runHeadless } from "./lib/headlessRun.js";
 import { loginWithWorkOS } from "./lib/workosAuth.js";
-import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "./lib/environment.js";
+import { getControlPlaneApiBaseUrl } from "./lib/environment.js";
 
 import { runSkills } from "./skills/commands.js";
+import { runWorkspaceCommand } from "./workspace.js";
 
 async function runLoginCommand(): Promise<void> {
 	const { settings } = loadChatSettings();
@@ -54,12 +54,11 @@ async function runLoginCommand(): Promise<void> {
 			process.stdout.write(`\nPolling slowed to every ${intervalSeconds}s.\n`);
 		}
 	}, { controlPlaneOrigin });
-	const bootstrap = await runLoginBootstrap({
+	const { postAuthPath, workspace, message } = await resolveWorkspaceLogin({
 		environmentId,
 		accessToken: session.accessToken,
-		graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin)
+		controlPlaneOrigin
 	});
-	const postAuthPath = resolvePostAuthPath(bootstrap);
 	if (postAuthPath) {
 		const postAuthUrl = buildWebAppRouteUrl(environmentId, postAuthPath);
 		if (await openUrlInDefaultBrowser(postAuthUrl)) {
@@ -68,7 +67,11 @@ async function runLoginCommand(): Promise<void> {
 			process.stdout.write(`\nOpen this URL to continue:\n${postAuthUrl}\n`);
 		}
 	}
-	process.stdout.write(`\nLogged in to Aion ${environmentId}.\n`);
+	if (workspace) {
+		const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, workspace));
+		if (warning) process.stderr.write(`${warning}\n`);
+	}
+	process.stdout.write(`\n${message}\n`);
 }
 
 function runEnvironmentCommand(environmentId: Parameters<typeof saveSelectedEnvironment>[0], origin?: string, announce = true): void {
@@ -155,6 +158,10 @@ async function main(): Promise<void> {
 		}
 		if (command.kind === "login") {
 			await runLoginCommand();
+			return;
+		}
+		if (command.kind === "workspace") {
+			process.stdout.write(`${await runWorkspaceCommand(command.selector)}\n`);
 			return;
 		}
 		if (command.kind === "environment") {

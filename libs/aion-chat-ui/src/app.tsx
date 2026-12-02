@@ -68,7 +68,7 @@ import {
 	type FileSuggestion,
 	type InputHistoryBrowse
 } from "./lib/input";
-import { loadChatModeSettings, saveChatModeSettings } from "./lib/chatSettings.js";
+import { loadChatModeSettings, saveChatModeSettings, selectLoginWorkspace } from "./lib/chatSettings.js";
 import {
 	buildMessageParams,
 	connectClient,
@@ -81,11 +81,8 @@ import {
 	getGraphQLHttpUrl,
 	isAionEnvironmentId
 } from "./lib/environment.js";
-import {
-	buildWebAppRouteUrl,
-	resolvePostAuthPath,
-	runLoginBootstrap
-} from "./lib/graphql/authBootstrap.js";
+import { buildWebAppRouteUrl } from "./lib/graphql/authBootstrap.js";
+import { resolveWorkspaceLogin } from "./lib/workspaceLogin.js";
 import {
 	discoverAgentSources,
 	selectDiscoveredAgent,
@@ -1676,23 +1673,21 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				}
 			}, { controlPlaneOrigin });
 			if (loginSignal.aborted) return;
-			const bootstrap = await runLoginBootstrap({
+			const { postAuthPath, workspace, message } = await resolveWorkspaceLogin({
 				environmentId: selectedEnvironment,
 				accessToken: session.accessToken,
-				graphQLUrl: getGraphQLHttpUrl(selectedEnvironment, controlPlaneOrigin),
+				controlPlaneOrigin,
 				logger: chatSessionLogger
 			});
 			if (loginSignal.aborted) return;
-			const postAuthPath = resolvePostAuthPath(bootstrap);
+			let nextStep: string | undefined;
 			if (postAuthPath) {
 				const postAuthUrl = buildWebAppRouteUrl(selectedEnvironment, postAuthPath);
-				if (await openUrlInDefaultBrowser(postAuthUrl)) {
-					appendSystem("Opening Aion app in default browser.");
-				} else {
-					appendSystem(`Open this URL to continue:\n${postAuthUrl}`);
-				}
+				nextStep = await openUrlInDefaultBrowser(postAuthUrl)
+					? "Opening Aion app in default browser."
+					: `Open this URL to continue:\n${postAuthUrl}`;
 			}
-			appendSystem(`Logged in to Aion ${selectedEnvironment}.`);
+			if (loginSignal.aborted) return;
 			operationGate.cancel();
 			discoveryLifetimeRef.current.abort();
 			setRegistrySelection(undefined);
@@ -1703,6 +1698,11 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			setDiscoveredAgents([]);
 			setClientState(undefined);
 			clearTranscript();
+			if (workspace) {
+				persistSettings(selectLoginWorkspace(chatSettingsRef.current, selectedEnvironment, workspace));
+			}
+			appendSystem(message);
+			if (nextStep) appendSystem(nextStep);
 			chatSessionLogger.info("auth.login.completed", {
 				environmentId: selectedEnvironment,
 				postAuthPath

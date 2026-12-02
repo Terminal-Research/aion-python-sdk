@@ -34,6 +34,7 @@ export interface HeadlessRunOptions extends ChatCliOptions {
 export type CliCommand =
 	| { kind: "help" }
 	| { kind: "skills"; args: string[] }
+	| { kind: "workspace"; selector?: string }
 	| {
 			kind: "chat";
 			options: ChatCliOptions;
@@ -56,6 +57,7 @@ Usage:
   aio chat [options]
   aio run [options] [message]
   aio login
+  aio workspace [name-or-uuid]  List workspaces or switch your login
   aio skills install <skill> [options]
   aio skills update [skill] [options]
   aion-chat [options]
@@ -432,6 +434,15 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 
 export function parseCliArgs(argv: string[]): CliCommand {
 	if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+	if (argv[0] === "workspace") {
+		if (argv.length === 1) return { kind: "workspace" };
+		if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
+		const selector = argv[1].trim();
+		if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+			throw new Error('Usage: aio workspace [name-or-uuid]. Quote workspace names containing spaces.');
+		}
+		return { kind: "workspace", selector };
+	}
 	if (argv.length === 0 || argv[0] === "--help") {
 		return { kind: "help" };
 	}

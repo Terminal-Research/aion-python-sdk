@@ -31,8 +31,8 @@ Sync that file manually from the merged Aion API checkout's
 `src/main/resources/static/chat-client-schema.graphql`, produced by its
 `generateChatClientSchema` exporter. Do not use the full `schema.graphql` or
 the separate `sdk-schema.graphql` export. The chat subset contains login,
-current-user, identity catalog/detail, and health queries, plus `a2aRpc` and
-`conversationUpdates` subscriptions; it has no mutations. After syncing, run
+current-user, identity catalog/detail, health and link preview queries, the
+`prepareWorkspaceAuthentication` mutation, and the `a2aRpc` and `conversationUpdates` subscriptions. After syncing, run
 `npm run graphql:codegen`, `npm test`, and `npm run prepare:python` to validate
 the operations and refresh both CLI bundles. Updating the local schema does
 not update a running backend; it must also serve the matching contract.
@@ -97,7 +97,17 @@ CLI endpoint auth values such as `--token` and `--header` are sent only to the e
 
 ### Workspaces
 
-Sign in with `/login`, then choose the workspace whose registry agents you want to browse:
+Sign in with `aio login` or `/login`. The CLI prints the name of the workspace you signed in to
+and saves it as your default. In the shell, list your workspaces or switch your login:
+
+```bash
+aio workspace
+aio workspace "Personal Workspace"
+```
+
+The list shows each workspace's name and Aion UUID and marks the current login. For duplicate names,
+pass the UUID from the list. A successful switch sets the default for subsequent chat and skills commands.
+To browse an agent catalog from the composer, use its workspace picker:
 
 ```text
 /workspace
@@ -116,8 +126,8 @@ aion chat --env production --workspace "Terminal Research"
 aion chat run --env production --workspace "Terminal Research" --agent @nflstats "Hello"
 ```
 
-Interactive choices persist per account, environment and API origin. With no explicit
-choice, Chat uses that scope's saved workspace, or the home workspace on first use.
+Interactive choices persist per account, environment and API origin. Chat uses your
+saved workspace by default. If there is no saved selection, it uses your home workspace.
 A removed membership requires a new choice. An empty catalog identifies its workspace.
 An explicit workspace choice never selects a local agent as a substitute.
 

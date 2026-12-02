@@ -39,12 +39,26 @@ export type OrganizationTypeGQL =
   /** Shared organization with multiple members */
   | 'Team';
 
+/** Readiness status for a workspace authentication switch. */
+export type WorkspaceAuthenticationPreparationStatusGQL =
+  | 'AccessLost'
+  | 'OperatorActionRequired'
+  | 'Ready'
+  | 'TemporarilyUnavailable';
+
 export type LoginBootstrapQueryVariables = Exact<{
   token: string;
 }>;
 
 
-export type LoginBootstrapQuery = { login: { nextRoute: string | null, email: string | null, name: string | null } | null };
+export type LoginBootstrapQuery = { login: { activeOrganizationId: string | null, nextRoute: string | null, email: string | null, name: string | null } | null };
+
+export type PrepareWorkspaceAuthenticationMutationVariables = Exact<{
+  organizationId: string | number;
+}>;
+
+
+export type PrepareWorkspaceAuthenticationMutation = { prepareWorkspaceAuthentication: { status: WorkspaceAuthenticationPreparationStatusGQL, organizationId: string, workOSOrganizationId: string | null, message: string } | null };
 
 export type CurrentUserQueryVariables = Exact<{ [key: string]: never; }>;
 

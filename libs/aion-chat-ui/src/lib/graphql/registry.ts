@@ -2,7 +2,9 @@ import type {
 	AgentCatalogIdentitiesQuery,
 	AgentCatalogIdentitiesQueryVariables,
 	CurrentUserQuery,
-	CurrentUserQueryVariables
+	CurrentUserQueryVariables,
+	PrepareWorkspaceAuthenticationMutation,
+	PrepareWorkspaceAuthenticationMutationVariables
 } from "../../graphql/generated/graphql.js";
 import {
 	type AionEnvironmentId,
@@ -36,6 +38,33 @@ export interface RegistryRequestOptions {
 	fetchImpl?: typeof fetch;
 	graphQLUrl?: string;
 	logger?: ChatSessionLogger;
+}
+
+export const PREPARE_WORKSPACE_AUTHENTICATION_MUTATION = `
+mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
+	prepareWorkspaceAuthentication(organizationId: $organizationId) {
+		status
+		organizationId
+		workOSOrganizationId
+		message
+	}
+}
+`;
+
+/** Prepare the selected Aion membership and return the provider's organization ID. */
+export async function prepareWorkspaceAuthentication(options: RegistryRequestOptions, organizationId: string): Promise<string> {
+	const { data } = await executeGraphQL<PrepareWorkspaceAuthenticationMutation, PrepareWorkspaceAuthenticationMutationVariables>({
+		...options, url: options.graphQLUrl, operationName: "PrepareWorkspaceAuthentication",
+		query: PREPARE_WORKSPACE_AUTHENTICATION_MUTATION, variables: { organizationId }
+	});
+	const preparation = data?.prepareWorkspaceAuthentication;
+	if (!preparation || preparation.organizationId !== organizationId) {
+		throw new Error("Aion could not confirm the requested workspace.");
+	}
+	if (preparation.status !== "Ready" || !preparation.workOSOrganizationId?.trim()) {
+		throw new Error(preparation.message || "The requested workspace is not ready for sign-in.");
+	}
+	return preparation.workOSOrganizationId;
 }
 
 export const CURRENT_USER_QUERY = `
@@ -200,26 +229,25 @@ function logSkippedIdentity(
 export async function fetchRegistryAccount(
 	options: RegistryRequestOptions
 ): Promise<RegistryAccount> {
-	const graphQLUrl = options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId);
-	const bootstrap = await runLoginBootstrap({
-		environmentId: options.environmentId,
-		accessToken: options.accessToken,
-		fetchImpl: options.fetchImpl,
-		graphQLUrl,
-		logger: options.logger
-	});
+	const bootstrap = await runLoginBootstrap(options);
 	options.logger?.debug("registry.login_bootstrap.loaded", {
 		nextRoutePath: bootstrap.nextRoutePath,
 		hasLoginEmail: Boolean(bootstrap.loginEmail),
 		hasLoginName: Boolean(bootstrap.loginName)
 	});
+	return fetchCurrentRegistryAccount(options);
+}
 
+/** Load current memberships after login has finished provisioning the user. */
+export async function fetchCurrentRegistryAccount(
+	options: RegistryRequestOptions
+): Promise<RegistryAccount> {
 	const currentUser = await executeGraphQL<
 		CurrentUserQuery,
 		CurrentUserQueryVariables
 	>({
 		environmentId: options.environmentId,
-		url: graphQLUrl,
+		url: options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId),
 		operationName: "CurrentUser",
 		query: CURRENT_USER_QUERY,
 		variables: {} as CurrentUserQueryVariables,

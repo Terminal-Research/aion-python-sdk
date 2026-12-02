@@ -14,6 +14,7 @@ import {
 } from "../src/lib/graphql/authBootstrap.js";
 import {
 	AGENT_CATALOG_IDENTITIES_QUERY,
+	PREPARE_WORKSPACE_AUTHENTICATION_MUTATION,
 	fetchRegistryAgentIdentities,
 	fetchRegistryAccount
 } from "../src/lib/graphql/registry.js";
@@ -65,9 +66,15 @@ describe("GraphQL client", () => {
 		// Import only the backend's chat export, never its full application schema.
 		expect(Object.keys(schema.getQueryType()?.getFields() ?? {}).sort()).toEqual([
 			"a2aAgentCardUrl",
-			"agentIdentityDetail", "agentIdentityDetails", "healthCheckAgent", "login", "user"
+			"agentIdentityDetail", "agentIdentityDetails", "healthCheckAgent", "linkPreview", "linkPreviews", "login", "user"
 		]);
-		expect(schema.getMutationType()).toBeUndefined();
+		expect(Object.keys(schema.getMutationType()?.getFields() ?? {})).toEqual(["prepareWorkspaceAuthentication"]);
+		const preparation = parse(PREPARE_WORKSPACE_AUTHENTICATION_MUTATION, { noLocation: true });
+		const authOperations = parse(readFileSync(new URL(
+			"../src/graphql/operations/auth.graphql", import.meta.url
+		), "utf8"), { noLocation: true });
+		expect(validate(schema, preparation)).toEqual([]);
+		expect(authOperations.definitions).toContainEqual(preparation.definitions[0]);
 		expect(Object.keys(schema.getSubscriptionType()?.getFields() ?? {}).sort()).toEqual([
 			"a2aRpc", "conversationUpdates"
 		]);
@@ -147,6 +154,7 @@ describe("login bootstrap", () => {
 				JSON.stringify({
 					data: {
 						login: {
+							activeOrganizationId: "team",
 							nextRoute: " /onboarding?step=name ",
 							email: " user@example.com ",
 							name: " User Name "
@@ -164,6 +172,7 @@ describe("login bootstrap", () => {
 		});
 
 		expect(bootstrap).toEqual({
+			activeOrganizationId: "team",
 			nextRoutePath: "/onboarding?step=name",
 			loginEmail: "user@example.com",
 			loginName: "User Name"
@@ -202,6 +211,7 @@ describe("login bootstrap", () => {
 		});
 
 		expect(bootstrap).toEqual({
+			activeOrganizationId: null,
 			nextRoutePath: null,
 			loginEmail: null,
 			loginName: null

@@ -10,6 +10,7 @@ import type { ChatSessionLogger } from "../sessionLogger.js";
 import { executeGraphQL } from "./client.js";
 
 export interface AuthBootstrapResult {
+	activeOrganizationId: string | null;
 	nextRoutePath: string | null;
 	loginEmail: string | null;
 	loginName: string | null;
@@ -18,6 +19,7 @@ export interface AuthBootstrapResult {
 export const LOGIN_BOOTSTRAP_QUERY = `
 query LoginBootstrap($token: String!) {
 	login(token: $token) {
+		activeOrganizationId
 		nextRoute
 		email
 		name
@@ -83,6 +85,7 @@ export async function runLoginBootstrap(options: {
 	const route = normalizeNextRoutePath(login?.nextRoute);
 	return {
 		...route,
+		activeOrganizationId: normalizeOptionalString(login?.activeOrganizationId),
 		loginEmail: normalizeOptionalString(login?.email),
 		loginName: normalizeOptionalString(login?.name)
 	};

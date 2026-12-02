@@ -3,6 +3,12 @@
 `@terminal-research/aion` is released together with the Python package
 [`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
 
+## Unreleased
+
+### Features
+
+* list signed-in workspaces and switch the active login by name or UUID with `aio workspace`
+
 ## 0.2.1 (2026-12-01)
 
 ### Features

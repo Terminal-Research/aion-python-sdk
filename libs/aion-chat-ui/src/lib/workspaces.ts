@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import type { RegistryAccount, RegistryWorkspace } from "./graphql/registry.js";
 import { createAgentKey, hashValue, type AgentRecord } from "./agents/model.js";
@@ -14,8 +15,13 @@ export class WorkspaceSelectionError extends Error {
 	}
 }
 
+/** Keep workspace names and selector errors on a single terminal line. */
+export function workspaceLabel(name: string): string {
+	return stripVTControlCharacters(name).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim();
+}
+
 export function formatWorkspaces(workspaces: RegistryWorkspace[]): string {
-	return workspaces.map((workspace) => `${workspace.name} (${workspace.id})`).join(", ");
+	return workspaces.map((workspace) => `${workspaceLabel(workspace.name)} (${workspace.id})`).join(", ");
 }
 
 /** Resolve only against memberships fetched for this account, never cached labels. */
@@ -25,14 +31,17 @@ export function resolveWorkspace(
 ): RegistryWorkspace {
 	if (options.selector !== undefined) {
 		const selector = options.selector.trim();
-		const exactId = account.workspaces.find((item) => item.id === selector);
+		const isUuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selector);
+		const exactId = account.workspaces.find((item) => isUuid
+			? item.id.toLowerCase() === selector.toLowerCase()
+			: item.id === selector);
 		if (exactId) return exactId;
-		const matches = account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
+		const matches = isUuid ? [] : account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
 		if (selector && matches.length === 1) return matches[0];
 		if (matches.length > 1) {
-			throw new WorkspaceSelectionError(`Workspace '${selector}' is ambiguous. Use an ID: ${formatWorkspaces(matches)}.`, account);
+			throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is ambiguous. Use an ID: ${formatWorkspaces(matches)}.`, account);
 		}
-		throw new WorkspaceSelectionError(`Workspace '${selector}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
+		throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
 	}
 	const id = options.savedWorkspaceId ?? account.homeWorkspaceId;
 	const workspace = account.workspaces.find((item) => item.id === id);
