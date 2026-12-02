@@ -210,3 +210,7 @@ class ContextReservationRecord(BaseModel):
     """``owner_scope`` of the caller whose request started the deletion."""
     deleted_at: _dt.datetime | None = None
     """When the deletion finished."""
+    turn_task_id: str | None = None
+    """The task whose turn answers in the context now."""
+    turn_taken_at: _dt.datetime | None = None
+    """When that turn took the context."""

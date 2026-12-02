@@ -316,6 +316,70 @@ database with `DB_MIGRATE_ON_START`), then start the new version. An old process
 migration creates tasks and state no reservation knows about, and the check
 at first use cannot make up for it.
 
+### One turn at a time in a context
+
+The framework state of a context - its LangGraph thread, its ADK session -
+is the conversation every turn reads as it starts and adds to as it goes.
+Two turns writing it at once lose one of them: LangGraph keeps the thread as
+the last writer left it, and ADK interleaves the two exchanges. So the agent
+answers one turn at a time in a context (`aion.server.tasks.turns`), on one
+server or many:
+
+- A message that starts a turn of the agent's framework executor - a new
+  task, or the reply to a task waiting for input - takes the context for
+  that turn once it is admitted (`AionRequestContextBuilder.build`), before
+  a2a-sdk creates or changes a task. The turn is recorded in the context's
+  reservation: `turn_task_id` and `turn_taken_at` in `context_reservations`,
+  or the same fields in the process for the in-memory store. Taking a free
+  context is one conditional write, so of two messages sent at once, on any
+  servers, one takes it.
+- While another task's turn holds the context, the message is refused with
+  `context_busy` and leaves nothing behind - no task, no push config, and its
+  uploaded files are withdrawn: JSON-RPC `-32602` whose `data` carries `code`
+  `context_busy`, `retryable` `"true"` and, under `taskId`, the task whose
+  turn holds the context when that task is the caller's own. The caller can follow that task to its end
+  or cancel it, and send the message again. A participant of a shared context
+  is not told another participant's task.
+- A message into the task whose turn holds the context is not another turn:
+  a2a-sdk queues it as that task's next turn. The queued turn takes the
+  context again as it starts; should another task's message take the
+  context in between, the queued turn is not run.
+- The turn releases the context as it ends. A task waiting for input holds
+  nothing: the reply takes the context as any next turn does.
+- A context is also free once the task whose turn holds it has ended -
+  completed, failed, cancelled or rejected - so `CancelTask` frees the
+  conversation at once, on any server, and the next message can follow the
+  cancel without waiting. A cancelled turn on another server stops within the
+  journal's poll interval (see [Several servers of one
+  agent](#several-servers-of-one-agent)); until then every write of the
+  framework state first checks that the turn still holds its context
+  (`check_turn_holds_context`, in `LinkedFilesSaver.aput` and `aput_writes`
+  and in `TurnSessionService.append_event` and `append_events`), and a turn
+  that lost it stops on `ContextTakenError` without writing.
+- A server that stops between taking the context and storing the task leaves
+  a turn with no task; it is ignored once it is `UNSTORED_TURN_SECONDS` (60)
+  old. A server that dies during a turn leaves the task `WORKING` and the
+  context held until the task is cancelled or settled `task_abandoned` (see
+  `AION_STALE_TASK_TIMEOUT`). A server that stops cleanly fails its running
+  tasks with `server_shutdown`, which frees their contexts.
+
+Tasks of executable extensions do not write the framework state and take no
+turn; an extension that runs one task per context keeps that rule itself.
+The check before a write is a separate read of the reservation, so a write
+that starts within milliseconds of another turn taking the context can still
+land; in ADK such a write can make the new turn fail with
+`StaleSessionError`. Servers of an earlier SDK version neither take nor check
+the turn, so while they serve beside current ones a second turn can start on
+them.
+
+A server whose event loop stops making progress answers nothing and keeps
+holding the contexts of its turns. Give the agent's pods a liveness probe on
+the agent's `/health/`, which answers from the same event loop as the turns -
+under `aion serve`, through the proxy at `/agents/{agent_id}/health/`, since
+the proxy's own `/health/` and `/health/system/` answer `200` whatever the
+agents do - so a stuck server is restarted; its tasks are then cancelled or
+settled like those of a server that died.
+
 ### Contexts
 
 The Context extension (<https://docs.aion.to/a2a/extensions/aion/context/1.0.0>)
@@ -537,12 +601,17 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   same transaction.
 - A subscriber on a server that is not running the task is served the stored
   task and then the task's journal, polled every 0.5 s, until the task stops
-  again.
+  again. The server running a turn follows its task's journal the same way
+  for as long as the turn runs, to learn that another server ended the task.
 - The next turn of a paused task runs on whichever server receives it, from
   the stored task. Framework state has to be in the same database for that:
   the SDK's PostgreSQL checkpointer and session service are.
+- A turn of another task in a context whose turn is running is refused with
+  `context_busy` on any server: the turn is recorded in
+  `context_reservations` (see [One turn at a time in a
+  context](#one-turn-at-a-time-in-a-context)).
 - Nothing stops two servers from executing one task at once - a second
-  message sent to another server while the first runs is executed there. The
+  message into the running task sent to another server is executed there. The
   version decides what lands: a write over a task that another execution has
   already finished is dropped, and that execution stops. An executable
   extension's task is the exception by default: a message into its running
@@ -555,9 +624,12 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   task with `extension_unavailable` and leaves the task as it was.
 - `CancelTask` for a task this server holds cancels it through its executor.
   For any other task it writes `CANCELED` over the stored version, sends its
-  push notification and answers at once; the server executing the task stops
-  it at its next write, without calling `AgentExecutor.cancel` there; the turn
-  stopped that way asks its executor to stop (`TaskExecutor.cancel`).
+  push notification and answers at once. The server executing the task sees
+  the outcome in the task's journal within a poll interval and stops the turn
+  as a cancel there would: its executor is asked to stop
+  (`TaskExecutor.cancel`) and given 15 s, nothing the turn yields afterwards
+  is written into the task, and a turn that does not end by then is torn
+  down.
 - A server that dies leaves its tasks in the state they had. Any server can
   cancel such a task, and any server settles it once it has gone without a
   durable write for longer than `AION_STALE_TASK_TIMEOUT` (seconds, default
@@ -570,10 +642,10 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   into such a task settles it first. A server never
   settles a task whose turn runs in its own process - it logs a WARNING for
   one its sweep finds - and never a task waiting for input. The write is
-  versioned: a task written in the meantime keeps its state, and an
-  execution still alive somewhere stops at its next write, as after a remote
-  cancel. Keep the timeout above the longest a turn of the agent goes
-  without writing a status or an artifact.
+  versioned: a task written in the meantime keeps its state, and a turn
+  still running somewhere is stopped as after a remote cancel. Keep the
+  timeout above the longest a turn of the agent goes without writing a status
+  or an artifact.
 - An orderly shutdown stops accepting requests, then asks every turn it runs
   to stop (`TaskExecutor.cancel`) and waits together for the ones whose
   executor can stop them: the server closes such a turn's task `FAILED` with

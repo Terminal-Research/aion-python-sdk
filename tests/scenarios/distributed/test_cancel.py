@@ -3,14 +3,13 @@
 ``tasks/cancel`` may arrive anywhere. The server that receives it cancels a
 task it is running through its executor; any other task gets a2a-sdk's remote
 cancellation: ``CANCELED`` is written over the task's stored version, and the
-cancel is answered at once. The server executing the task finds out at its
-next write, which no longer matches the version, rereads the task, sees it
-terminal and stops the execution. ``AgentExecutor.cancel`` is not called
-there.
+cancel is answered at once. The server executing the task follows the task's
+journal while the turn runs, sees the outcome within a poll interval and
+stops the turn as a cancel there would.
 
-So the owner's own stream closes as CANCELED only once its agent writes
-again, and the reply the cancelled work owed never lands. That is what these
-scenarios drive.
+So the owner's own stream closes as CANCELED soon after the cancel, though
+the agent writes nothing until its reply, and the reply the cancelled work
+owed never lands. That is what these scenarios drive.
 
 Two cancels are two different questions, and the scenarios keep them apart.
 A second one sent after the task is already settled must be refused as not
@@ -40,9 +39,8 @@ pytestmark = [pytest.mark.distributed]
 SLOW_SECONDS = 6
 """Long enough that a cancel always lands mid-sleep, short enough to wait out.
 
-The owner learns of a remote cancel at its next write, which for ``slow`` is
-the reply after the sleep, so a scenario that watches the owner stop waits
-this long.
+``slow`` writes nothing until its reply after the sleep, so an owner whose
+stream closes well before then learnt of the cancel from the task's journal.
 """
 
 NOT_CANCELABLE_CODE = -32002
@@ -85,8 +83,8 @@ async def test_a_cancel_on_the_other_server_reaches_the_owner(
     The stream the owner opened is kept open here rather than closed the way
     ``run_until_working`` leaves it: what arrives on it is the delivery
     itself, across the process boundary, and not an outcome read back
-    afterwards. It arrives when the owner's agent writes again and finds the
-    task cancelled.
+    afterwards. It arrives within a poll interval of the cancel, long before
+    the agent would write its reply.
     """
     first, second = clients
     events: list[Ev] = []
@@ -105,9 +103,11 @@ async def test_a_cancel_on_the_other_server_reaches_the_owner(
         assert task_id is not None
         answered = await second.cancel(task_id)
         assert answered.status.state == TaskState.TASK_STATE_CANCELED
+        cancelled_at = asyncio.get_running_loop().time()
 
         async for response in stream:
             events.append(to_event(_payload_of(response)))
+        closed_after = asyncio.get_running_loop().time() - cancelled_at
     finally:
         with contextlib.suppress(Exception):
             await stream.aclose()
@@ -115,6 +115,7 @@ async def test_a_cancel_on_the_other_server_reaches_the_owner(
     closing = events[-1]
     assert closing.kind == "task"
     assert closing.state == "CANCELED", f"the owner's stream did not end cancelled: {events}"
+    assert closed_after < SLOW_SECONDS / 2, f"the owner's stream closed {closed_after:.1f}s after the cancel"
     await cancelled_everywhere(first, second, task_id=task_id)
 
 

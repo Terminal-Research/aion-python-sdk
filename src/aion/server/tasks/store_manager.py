@@ -12,6 +12,8 @@ from .admission import ContextAdmission, InMemoryContextAdmission, PostgresConte
 from .context_artifacts import ContextArtifacts, InMemoryContextArtifacts, PostgresContextArtifacts
 from .context_runs import ContextRuns, InMemoryContextRuns, PostgresContextRuns
 from .contexts import ContextCatalog, InMemoryContextCatalog, PostgresContextCatalog
+from .outcomes import ClusterTaskOutcomes, TaskOutcomes
+from .turns import ConversationTurns
 from .stores import (
     BaseTaskStore,
     InMemoryTaskStore,
@@ -43,6 +45,7 @@ class StoreManager:
         self._versioned_store: Optional[VersionedTaskStore] = None
         self._event_stream: Optional[TaskEventStream] = None
         self._admission: Optional[ContextAdmission] = None
+        self._turns: Optional[ConversationTurns] = None
         self._context_catalog: Optional[ContextCatalog] = None
         self._context_artifacts: Optional[ContextArtifacts] = None
         self._context_runs: Optional[ContextRuns] = None
@@ -98,7 +101,7 @@ class StoreManager:
             task_store = InMemoryTaskStore(owner_resolver, guard_inline_files=guard_inline_files)
             versioned_store = None
             event_stream = None
-            admission = InMemoryContextAdmission()
+            admission = InMemoryContextAdmission(task_store)
             context_catalog = InMemoryContextCatalog(task_store, admission)
             context_artifacts = InMemoryContextArtifacts(task_store, admission)
             context_runs = InMemoryContextRuns(task_store, admission)
@@ -109,6 +112,7 @@ class StoreManager:
         self._versioned_store = versioned_store
         self._event_stream = event_stream
         self._admission = admission
+        self._turns = ConversationTurns(admission)
         self._context_catalog = context_catalog
         self._context_artifacts = context_artifacts
         self._context_runs = context_runs
@@ -154,6 +158,22 @@ class StoreManager:
             raise RuntimeError("Trying to get the event stream without initialization")
         return self._event_stream
 
+    def get_task_outcomes(self) -> Optional[TaskOutcomes]:
+        """Return what tells a running turn that its task was ended on another server, if anything can.
+
+        ``ClusterTaskOutcomes`` over the versioned store and the event stream
+        with PostgreSQL; ``None`` for the in-memory backend, where every
+        cancel reaches the turn's own server.
+
+        Raises:
+            RuntimeError: If called before initialization.
+        """
+        if not self._is_initialized:
+            raise RuntimeError("Trying to get task outcomes without initialization")
+        if self._versioned_store is None or self._event_stream is None:
+            return None
+        return ClusterTaskOutcomes(self._versioned_store, self._event_stream)
+
     def get_admission(self) -> ContextAdmission:
         """Return the context reservations kept beside the active task store.
 
@@ -166,6 +186,20 @@ class StoreManager:
         if not self._is_initialized:
             raise RuntimeError("Trying to get context admission without initialization")
         return self._admission
+
+    def get_conversation_turns(self) -> ConversationTurns:
+        """Return which turn holds each context, over the reservations of :meth:`get_admission`.
+
+        One instance for the server: the request context builder takes a
+        context for a turn, and the request executor starts and ends the
+        turn, on the same one.
+
+        Raises:
+            RuntimeError: If called before initialization.
+        """
+        if not self._is_initialized:
+            raise RuntimeError("Trying to get conversation turns without initialization")
+        return self._turns
 
     def get_context_catalog(self) -> ContextCatalog:
         """Return the context catalog over the active task store and reservations.

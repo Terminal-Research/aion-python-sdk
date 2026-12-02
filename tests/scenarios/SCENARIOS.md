@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-304 scenarios in 55 files, 681 runs across 2 frameworks: 620 run, 60 skipped, 1 independent of the framework.
+305 scenarios in 56 files, 683 runs across 2 frameworks: 622 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -91,7 +91,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 19 | `make tests-scenarios-distributed` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
 | `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 82 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
@@ -473,11 +473,11 @@ Cancelling a task through a server that is not the one running it.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The owner's own stream closes as CANCELED, on a cancel it never received.](distributed/test_cancel.py#L79 "test_a_cancel_on_the_other_server_reaches_the_owner") | `distributed` | `slow` | `default` | ✓ | ✓ |
-| [The reply the agent owed never lands, on either server.](distributed/test_cancel.py#L121 "test_the_cancelled_work_produces_no_late_answer") | `distributed` | `slow` | `default` | ✓ | ✓ |
-| [Concurrent cancels reach one outcome, and no caller is told otherwise.](distributed/test_cancel.py#L138 "test_two_concurrent_cancels_agree") | `distributed` | `slow` | `default` | ✓ | ✓ |
-| [A repeat is not a second cancellation but an error, and changes nothing.](distributed/test_cancel.py#L182 "test_cancelling_a_settled_task_again_is_refused") | `distributed` | `slow` | `default` | ✓ | ✓ |
-| [The outcome holds: nothing overwrites it once the work has stopped.](distributed/test_cancel.py#L205 "test_a_cancelled_task_never_reaches_another_terminal_state") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The owner's own stream closes as CANCELED, on a cancel it never received.](distributed/test_cancel.py#L77 "test_a_cancel_on_the_other_server_reaches_the_owner") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The reply the agent owed never lands, on either server.](distributed/test_cancel.py#L122 "test_the_cancelled_work_produces_no_late_answer") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [Concurrent cancels reach one outcome, and no caller is told otherwise.](distributed/test_cancel.py#L139 "test_two_concurrent_cancels_agree") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [A repeat is not a second cancellation but an error, and changes nothing.](distributed/test_cancel.py#L183 "test_cancelling_a_settled_task_again_is_refused") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The outcome holds: nothing overwrites it once the work has stopped.](distributed/test_cancel.py#L206 "test_a_cancelled_task_never_reaches_another_terminal_state") | `distributed` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/distributed/test_cluster.py`
 
@@ -491,15 +491,23 @@ Two servers of one agent over one database: a2a-sdk's cluster mode.
 | [There is nothing left to stream, so a2a-sdk refuses the subscription.](distributed/test_cluster.py#L118 "test_resubscribing_to_a_finished_task_is_refused") | `distributed` | `echo` | `default` | ✓ | ✓ |
 | [One database, one answer: the outcome does not depend on who is asked.](distributed/test_cluster.py#L133 "test_both_servers_read_the_same_finished_task") | `distributed` | `echo` | `default` | ✓ | ✓ |
 
+### `tests/scenarios/distributed/test_conversation_turns.py`
+
+One turn at a time in a conversation, across the servers of one agent.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [``context_busy`` naming the running task, and no task; after a cancel the next message is answered.](distributed/test_conversation_turns.py#L38 "test_a_turn_on_one_server_holds_its_conversation_on_the_other") | `distributed` | `slow` | `default` | ✓ | ✓ |
+
 ### `tests/scenarios/distributed/test_evolution.py`
 
 Evolution tasks across the servers of one agent.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The second server rejects a second task with ``context_busy``, and a message into the running one with ``task_busy``.](distributed/test_evolution.py#L96 "test_a_busy_context_is_refused_on_the_other_server") | `distributed` | — | `default` | ✓ | ✓ |
-| [``extension_unavailable``, and the waiting task keeps its state and its history.](distributed/test_evolution.py#L121 "test_a_server_without_the_extension_refuses_a_message_into_its_task") | `distributed` | — | `default` | ✓ | ✓ |
-| [``CANCELED`` at once from the other server; the owner's stream closes with it and its executor is asked to stop.](distributed/test_evolution.py#L144 "test_a_cancel_on_the_other_server_reaches_the_executor_at_the_owners_next_write") | `distributed` | — | `default` | ✓ | ✓ |
+| [The second server rejects a second task with ``context_busy``, and a message into the running one with ``task_busy``.](distributed/test_evolution.py#L99 "test_a_busy_context_is_refused_on_the_other_server") | `distributed` | — | `default` | ✓ | ✓ |
+| [``extension_unavailable``, and the waiting task keeps its state and its history.](distributed/test_evolution.py#L124 "test_a_server_without_the_extension_refuses_a_message_into_its_task") | `distributed` | — | `default` | ✓ | ✓ |
+| [``CANCELED`` at once from the other server; the owner's stream closes with it and its executor is asked to stop.](distributed/test_evolution.py#L147 "test_a_cancel_on_the_other_server_stops_the_owners_turn_as_a_cancel_there_would") | `distributed` | — | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/distributed/test_recovery.py`
 
@@ -798,7 +806,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `think <n>` | Think n thoughts, then reply | `streaming` | 6 | ✓ | ✓ |
 | `react` | React to the inbound message, then reply | `events` | 4 | ✓ | ✓ |
 | `steps <n>` | Emit n working statuses, then complete | `events` | 6 | ✓ | ✓ |
-| `slow <sec>` | Reply after n seconds | `lifecycle` | 20 | ✓ | ✓ |
+| `slow <sec>` | Reply after n seconds | `lifecycle` | 21 | ✓ | ✓ |
 | `artifacts` | Emit a two-part data artifact, an inline file and a url | `artifacts`, `files` | 3 | ✓ | ✓ |
 | `send-file <route>` | Send one inline file: artifact \| reply \| outbox-message \| outbox-task | `files` | 3 | ✓ | ✓ |
 | `card` | Emit one card | `artifacts` | 5 | ✓ | ✓ |

@@ -261,11 +261,14 @@ class AppFactory:
             file_links=self.file_links,
             storage=self.upload_manager,
         )
+        turns = self.store_manager.get_conversation_turns()
         self._executor = AionAgentRequestExecutor(
             self.aion_agent,
             file_transformer=self.file_transformer,
             extensions=create_extension_executors(self._enabled_extensions),
             conversations=conversations,
+            outcomes=self.store_manager.get_task_outcomes(),
+            turns=turns,
         )
 
         return AionRequestHandler(
@@ -283,6 +286,7 @@ class AppFactory:
             request_context_builder=AionRequestContextBuilder(
                 task_store=task_store,
                 auto_discover_interrupted_task=True,
+                turns=turns,
             ),
             preprocessors=[
                 FilePartPreprocessor(self.file_transformer),

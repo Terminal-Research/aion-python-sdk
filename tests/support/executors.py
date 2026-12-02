@@ -76,15 +76,21 @@ def request_executor(
         extensions: Optional[Mapping[str, ExtensionExecutor]] = None,
         file_transformer: Any = None,
         conversations: Any = None,
+        outcomes: Any = None,
+        turns: Any = None,
         **agent: Any,
 ) -> AionAgentRequestExecutor:
     """The request executor over ``framework`` (a ``FakeFrameworkExecutor`` by default) and ``extensions``.
 
-    Its turns read no conversation history unless ``conversations`` builds it.
+    Its turns read no conversation history unless ``conversations`` builds it,
+    follow no task's outcome unless ``outcomes`` tells them, and hold no
+    context unless ``turns`` keeps them.
     """
     return AionAgentRequestExecutor(
         agent_of(framework if framework is not None else FakeFrameworkExecutor(), **agent),
         file_transformer=file_transformer,
         extensions=extensions,
         conversations=conversations,
+        outcomes=outcomes,
+        turns=turns,
     )

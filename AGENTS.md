@@ -95,7 +95,8 @@ contracts; reconcile this file with them when behavior changes.
     the test and the mapping table;
   - check whether upstream now offers what cluster mode lacks here - a wait
     hook in `DatabaseTaskEventStream`, remote cancellation that runs
-    `AgentExecutor.cancel`, detection of a dead instance (Aion settles a
+    `AgentExecutor.cancel` (Aion follows the task's journal while a turn
+    runs, `aion.server.tasks.outcomes`), detection of a dead instance (Aion settles a
     running task idle past `AION_STALE_TASK_TIMEOUT`,
     `aion.server.tasks.abandoned`), journal cleanup - and adopt it rather
     than writing an Aion version;

@@ -1,12 +1,17 @@
-"""Tests for AionRequestContextBuilder: the waiting task a message continues, and the context it builds."""
+"""Tests for AionRequestContextBuilder: the waiting task a message continues, the context it builds, and the turn it takes."""
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 from a2a.server.context import ServerCallContext, User
 from a2a.types import Message, Role, SendMessageRequest, Task, TaskState, TaskStatus
 
+from a2a.utils.errors import InvalidParamsError
+
+from aion.core.a2a import codes
 from aion.server.agent.execution.request_context_builder import AionRequestContextBuilder
+from aion.server.tasks.admission import ContextHolder, InMemoryContextAdmission
 from aion.server.tasks.stores.base_task_store import BaseTaskStore
+from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, TAKES_TURN_STATE_KEY, ConversationTurns
 
 
 def _make_task(state: TaskState) -> Task:
@@ -118,3 +123,91 @@ async def test_build_takes_the_task_id_as_given_and_discovers_nothing():
 
     assert built.task_id != "task-1"
     store.get_context_last_routed_task.assert_not_awaited()
+
+
+class TestTakingTheContext:
+    """A message the request handler admitted as a framework turn takes its context in ``build``."""
+
+    @staticmethod
+    async def _turns() -> tuple[ConversationTurns, InMemoryContextAdmission]:
+        admission = InMemoryContextAdmission()
+        assert await admission.admit("ctx-1", ContextHolder.private("caller-123"), "caller-123")
+        return ConversationTurns(admission), admission
+
+    @staticmethod
+    def _builder(turns: ConversationTurns, own: Task | None = None) -> AionRequestContextBuilder:
+        store = _make_store(None)
+        store.get = AsyncMock(return_value=own)
+        return AionRequestContextBuilder(task_store=store, turns=turns)
+
+    @staticmethod
+    def _turn_context() -> ServerCallContext:
+        context = _context()
+        context.state[TAKES_TURN_STATE_KEY] = True
+        return context
+
+    @staticmethod
+    def _params() -> SendMessageRequest:
+        return SendMessageRequest(message=Message(message_id="m-1", role=Role.ROLE_USER, context_id="ctx-1"))
+
+    async def test_a_framework_turn_takes_its_context_for_the_task_it_builds(self):
+        turns, admission = await self._turns()
+        context = self._turn_context()
+
+        built = await self._builder(turns).build(context, params=self._params(), context_id="ctx-1")
+
+        assert (await admission.turn("ctx-1")).task_id == built.task_id
+        assert context.state[TAKEN_TURN_STATE_KEY] == ("ctx-1", built.task_id, True)
+
+    async def test_a_message_not_admitted_as_a_framework_turn_takes_nothing(self):
+        turns, admission = await self._turns()
+        context = _context()
+
+        await self._builder(turns).build(context, params=self._params(), context_id="ctx-1")
+
+        assert (await admission.turn("ctx-1")).task_id is None
+        assert TAKEN_TURN_STATE_KEY not in context.state
+
+    async def test_a_message_into_a_held_context_is_refused_naming_the_callers_own_task(self):
+        turns, _ = await self._turns()
+        await turns.take("ctx-1", "task-1")
+        builder = self._builder(turns, own=_make_task(TaskState.TASK_STATE_WORKING))
+
+        with pytest.raises(InvalidParamsError) as refused:
+            await builder.build(self._turn_context(), params=self._params(), context_id="ctx-1")
+
+        assert refused.value.data == {"code": codes.CONTEXT_BUSY, "retryable": "true", "taskId": "task-1"}
+
+    async def test_a_refusal_does_not_name_another_callers_task(self):
+        turns, _ = await self._turns()
+        await turns.take("ctx-1", "task-1")
+        context = self._turn_context()
+
+        with pytest.raises(InvalidParamsError) as refused:
+            await self._builder(turns, own=None).build(context, params=self._params(), context_id="ctx-1")
+
+        assert refused.value.data == {"code": codes.CONTEXT_BUSY, "retryable": "true"}
+        assert TAKEN_TURN_STATE_KEY not in context.state
+
+    async def test_a_withdrawn_turn_gives_its_context_up(self):
+        turns, admission = await self._turns()
+        builder = self._builder(turns)
+        context = self._turn_context()
+        await builder.build(context, params=self._params(), context_id="ctx-1")
+
+        await builder.withdraw_turn(context)
+
+        assert (await admission.turn("ctx-1")).task_id is None
+        assert TAKEN_TURN_STATE_KEY not in context.state
+
+    async def test_a_withdrawn_message_leaves_the_context_to_its_tasks_turn(self):
+        """A message queued behind its task's turn took nothing, so it gives nothing up."""
+        turns, admission = await self._turns()
+        await turns.take("ctx-1", "task-1")
+        builder = self._builder(turns)
+        context = self._turn_context()
+        await builder.build(context, params=self._params(), task_id="task-1", context_id="ctx-1")
+
+        await builder.withdraw_turn(context)
+
+        assert (await admission.turn("ctx-1")).task_id == "task-1"

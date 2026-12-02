@@ -36,6 +36,7 @@ from aion.adk.server.execution.session_files import kept_in_session, with_conten
 from aion.core.exceptions import AionError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.adapters import memory_owner
+from aion.server.tasks.turns import check_turn_holds_context
 from google.adk.agents import BaseAgent
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App, ResumabilityConfig
@@ -114,6 +115,10 @@ class TurnSessionService(BaseSessionService):
     of the event with its inline files stored and named by their address
     (``kept_in_session``); the event goes back to the writer as it was, and
     the invocation's session goes on with its content (``with_content_of``).
+
+    A turn that no longer holds its context is stopped before an event is
+    stored (``aion.server.tasks.turns.check_turn_holds_context``); a partial
+    event, which no session service stores, is not checked.
     """
 
     def __init__(self, inner: BaseSessionService) -> None:
@@ -160,6 +165,8 @@ class TurnSessionService(BaseSessionService):
         turn = _TURN.get()
         if turn is not None and not turn.keeps(event):
             return event
+        if not event.partial:
+            await check_turn_holds_context()
         kept = await kept_in_session(event)
         appended = await self._inner.append_event(session=session, event=kept)
         if kept is event:
@@ -183,6 +190,8 @@ class TurnSessionService(BaseSessionService):
             if turn is None or turn.keeps(event)
         ]
         kept = [copy for _, copy in written]
+        if any(not copy.partial for copy in kept):
+            await check_turn_holds_context()
         append_events = getattr(self._inner, "append_events", None)
         if append_events is not None:
             appended = await append_events(session=session, events=kept) if kept else []

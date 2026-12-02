@@ -27,7 +27,7 @@ __all__ = [
 ]
 
 CONTEXT_BUSY = "context_busy"
-"""The context already has an unfinished task of an extension that runs one at a time."""
+"""Another turn is answering in the context, or it has an unfinished task of an extension that runs one at a time."""
 
 TASK_BUSY = "task_busy"
 """The task is running, and its executor takes no message until the turn ends."""
