@@ -168,25 +168,18 @@ async def test_deleting_the_contexts_adk_state_forgets_its_versions(db, services
     assert await _recorded(db, agent_id, kept_id) == [0]
 
 
-async def test_the_numbers_given_in_the_sdks_own_schema_are_copied_into_the_adk_schema(db) -> None:
-    """The table moved from the SDK's schema; a number given there is not given again."""
-    agent_id, schema = f"agent-{uuid.uuid4()}", f"adk_copy_{uuid.uuid4().hex[:10]}"
-    async with db.get_engine().begin() as conn:
-        await conn.execute(
-            text(
-                f"INSERT INTO {AION_SCHEMA}.adk_artifact_versions "
-                "(agent_id, owner_scope, context_id, artifact_name, version) VALUES (:a, '', 'ctx', 'report.txt', 4)"
-            ),
-            {"a": agent_id},
-        )
+async def test_the_adk_migrations_find_nothing_to_copy_once_the_sdk_dropped_its_table(db) -> None:
+    """The SDK's migrations drop its schema's table first; the ADK step that copied its numbers still applies."""
+    schema = f"adk_copy_{uuid.uuid4().hex[:10]}"
     try:
         await migrate_aion_tables(db, schema=schema)
         async with db.get_engine().connect() as conn:
-            copied = (await conn.execute(
-                text(f"SELECT version FROM {schema}.adk_artifact_versions WHERE agent_id = :a"), {"a": agent_id}
-            )).scalars().all()
-        assert copied == [4]
+            old = (
+                await conn.execute(text("SELECT to_regclass(:name)"), {"name": f"{AION_SCHEMA}.adk_artifact_versions"})
+            ).scalar()
+            copied = (await conn.execute(text(f"SELECT count(*) FROM {schema}.adk_artifact_versions"))).scalar()
+        assert old is None
+        assert copied == 0
     finally:
         async with db.get_engine().begin() as conn:
-            await conn.execute(text(f"DELETE FROM {AION_SCHEMA}.adk_artifact_versions WHERE agent_id = :a"), {"a": agent_id})
             await conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))

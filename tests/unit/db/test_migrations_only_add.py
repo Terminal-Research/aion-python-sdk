@@ -25,7 +25,9 @@ from aion.db.postgres import migrations
 
 LAST_REVISION_BEFORE_THE_RULE = "009"
 
-TWO_RELEASE_REMOVALS: dict[str, str] = {}
+TWO_RELEASE_REMOVALS: dict[str, str] = {
+    "011": "aion.adk_artifact_versions, whose numbers ADK keeps in aion_adk; unused since 0.2.1",
+}
 """Revision id -> what it removes, and the release whose code stopped using it."""
 
 REMOVING_CALLS = {"drop_table", "drop_column", "rename_table"}
