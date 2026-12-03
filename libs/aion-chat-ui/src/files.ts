@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { openAsBlob } from "node:fs";
 import { stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 import { parseArgs } from "node:util";
 import mime from "mime";
 
@@ -20,6 +20,7 @@ function uploadHelp(command: string): string {
 Upload one local file to the active workspace.
 
   --file-name NAME         Destination name or folder/name (default: local filename)
+  --media-type TYPE        File MIME type (default: infer from the local filename extension)
   --keep-both              Create another file when the destination already exists
   --replace FILE_ID        Replace this matching file and retain its expiry
   --tag TAG                Add a tag (repeatable)
@@ -64,6 +65,20 @@ function destinationName(path: string, override?: string): string {
 	return name;
 }
 
+/** Use the local extension for inference. A destination rename only changes the stored name. */
+function uploadMediaType(path: string, override?: string): string {
+	if (override !== undefined) {
+		if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
+			throw new Error("--media-type requires a MIME type such as application/json.");
+		}
+		return override.toLowerCase();
+	}
+	const inferred = mime.getType(extname(path).slice(1));
+	if (inferred) return inferred;
+	console.warn(`No recognized extension in ${JSON.stringify(basename(path))}. Using application/octet-stream. Use --media-type to specify the type.`);
+	return "application/octet-stream";
+}
+
 interface FileCreateResponse {
 	id: string;
 	versionId: string;
@@ -87,7 +102,8 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	if (!action || action === "--help" || action === "-h") return uploadHelp(command);
 	if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
 	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-		"file-name": { type: "string" }, "keep-both": { type: "boolean" }, replace: { type: "string" }, tag: { type: "string", multiple: true },
+		"file-name": { type: "string" }, "media-type": { type: "string" }, "keep-both": { type: "boolean" },
+		replace: { type: "string" }, tag: { type: "string", multiple: true },
 		"agent-identity-id": { type: "string" }, ttl: { type: "string" }, "expires-at": { type: "string" },
 		"operation-id": { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" }
 	} });
@@ -103,7 +119,7 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
 	const name = destinationName(path, values["file-name"]);
 	if (!(await stat(path)).isFile()) throw new Error("PATH must be a regular file.");
-	const file = await openAsBlob(path, { type: mime.getType(path) ?? "application/octet-stream" });
+	const file = await openAsBlob(path, { type: uploadMediaType(path, values["media-type"]) });
 
 	const { settings } = loadChatSettings();
 	const environmentId = settings.selectedEnvironment;

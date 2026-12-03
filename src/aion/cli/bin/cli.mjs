@@ -65508,7 +65508,7 @@ async function runSkills(argv) {
 import { randomUUID as randomUUID8 } from "crypto";
 import { openAsBlob } from "fs";
 import { stat as stat2 } from "fs/promises";
-import { basename as basename3 } from "path";
+import { basename as basename3, extname as extname2 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 
 // node_modules/mime/dist/types/other.js
@@ -66835,6 +66835,7 @@ function uploadHelp(command) {
 Upload one local file to the active workspace.
 
   --file-name NAME         Destination name or folder/name (default: local filename)
+  --media-type TYPE        File MIME type (default: infer from the local filename extension)
   --keep-both              Create another file when the destination already exists
   --replace FILE_ID        Replace this matching file and retain its expiry
   --tag TAG                Add a tag (repeatable)
@@ -66872,6 +66873,18 @@ function destinationName(path8, override) {
   }
   return name;
 }
+function uploadMediaType(path8, override) {
+  if (override !== void 0) {
+    if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
+      throw new Error("--media-type requires a MIME type such as application/json.");
+    }
+    return override.toLowerCase();
+  }
+  const inferred = src_default2.getType(extname2(path8).slice(1));
+  if (inferred) return inferred;
+  console.warn(`No recognized extension in ${JSON.stringify(basename3(path8))}. Using application/octet-stream. Use --media-type to specify the type.`);
+  return "application/octet-stream";
+}
 function isUploadReceipt(result, timed) {
   if (!result || typeof result.id !== "string" || !uuidPattern.test(result.id) || typeof result.versionId !== "string" || !uuidPattern.test(result.versionId) || typeof result.revision !== "number" || !Number.isSafeInteger(result.revision) || result.revision < 1 || typeof result.metadata !== "object" || !result.metadata || Array.isArray(result.metadata)) return false;
   const expiry = result.metadata.retentionExpiresAt;
@@ -66884,6 +66897,7 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
   const { values, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
     "file-name": { type: "string" },
+    "media-type": { type: "string" },
     "keep-both": { type: "boolean" },
     replace: { type: "string" },
     tag: { type: "string", multiple: true },
@@ -66906,7 +66920,7 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
   const name = destinationName(path8, values["file-name"]);
   if (!(await stat2(path8)).isFile()) throw new Error("PATH must be a regular file.");
-  const file = await openAsBlob(path8, { type: src_default2.getType(path8) ?? "application/octet-stream" });
+  const file = await openAsBlob(path8, { type: uploadMediaType(path8, values["media-type"]) });
   const { settings } = loadChatSettings();
   const environmentId = settings.selectedEnvironment;
   const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;

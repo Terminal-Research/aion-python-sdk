@@ -20,6 +20,8 @@ The standalone npm CLI keeps its own login.
 `aion files upload ./stats.csv` creates a workspace-owned file and prints its
 protected version URL. Use `--file-name reports/nfl/stats.csv` to choose a
 folder or `--agent-identity-id UUID` to assign the file to an agent identity.
+The local filename extension determines the MIME type. If the extension is missing or unknown,
+the command warns and uses `application/octet-stream`. Use `--media-type` to specify the type.
 If the same owner has a writable file at that path, choose the copy to replace or keep both.
 Use `--replace FILE_ID` or `--keep-both` in scripts. A replacement keeps the existing expiry.
 Run `aion files upload --help` for tags, retention and output options.

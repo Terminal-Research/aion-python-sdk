@@ -17,6 +17,7 @@
 
 ### Bug Fixes
 
+* infer upload types from the local filename extension and accept an explicit `--media-type`
 * distinguish an upload still in progress from a retry with different contents
 * check the active login before sending to a hosted agent after a workspace switch in another terminal
 * preserve a skill's release pin when another host uses the same installation directory

@@ -92,7 +92,7 @@ describe("files upload", () => {
 	});
 
 	it("sends the logical path and all tags before the bytes, with an explicit agent owner", async () => {
-		const result = await runFiles(["upload", file, "--file-name", "reports\\nfl\\renamed.csv", "--agent-identity-id", owner,
+		const result = await runFiles(["upload", file, "--file-name", "reports\\nfl\\renamed.png", "--agent-identity-id", owner,
 			"--tag", "nfl", "--tag", "sports", "--expires-at", "2099-01-01T10:30:00.123456+02:00"]);
 		const request = posts[0];
 		const params = new URL(request.url).searchParams;
@@ -103,8 +103,46 @@ describe("files upload", () => {
 		const body = await request.formData();
 		expect([...body.keys()]).toEqual(["metadata", "file"]);
 		const meta = body.get("metadata")!;
-		expect(JSON.parse(typeof meta === "string" ? meta : await meta.text())).toEqual({ fileName: "reports/nfl/renamed.csv", tags: ["nfl", "sports"] });
-		expect((body.get("file") as File).name).toBe("renamed.csv");
+		expect(JSON.parse(typeof meta === "string" ? meta : await meta.text())).toEqual({ fileName: "reports/nfl/renamed.png", tags: ["nfl", "sports"] });
+		const part = body.get("file") as File;
+		expect([part.name, part.type]).toEqual(["renamed.png", "text/csv"]);
+	});
+
+	it("uses the same fallback for an extensionless file on a retry with a different path spelling", async () => {
+		await writeFile(path.join(folder, "json"), '{"points":42}');
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const originalDirectory = process.cwd();
+		process.chdir(folder);
+		try {
+			for (const spelling of ["json", "./json", path.join(folder, "json")]) {
+				const receipt = await runFiles(["upload", spelling, "--file-name", "report.json", "--operation-id", id, "--json"]);
+				const part = (await posts.at(-1)!.formData()).get("file") as File;
+				expect(part.type).toBe("application/octet-stream");
+				expect(JSON.parse(receipt).fileId).toBe(id);
+			}
+		} finally {
+			process.chdir(originalDirectory);
+		}
+		expect(warn).toHaveBeenCalledTimes(3);
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("--media-type"));
+	});
+
+	it("accepts an explicit MIME type and warns only when it cannot infer one", async () => {
+		const unknown = path.join(folder, "report.unknown-extension");
+		await writeFile(unknown, "42");
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		for (const [source, flags, expected] of [
+			[file, [], "text/csv"],
+			[file, ["--media-type", "text/plain"], "text/plain"],
+			[unknown, ["--media-type", "application/json"], "application/json"],
+			[unknown, [], "application/octet-stream"],
+		] as const) {
+			await runFiles(["upload", source, ...flags]);
+			const part = (await posts.at(-1)!.formData()).get("file") as File;
+			expect(part.type).toBe(expected);
+		}
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining("application/octet-stream"));
 	});
 
 	it("reports an unknown result with a replayable ID and the resolved TTL, including unreadable receipts", async () => {
@@ -226,6 +264,7 @@ describe("files upload", () => {
 		for (const args of [["--ttl", "0h"], ["--ttl", "7d", "--expires-at", "2099-01-01T00:00Z"],
 			["--expires-at", "2099-02-30T00:00Z"], ["--expires-at", "2099-01-01"], ["--expires-at", "2000-01-01T00:00Z"],
 			["--file-name", "../outside"], ["--file-name", "C:\\outside"], ["--operation-id", "invalid"],
+			["--media-type", ""], ["--media-type", "json"], ["--media-type", "text/plain; charset=utf-8"],
 			["--replace", "bad"], ["--replace", id, "--keep-both"], ["--workspace", workspace], ["--purpose", "agent"]]) {
 			await expect(runFiles(["upload", file, ...args])).rejects.toThrow();
 		}
