@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from langchain_core.messages import AIMessage
 from aion.server.agent.adapters.history import StateMessage
 
 from .event_converter import LangGraphA2AConverter
@@ -111,25 +112,36 @@ class StreamExecutor:
         if runtime_context is not None:
             kwargs["context"] = runtime_context
 
-        async for namespace, event_type, event_data in self._graph.astream(
+        stream = self._graph.astream(
             inputs, config, stream_mode=STREAM_MODES, subgraphs=True, **kwargs
-        ):
-            if event_type == "messages":
-                event_data, _ = event_data
+        )
+        try:
+            async for namespace, event_type, event_data in stream:
+                if event_type == "messages":
+                    event_data, metadata = event_data
 
-            # An empty namespace is the graph itself; a subgraph's names the
-            # nodes that lead to it.
-            if event_type == "updates" and not namespace:
-                self._track_updates(event_data)
+                # An empty namespace is the graph itself; a subgraph's names the
+                # nodes that lead to it.
+                if event_type == "updates" and not namespace:
+                    self._track_updates(event_data)
 
-            if self._preprocessor:
-                self._preprocessor.process(event_type, event_data)
+                if self._preprocessor:
+                    self._preprocessor.process(event_type, event_data)
 
-            if namespace and event_type == "updates":
-                continue
-            a2a_events = self._converter.convert(event_type, event_data)
-            for a2a_event in a2a_events:
-                yield a2a_event
+                if namespace and event_type in ("updates", "values"):
+                    continue
+                if event_type == "messages" and isinstance(event_data, AIMessage) and event_data.id:
+                    # Subgraph callbacks belong to the parent invocation that may return their result.
+                    node_run = namespace[0] if namespace else metadata.get("langgraph_checkpoint_ns", "")
+                    a2a_events = self._converter.graph_message(event_data, node_run)
+                else:
+                    a2a_events = self._converter.convert(event_type, event_data)
+                for a2a_event in a2a_events:
+                    yield a2a_event
+        except Exception:
+            for event in self._converter.flush_graph_messages():
+                yield event
+            raise
 
     def _track_updates(self, updates: Any) -> None:
         """Remember an `a2a_outbox` or a `structured_response` written by a node in this cycle, and a breakpoint.

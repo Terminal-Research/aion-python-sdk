@@ -34,13 +34,12 @@ from aion.server.agent.adapters.history import StateMessage
 from collections.abc import Sequence
 from google.protobuf import json_format, struct_pb2
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
-from langchain_core.messages.utils import convert_to_messages, message_chunk_to_message
 from langgraph.types import Interrupt
-from langgraph import types as graph_types
 from pydantic_core import to_jsonable_python
 from typing import Any, Optional
 
 from . import hitl
+from .state_replies import StateReplies, written_ai_messages
 from ..converters.lc_to_a2a import LcToA2AConverter
 
 LangChainAgentMessage = AIMessage | AIMessageChunk
@@ -101,6 +100,12 @@ class LangGraphA2AConverter:
         # metadata that are outside the LangChain message kept in state.
         self._stream_delivery: dict[str, tuple[MessageActionPayload | None, dict | None]] = {}
         self._thread_chunk_ids: set[str | None] = set()
+        self._state_replies = StateReplies(task_id, context_id)
+        self._pending_messages: dict[str, AIMessage] = {}
+        self._callback_runs: dict[str, str] = {}
+        self._pending_writes: list[list[AIMessage]] = []
+        # An explicit delivery already has a public ID (and possibly a destination).
+        self._explicit_messages: dict[str, MessageCustomEvent] = {}
         self._recorded_replies: dict[str, Message] = {}
 
     def convert(self, event_type: str, event_data: Any) -> list[A2AAgentEvent]:
@@ -116,72 +121,105 @@ class LangGraphA2AConverter:
         if event_type == "messages":
             return self._convert_graph_message(event_data) + self._release_waiting()
         elif event_type == "custom":
-            return self._convert_custom(event_data) + self._release_waiting()
+            events = self._convert_custom(event_data) + self._release_waiting()
+            for event in events:
+                if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message"):
+                    reply = event.status.message
+                    if reply.message_id in self._explicit_messages:
+                        self._recorded_replies[reply.message_id] = reply
+            return events
         elif event_type == "updates":
             return self._state_messages(event_data)
         elif event_type == "values":
-            return []
+            events = self.flush_graph_messages()
+            self._callback_runs.clear()
+            self._state_replies.observe_state(event_data)
+            return events
         else:
             logger.warning(f"Unknown LangGraph event type: {event_type}")
             return []
 
-    def _state_messages(self, updates: Any) -> list[A2AAgentEvent]:
-        """Record streamed replies a node wrote to the parent graph's messages channel.
+    def graph_message(self, message: AIMessage, node_run: str) -> list[A2AAgentEvent]:
+        """Forward tokens live. Hold complete callbacks for the write that supplies their grouping."""
+        self._callback_runs[message.id] = node_run
+        if isinstance(message, AIMessageChunk):
+            return self.convert("messages", message)
+        self._pending_messages[message.id] = message
+        return []
 
-        The model callback can finish without a node keeping its reply. Its
-        chunks identify the call, while the node update supplies the committed
-        content and the order relative to other messages in the same write.
-        """
-        if not isinstance(updates, dict) or not (self._stream_delivery or self._graph_call_ids):
+    def flush_graph_messages(self, runs: set[str] | None = None) -> list[A2AAgentEvent]:
+        """Deliver callbacks outside messages writes, preserving their order before the node's reply."""
+        events = []
+        for source_id, message in list(self._pending_messages.items()):
+            if runs is not None and self._callback_runs[source_id] not in runs:
+                continue
+            del self._pending_messages[source_id]
+            if source_id in self._explicit_messages:
+                continue
+            for event in self.convert("messages", message):
+                if (isinstance(event, TaskStatusUpdateEvent) and event.status.message.message_id == source_id
+                        and source_id not in self._stream_delivery):
+                    events.extend(self._state_replies.write([message], ()))
+                else:
+                    events.append(event)
+        if runs is None:
+            writes, self._pending_writes = self._pending_writes, []
+            for messages in writes:
+                events.extend(self._record_write(messages))
+        return events
+
+    def _state_messages(self, updates: Any) -> list[A2AAgentEvent]:
+        """Group each parent write independently, including concurrent invocations of the same node."""
+        if not isinstance(updates, dict):
             return []
         events = []
         for writes in updates.values():
             for write in writes if isinstance(writes, list) else [writes]:
                 if isinstance(write, dict) and "messages" in write:
-                    events.extend(self._saved_replies(self._written_ai_messages(write["messages"])))
+                    events.extend(self._saved_replies(written_ai_messages(write["messages"])))
         return events
 
     def _saved_replies(self, messages: list[AIMessage]) -> list[A2AAgentEvent]:
+        if not messages:
+            return []
+        for message in messages:
+            self._pending_messages.pop(message.id, None)
+        runs = {self._callback_runs[m.id] for m in messages if m.id in self._callback_runs}
+        if self._pending_writes or (self._pending_messages and not runs):
+            # A serialized write may have no callback ID. Resolve outstanding callbacks
+            # at the step boundary, when every parallel node has had a chance to claim its own.
+            self._pending_writes.append(messages)
+            return []
+        events = self.flush_graph_messages(runs) if runs else []
+        return events + self._record_write(messages)
+
+    def _record_write(self, messages: list[AIMessage]) -> list[A2AAgentEvent]:
         events = []
-        for index, message in enumerate(messages):
-            if message.id not in self._stream_delivery:
-                # A tool-only or reasoning-only call can still be edited into a visible reply.
-                if message.id in self._graph_call_ids:
-                    events.extend(self._convert_full_message(message))
-                continue
-            parts = LcToA2AConverter.from_message(message)
-            if not parts:
-                continue
-            routing, metadata = self._stream_delivery[message.id]
-            reply = self._agent_message(
-                parts, message_id=message.id, role=Role.ROLE_AGENT,
-                routing=routing, metadata=agent_metadata(metadata) or None,
-            )
-            if reply != self._recorded_replies.get(message.id):
-                self._recorded_replies[message.id] = reply
-                events.append(StateMessage(reply, tuple(later.id for later in messages[index + 1:])))
+        automatic = []
+        following_ids = []
+        for message in messages:
+            explicit = self._explicit_messages.get(message.id)
+            if explicit is None:
+                automatic.append(message)
+            else:
+                if automatic:
+                    following_ids.append(message.id)
+                events.extend(self._saved_explicit_reply(message, explicit))
+        events.extend(self._state_replies.write(automatic, self._stream_delivery.keys(), tuple(following_ids)))
         return events
 
-    @staticmethod
-    def _written_ai_messages(value: Any) -> list[AIMessage]:
-        """Read identified assistant messages in the forms accepted by the messages reducer."""
-        # Overwrite is optional on earlier LangGraph releases. Its dictionary
-        # forms can also arrive when the node serializes its write.
-        if isinstance(value, getattr(graph_types, "Overwrite", ())):
-            value = value.value
-        elif isinstance(value, dict) and value.get("type") == "__overwrite__":
-            value = value.get("value")
-        elif isinstance(value, dict) and "__overwrite__" in value:
-            value = value["__overwrite__"]
-        candidates = value if isinstance(value, (list, tuple)) else [value]
-        messages = []
-        for item in candidates:
-            if (isinstance(item, dict) and item.get("id") and "content" in item
-                    and item.get("role", item.get("type")) in ("assistant", "ai")):
-                item = convert_to_messages([item])[0]
-            if isinstance(item, AIMessage) and item.id:
-                messages.append(message_chunk_to_message(item))
-        return messages
+    def _saved_explicit_reply(self, message: AIMessage, explicit: MessageCustomEvent) -> list[A2AAgentEvent]:
+        """Preserve an explicit delivery's public ID, routing and metadata when its contents are edited."""
+        parts = LcToA2AConverter.from_message(message)
+        if not parts:
+            return []
+        routing, metadata = self._stream_delivery.get(message.id, (explicit.routing, explicit.metadata))
+        reply = self._agent_message(parts, message_id=message.id, role=Role.ROLE_AGENT,
+                                    routing=routing, metadata=agent_metadata(metadata) or None)
+        if self._recorded_replies.get(message.id) == reply:
+            return []
+        self._recorded_replies[message.id] = reply
+        return [StateMessage(reply)]
 
     def close_stream(self) -> list[A2AAgentEvent]:
         """End a section of the streamed answer the run left open.
@@ -189,7 +227,7 @@ class LangGraphA2AConverter:
         A stream still waiting behind one that never ended goes out first,
         each as its own section.
         """
-        events = self._close_section()
+        events = self.flush_graph_messages() + self._close_section()
         while self._waiting:
             events.extend(self._replay_next_waiting())
             events.extend(self._close_section())
@@ -504,6 +542,8 @@ class LangGraphA2AConverter:
                     if message.id:
                         self._stream_delivery[message.id] = (event_data.routing, event_data.metadata)
             else:
+                if message.id:
+                    self._explicit_messages[message.id] = event_data
                 if message.id and (self._thread_chunk_ids or message.id in self._stream_delivery):
                     routing, metadata = self._stream_delivery.get(message.id, (None, None))
                     self._stream_delivery[message.id] = (

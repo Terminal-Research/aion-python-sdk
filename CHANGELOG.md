@@ -17,6 +17,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** group the assistant messages in one node write into one ordered multipart A2A reply
 * **langgraph:** keep streamed replies that nodes write to `messages` in task history
 * **cli:** infer upload types from the local filename extension and accept an explicit `--media-type`
 * **cli:** distinguish an upload still in progress from a retry with different contents

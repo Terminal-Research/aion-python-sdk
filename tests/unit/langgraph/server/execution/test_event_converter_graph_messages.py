@@ -498,9 +498,8 @@ async def test_a_streamed_reply_the_node_keeps_in_state_is_not_sent_again() -> N
 async def test_a_reply_without_an_id_the_node_keeps_in_state_is_sent_under_one_id() -> None:
     """A node replies with a message it built, then returns it into ``messages``.
 
-    LangGraph sends the returned message once more. The reply gave it an id,
-    so both carry the same one, and the server drops the copy as the message
-    the task already holds, files included, before storing anything.
+    The explicit delivery gives the message an ID. Saving it in state
+    preserves that delivery, including its files.
     """
     thread = Thread(
         context=Mock(inbox=None, event=None),
@@ -510,8 +509,12 @@ async def test_a_reply_without_an_id_the_node_keeps_in_state_is_sent_under_one_i
         default_reply_target="C123",
     )
 
+    published = []
+
     async def respond(state):
-        return {"messages": [await thread.reply(AIMessage(content="It is sunny."))]}
+        message = await thread.reply(AIMessage(content="It is sunny."))
+        published.append(message.id)
+        return {"messages": [message]}
 
     events = await _run_graph(("respond", respond))
 
@@ -520,8 +523,8 @@ async def test_a_reply_without_an_id_the_node_keeps_in_state_is_sent_under_one_i
         for event in events
         if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message")
     ]
-    assert [message.parts[0].text for message in carried] == ["It is sunny.", "It is sunny."]
-    assert carried[0].message_id == carried[1].message_id
+    assert [message.parts[0].text for message in carried] == ["It is sunny."]
+    assert [message.message_id for message in carried] == published
 
 
 async def test_an_internal_nodes_answer_reaches_the_client_too() -> None:
@@ -536,6 +539,25 @@ async def test_an_internal_nodes_answer_reaches_the_client_too() -> None:
     events = await _run_graph(("planner", planner), ("answer", answer))
 
     assert _messages(events) == ["internal plan", "final answer"]
+
+
+async def test_parallel_invocations_of_one_node_publish_separate_multipart_replies() -> None:
+    from langgraph.types import Send
+
+    def fan_out(state):
+        return [Send("worker", {"label": label}) for label in ("A", "B")]
+
+    async def worker(state):
+        label = state["label"]
+        return {"messages": [AIMessage(content=label), AIMessage(content=f"{label} details")]}
+
+    builder = StateGraph(MessagesState).add_node("worker", worker)
+    builder.add_conditional_edges(START, fan_out, ["worker"])
+    executor = StreamExecutor(builder.compile(), _converter())
+    events = [event async for event in executor.execute({"messages": [HumanMessage(content="go")]}, {})]
+    replies = [event.status.message for event in events if isinstance(event, TaskStatusUpdateEvent)]
+    assert sorted([part.text for part in reply.parts] for reply in replies) == [["A", "A details"], ["B", "B details"]]
+    assert len({reply.message_id for reply in replies}) == 2
 
 
 async def test_a_nostream_model_whose_result_is_kept_as_data_stays_internal() -> None:
@@ -646,7 +668,7 @@ async def test_a_streaming_model_in_a_node_ends_on_its_marked_last_chunk() -> No
     assert reply.parts[0].text == "It is sunny."
 
 
-async def test_the_saved_reply_keeps_the_nodes_edits_and_its_message_id() -> None:
+async def test_the_saved_reply_keeps_the_nodes_edits_under_an_a2a_message_id() -> None:
     model = _sunny_model()
     returned = []
 
@@ -663,7 +685,7 @@ async def test_the_saved_reply_keeps_the_nodes_edits_and_its_message_id() -> Non
     assert _sections(events) == ["It is sunny."]
     assert _messages(events) == []
     [reply] = _state_replies(events)
-    assert [reply.message_id] == returned
+    assert reply.message_id and reply.message_id not in returned
     assert reply.parts[0].text == "Updated forecast."
     assert reply.parts[1].url == "https://example.com/forecast.pdf"
 
@@ -687,18 +709,21 @@ async def test_a_private_subgraphs_streamed_reply_enters_history_only_if_the_par
 
 def test_serialized_and_repeated_state_writes_record_only_changes_to_this_turns_streamed_reply() -> None:
     converter = _converter()
+    previous = AIMessage(content="a previous turn", id="old")
+    converter.convert("values", {"messages": [previous]})
     converter.convert("messages", _chunk("draft", "current"))
     current = {"role": "assistant", "id": "current", "content": "saved"}
-    messages = [AIMessage(content="a previous turn", id="old"), current]
+    messages = [previous, current]
     writes = {"answer": {"messages": messages}}
     [saved] = _state_replies(converter.convert("updates", writes))
-    assert (saved.message_id, saved.parts[0].text) == ("current", "saved")
+    assert saved.message_id and saved.message_id != "current"
+    assert [part.text for part in saved.parts] == ["saved"]
     assert converter.convert("updates", writes) == []
 
     edit = {**current, "content": "edited again"}
     writes = {"edit": {"messages": {"__overwrite__": [edit]}}}
-    [saved] = _state_replies(converter.convert("updates", writes))
-    assert (saved.message_id, saved.parts[0].text) == ("current", "edited again")
+    [edited] = _state_replies(converter.convert("updates", writes))
+    assert (edited.message_id, edited.parts[0].text) == (saved.message_id, "edited again")
 
 
 def _thread() -> Thread:
