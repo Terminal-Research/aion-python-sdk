@@ -511,8 +511,8 @@ class Conversation(ABC):
 
         A stored file's part keeps the file's address, which works only with
         the storage's authorization. A conversation read from a server gives
-        a link the server issues for the same file version on behalf of the
-        turn's sender. Aion Files requires ``FileUpdate`` in the owner's scope
+        a link the server issues for the same file version using the turn's
+        attribution. Aion Files requires ``FileShare`` in the owner's scope
         to issue the bearer link. The default implementation returns the
         part's address.
 

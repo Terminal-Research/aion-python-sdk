@@ -410,7 +410,7 @@ class AionFileClient:
 
         Raises:
             AionFileValidationError: If the supplied lifetime is not valid.
-            AionFileStorageError: If FileUpdate or other server checks fail.
+            AionFileStorageError: If FileShare or other server checks fail.
         """
         params = {}
         if ttl_minutes is not None:

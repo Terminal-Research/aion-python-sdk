@@ -18,7 +18,7 @@ A link is asked for on behalf of the usage attribution of the request it is
 for - the request's scope, which the server keeps on the call context under
 ``FILE_LINK_SCOPE_KEY`` (``link_scope_of``) - or of the turn an agent reads
 in; with neither, on behalf of the deployment's daemon. The Aion Files API
-checks ``FileUpdate`` in the file owner's scope before issuing a link. A link is a
+checks ``FileShare`` in the file owner's scope before issuing a link. A link is a
 credential to whoever holds it, so it is handed out only on behalf of the
 attribution it was issued to: the link a file was stored with
 (``FileUploadManager.on_stored``) and every link issued later are
