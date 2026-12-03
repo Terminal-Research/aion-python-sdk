@@ -137,6 +137,9 @@ class TestRemoteMode:
         assert len(warnings) == 1
 
     def test_resumes_delivery_after_token_recovery(self, caplog):
+        from aion.api.http import aion_jwt_manager
+        from aion.core.exceptions import AionTokenUnavailableError
+
         transport = _make_transport(use_platform_auth=True)
         session = _mock_session()
 
@@ -145,12 +148,12 @@ class TestRemoteMode:
             return_value=session,
         ), caplog.at_level(logging.INFO):
             with patch.object(
-                AionLogstashTransport, "_get_platform_token", return_value=None
+                aion_jwt_manager, "get_token_sync", side_effect=AionTokenUnavailableError("unavailable", 503)
             ):
                 transport.send(EVENTS)
 
             with patch.object(
-                AionLogstashTransport, "_get_platform_token", return_value="token"
+                aion_jwt_manager, "get_token_sync", return_value="token"
             ):
                 transport.send(EVENTS)
 

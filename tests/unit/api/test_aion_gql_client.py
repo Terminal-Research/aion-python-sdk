@@ -352,57 +352,37 @@ async def test_a2a_stream_accepts_generated_graphql_transport_inputs(
 
 
 @pytest.mark.anyio("asyncio")
-async def test_missing_token_error_names_host_and_reason() -> None:
-    """The build failure must quote why the token is missing, not just that it is.
-
-    The manager absorbs its own failures and hands back ``None``, so this is the
-    only place the reason can surface. Without it the operator gets a bare "No
-    token received from authentication" and no way to tell a rejected credential
-    from an unreachable host.
-    """
+async def test_token_outage_reaches_graphql_with_its_cause_and_endpoint() -> None:
+    import httpx
+    from aion.api import AionTokenUnavailableError
     from aion.api.http import AionJWTManager
 
-    class FailedJWTManager(AionJWTManager):
+    class UnavailableJWTManager(AionJWTManager):
         async def _refresh_token(self) -> None:
-            self._last_auth_error = "ConnectTimeout"
+            raise httpx.ConnectTimeout("")
 
-    client = AionGqlClient(
-        client_id="test-id",
-        client_secret="test-secret",
-        jwt_manager=FailedJWTManager(),
-        gql_url=aion_api_settings.gql_url,
-        ws_url=aion_api_settings.ws_gql_url,
-    )
-
-    with pytest.raises(ValueError) as excinfo:
+    client = AionGqlClient(jwt_manager=UnavailableJWTManager())
+    with pytest.raises(AionTokenUnavailableError) as error:
         await client._build_client()
 
-    message = str(excinfo.value)
-    assert "ConnectTimeout" in message
-    assert aion_api_settings.http_url in message
+    assert isinstance(error.value.__cause__, httpx.ConnectTimeout)
+    assert aion_api_settings.http_url in str(error.value)
+    assert client.client is None
 
 
 @pytest.mark.anyio("asyncio")
-async def test_missing_token_error_points_at_logs_when_no_reason_recorded() -> None:
-    """With nothing recorded, say where to look rather than going silent."""
+async def test_refresh_without_a_token_cannot_construct_a_graphql_client() -> None:
+    from aion.api import AionAuthenticationError
     from aion.api.http import AionJWTManager
 
-    class SilentJWTManager(AionJWTManager):
+    class EmptyJWTManager(AionJWTManager):
         async def _refresh_token(self) -> None:
             return None
 
-    client = AionGqlClient(
-        client_id="test-id",
-        client_secret="test-secret",
-        jwt_manager=SilentJWTManager(),
-        gql_url=aion_api_settings.gql_url,
-        ws_url=aion_api_settings.ws_gql_url,
-    )
-
-    with pytest.raises(ValueError) as excinfo:
+    client = AionGqlClient(jwt_manager=EmptyJWTManager())
+    with pytest.raises(AionAuthenticationError, match="unexpired access token"):
         await client._build_client()
-
-    assert "jwt_manager" in str(excinfo.value)
+    assert client.client is None
 
 
 @pytest.mark.anyio("asyncio")

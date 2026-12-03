@@ -18,6 +18,7 @@ from aion.api.exceptions import (
     AionAuthenticationError,
     AionFileStorageError,
     AionFileValidationError,
+    AionTokenUnavailableError,
 )
 from aion.api.http import aion_jwt_manager
 from aion.api.http.client import DEFAULT_HTTP_TIMEOUT_SECONDS
@@ -45,8 +46,8 @@ _UNSET = _Unset.VALUE
 class AsyncTokenManager(Protocol):
     """Asynchronous bearer-token source used by the Files client."""
 
-    async def get_token(self) -> str | None:
-        """Return a current Aion bearer token when authentication succeeds."""
+    async def get_token(self) -> str:
+        """Return a current Aion bearer token or raise AionAuthenticationError."""
 
 
 class AionFileClient:
@@ -487,13 +488,22 @@ class AionFileClient:
             The content, including empty content, or None for an unrecognized URL.
 
         Raises:
-            ConversationFileError: The service denied the read, the version is
-                unavailable, or the content exceeded the requested limit.
+            ConversationFileForbiddenError: Files denied the content request.
+            ConversationFileUnavailableError: Token issuance or the download
+                failed temporarily. The read can be retried.
+            ConversationFileError: Credentials are unconfigured or rejected,
+                the version was removed, or the content exceeded the byte limit.
         """
         if file_content_ids(url, self._base_url) is None:
             return None
         try:
             headers = aion_file_authorization_headers(await self._jwt_manager.get_token())
+        except (AionTokenUnavailableError, httpx.RequestError, TimeoutError) as error:
+            raise ConversationFileUnavailableError(
+                label, media_type, reason="Aion could not issue an access token") from error
+        except AionAuthenticationError as error:
+            raise ConversationFileError(f"File {label!r} could not be read. {error.public_reason}") from error
+        try:
             async with self._http_client.stream("GET", url, headers=headers, follow_redirects=False) as response:
                 status = response.status_code
                 if status in (401, 403):
@@ -510,8 +520,6 @@ class AionFileClient:
                         raise ConversationFileTooLargeError(label, max_bytes)
                     content.extend(chunk)
                 return bytes(content)
-        except AionAuthenticationError as error:
-            raise ConversationFileForbiddenError(label, media_type) from error
         except httpx.RequestError as error:
             raise ConversationFileUnavailableError(label, media_type, direct_read=True) from error
 

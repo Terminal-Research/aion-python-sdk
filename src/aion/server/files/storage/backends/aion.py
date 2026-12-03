@@ -37,7 +37,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from aion.api import AionFileClient
-from aion.api.exceptions import AionAuthenticationError, AionFileStorageError
+from aion.api.exceptions import AionAuthenticationError, AionFileStorageError, AionTokenUnavailableError
 from aion.core.a2a.files import StoredFile
 from aion.core.exceptions import AionDaemonIdentityRequired, AionError
 from aion.core.runtime.context import (
@@ -137,14 +137,14 @@ class AionFileStorageBackend(FileStorageBackend):
                 )
         except AionDaemonIdentityRequired as error:
             return _daemon_failure(error, refused)
+        except (AionTokenUnavailableError, httpx.TransportError) as error:
+            return UploadFailure(
+                FileUploadErrorCode.STORAGE_UNAVAILABLE, retryable=True, cause=error
+            )
         except AionAuthenticationError as error:
             return _credentials_failure(error, refused)
         except AionFileStorageError as error:
             return self._classify(error, refused)
-        except httpx.TransportError as error:
-            return UploadFailure(
-                FileUploadErrorCode.STORAGE_UNAVAILABLE, retryable=True, cause=error
-            )
         return self._receipt({"id": file_id, "versionId": version_id}, grant)
 
     def stored_file_at(self, url: str) -> StoredFile | None:
@@ -225,16 +225,16 @@ class AionFileStorageBackend(FileStorageBackend):
                     )
                 except AionDaemonIdentityRequired as error:
                     return _daemon_failure(error, _Refused(step, operation_id, context))
-                except AionAuthenticationError as error:
-                    return _credentials_failure(error, _Refused(step, operation_id, context))
-                except AionFileStorageError as error:
-                    failure = self._classify(error, _Refused(step, operation_id, context))
-                except httpx.TransportError as error:
+                except (AionTokenUnavailableError, httpx.TransportError) as error:
                     failure = UploadFailure(
                         FileUploadErrorCode.STORAGE_UNAVAILABLE,
                         retryable=True,
                         cause=error,
                     )
+                except AionAuthenticationError as error:
+                    return _credentials_failure(error, _Refused(step, operation_id, context))
+                except AionFileStorageError as error:
+                    failure = self._classify(error, _Refused(step, operation_id, context))
                 else:
                     return self._receipt(uploaded, grant)
 

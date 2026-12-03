@@ -4,6 +4,8 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **core:** catch `AionAuthenticationError` when `get_token()` or `get_token_sync()` cannot obtain an access token
+
 * **cli:** remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
 
 ### Features
@@ -11,6 +13,8 @@
 * **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ### Bug Fixes
+
+* **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file
 
 * **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal
 * **files:** read sender-supplied bearer links within their turn and keep the grants out of task history

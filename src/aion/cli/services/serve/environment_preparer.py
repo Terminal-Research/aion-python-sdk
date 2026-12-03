@@ -5,6 +5,7 @@ from typing import Optional
 
 from aion.api.gql import AionGqlContextClient
 from aion.api.http import aion_jwt_manager
+from aion.core.exceptions import AionAuthenticationError
 from aion.core.settings import api_settings
 from aion.server.services import BaseExecuteService
 from aion.server.settings import app_settings
@@ -65,7 +66,11 @@ class ServeEnvironmentPreparerService(BaseExecuteService):
         same failure. Without this, the parent and every agent discover a bad
         credential independently and log the same warning N+1 times.
         """
-        return (await aion_jwt_manager.get_token()) is not None
+        try:
+            await aion_jwt_manager.get_token()
+        except AionAuthenticationError:
+            return False
+        return True
 
     async def _version_from_token(self) -> Optional[str]:
         """Read VERSION_ID out of the access token the credentials already bought.

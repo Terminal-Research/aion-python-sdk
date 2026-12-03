@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip("httpx")
 
 import aion.cli.services.serve.environment_preparer as environment_preparer
+from aion.api.http import AionRefreshingJWTManager
 from aion.cli.services.serve.environment_preparer import (
     ServeEnvironmentPreparerService,
 )
@@ -105,6 +106,18 @@ def control_plane(monkeypatch):
         return calls
 
     return _set
+
+
+async def test_local_serve_can_start_without_platform_credentials(monkeypatch, control_plane):
+    monkeypatch.setattr(environment_preparer.api_settings, "client_secret", None)
+    monkeypatch.setattr(environment_preparer, "aion_jwt_manager", AionRefreshingJWTManager())
+    calls = control_plane("unused")
+
+    context = await ServeEnvironmentPreparerService().execute()
+
+    assert not context.auth_available
+    assert context.version_id is None
+    assert calls["count"] == 0
 
 
 async def test_token_version_is_used_without_querying_the_control_plane(

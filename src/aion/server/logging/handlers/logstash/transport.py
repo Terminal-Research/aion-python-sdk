@@ -8,6 +8,8 @@ import requests
 from logstash_async.transport import HttpTransport
 from requests.auth import HTTPBasicAuth
 
+from aion.core.exceptions import AionAuthenticationError
+
 __all__ = ["AionLogstashTransport"]
 
 logger = logging.getLogger(__name__)
@@ -74,7 +76,10 @@ class AionLogstashTransport(HttpTransport):
     def _get_platform_token() -> Optional[str]:
         """Return a valid Aion platform token or None when unavailable."""
         from aion.api.http import aion_jwt_manager
-        return aion_jwt_manager.get_token_sync()
+        try:
+            return aion_jwt_manager.get_token_sync()
+        except AionAuthenticationError:
+            return None
 
     def _warn_delivery_skipped(self, events_count: int) -> None:
         """Warn once that events are dropped because no platform token is available."""

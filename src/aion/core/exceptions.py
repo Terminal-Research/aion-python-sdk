@@ -50,6 +50,9 @@ __all__ = [
     "MissingOptionalDependency",
     "ConfigurationError",
     "AionAuthenticationError",
+    "AionCredentialsNotConfiguredError",
+    "AionCredentialsRejectedError",
+    "AionTokenUnavailableError",
     "AionFileValidationError",
     "AionModelPrincipalError",
     "AionImageError",
@@ -204,6 +207,36 @@ class AionAuthenticationError(AionError):
     def public_reason(self) -> str:
         """That the agent could not authenticate, without the endpoint's answer."""
         return "The agent could not authenticate with the Aion platform."
+
+
+class AionCredentialsNotConfiguredError(AionAuthenticationError):
+    """The deployment has no configured client ID and secret to exchange."""
+
+    @property
+    def public_reason(self) -> str:
+        return "The agent's Aion client credentials are not configured."
+
+
+class AionCredentialsRejectedError(AionAuthenticationError):
+    """The Aion token endpoint rejected the deployment's client credentials."""
+
+    def __init__(self, endpoint: str) -> None:
+        super().__init__(
+            f"{endpoint} rejected the client credentials (HTTP 401). "
+            "Check AION_CLIENT_ID and AION_CLIENT_SECRET.", status_code=401)
+
+    @property
+    def public_reason(self) -> str:
+        return "Aion rejected the agent's client credentials."
+
+
+class AionTokenUnavailableError(AionAuthenticationError):
+    """A temporary failure prevented Aion from issuing an access token."""
+
+    @property
+    def public_reason(self) -> str:
+        """A retry instruction safe to share with the agent's caller."""
+        return "The agent could not obtain an Aion access token. Try again later."
 
 
 class AionDaemonIdentityRequired(ConfigurationError):
@@ -366,16 +399,19 @@ class ConversationFileRemovedError(ConversationFileError):
 
 
 class ConversationFileUnavailableError(ConversationFileError):
-    """The storage service could not serve a file read or issue a requested link.
+    """A temporary failure prevented a protected file read or link request.
 
     Args:
         label: How the message names the file.
         media_type: The file's media type, when the part names one.
         direct_read: The failure occurred while retrieving the content.
+        reason: An explanation safe to show the reader, if more specific.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None, *, direct_read: bool = False) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, *,
+                 direct_read: bool = False, reason: Optional[str] = None) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        reason = "the storage service is unavailable" if direct_read else "no download link could be issued for it"
+        if reason is None:
+            reason = "the storage service is unavailable" if direct_read else "no download link could be issued for it"
         super().__init__(f"{described} cannot be read now: {reason}. Try again later.")
         self.media_type = media_type

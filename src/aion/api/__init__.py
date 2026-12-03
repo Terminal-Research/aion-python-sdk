@@ -15,11 +15,14 @@ from .control_plane import (
 )
 from .exceptions import (
     AionAuthenticationError,
+    AionCredentialsNotConfiguredError,
+    AionCredentialsRejectedError,
     AionDaemonIdentityRequired,
     AionError,
     AionFileStorageError,
     AionFileValidationError,
     AionModelPrincipalError,
+    AionTokenUnavailableError,
 )
 from .file_service_client import AionFileClient
 from .gql import AionGqlClient, generated
@@ -31,6 +34,9 @@ __all__ = [
     "AION_PRINCIPAL_SELECTOR_HEADER",
     "AION_RESOURCE_URI_SCHEME",
     "AionAuthenticationError",
+    "AionCredentialsNotConfiguredError",
+    "AionCredentialsRejectedError",
+    "AionTokenUnavailableError",
     "AionDaemonIdentityRequired",
     "AionError",
     "AionGqlClient",

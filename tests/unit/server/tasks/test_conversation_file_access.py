@@ -14,19 +14,24 @@ import asyncio
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Iterator, Optional
+from unittest.mock import AsyncMock
 
 import httpx
+import jwt
 import pytest
 from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus
 
 import aion.core.runtime.context.conversation as conversation_module
 from aion.api.file_service_client import AionFileClient
+from aion.api.http import AionRefreshingJWTManager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
 from aion.core.settings import api_settings
 from aion.core.a2a.files import StoredFile, files_of
 from aion.core.agent.model_files import ModelFileForbiddenError, ModelFileRemovedError, read_file_for_model
 from aion.core.agent.testing import use_conversation
 from aion.core.exceptions import (
+    AionCredentialsRejectedError,
+    AionTokenUnavailableError,
     ConversationFileError,
     ConversationFileForbiddenError,
     ConversationFileRemovedError,
@@ -191,6 +196,63 @@ async def test_protected_read_uses_only_the_attributed_get(annotated, status, ex
     assert [(r.method, str(r.url)) for r in seen] == [("GET", ADDRESS)]
     assert seen[0].headers["Authorization"] == "Bearer version-token"
     assert seen[0].headers[AION_USAGE_ATTRIBUTION_HEADER] == OTHER
+
+
+@pytest.fixture
+def tokens(monkeypatch):
+    monkeypatch.setattr(api_settings, "client_id", "test-client")
+    monkeypatch.setattr(api_settings, "client_secret", "test-secret")
+    return AionRefreshingJWTManager()
+
+
+@pytest.mark.parametrize("file_status", [200, 403])
+async def test_model_file_read_retries_token_outage_before_checking_access(tokens, monkeypatch, file_status):
+    bearer = jwt.encode({"exp": datetime.now(timezone.utc) + timedelta(hours=1)}, "secret", algorithm="HS256")
+    issue = AsyncMock(side_effect=[httpx.Response(503), httpx.Response(200, json={"accessToken": bearer})])
+    monkeypatch.setattr(tokens._client, "request", issue)
+    reads = []
+
+    def download(request):
+        reads.append(request)
+        return httpx.Response(file_status, content=CONTENT)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(download)) as http:
+        files = AionFileClient(jwt_manager=tokens, base_url="https://files.test", http_client=http)
+        storage = FileUploadManager(AionFileStorageBackend(files))
+        conversation = _StoredConversation(None, _Runs(_stored_part()), None, context_id="shared", task_id="nested",
+                                           holder=object(), storage=storage, file_links=StoredFileLinks(storage))
+        with turn_of(OTHER, conversation):
+            with pytest.raises(TaskFailedError, match="Try again later") as failure:
+                await read_file_for_model(ADDRESS, name="a.pdf")
+            unavailable = failure.value.__cause__
+            assert isinstance(unavailable, ConversationFileUnavailableError)
+            assert isinstance(unavailable.__cause__, AionTokenUnavailableError)
+            assert unavailable.__cause__.status_code == 503
+            assert not reads
+
+            if file_status == 403:
+                with pytest.raises(ModelFileForbiddenError):
+                    await read_file_for_model(ADDRESS, name="a.pdf")
+            else:
+                assert await read_file_for_model(ADDRESS, name="a.pdf") == CONTENT
+
+    assert [call.kwargs["endpoint"] for call in issue.await_args_list] == ["/auth/tokens"] * 2
+    assert [(r.method, str(r.url)) for r in reads] == [("GET", ADDRESS)]
+    assert reads[0].headers[AION_USAGE_ATTRIBUTION_HEADER] == OTHER
+
+
+async def test_issuer_401_surfaces_agent_credentials_error_before_files(tokens, monkeypatch):
+    issue = AsyncMock(return_value=httpx.Response(401))
+    monkeypatch.setattr(tokens._client, "request", issue)
+    download = AsyncMock(return_value=httpx.Response(200, content=CONTENT))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(download)) as http:
+        files = AionFileClient(jwt_manager=tokens, base_url="https://files.test", http_client=http)
+        with pytest.raises(ConversationFileError, match="rejected the agent's client credentials") as failure:
+            await files.read_content(ADDRESS)
+        assert not isinstance(failure.value, ConversationFileForbiddenError)
+        assert isinstance(failure.value.__cause__, AionCredentialsRejectedError)
+        issue.assert_awaited_once()
+        download.assert_not_awaited()
 
 
 async def test_direct_read_accepts_empty_content_limits_bytes_and_confines_credentials():

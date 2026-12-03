@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from a2a.types import TaskArtifactUpdateEvent
-from aion.api import AionFileClient, PrincipalSelector
+from aion.api import AionFileClient, AionTokenUnavailableError, PrincipalSelector
 from aion.core.a2a import FileActionPayload, file_artifact
 from aion.core.a2a.files import StoredFile, forget_stored_file
 from aion.core.constants.a2a import MESSAGING_EXTENSION_URI_V1
@@ -244,6 +244,22 @@ class TestRequestShape:
 
 
 class TestRetry:
+    async def test_token_outage_is_retryable_for_uploads_and_grants(self, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        service = backend(None, attempts=2)
+        obtain = AsyncMock(side_effect=AionTokenUnavailableError("token issuance unavailable", 503))
+        monkeypatch.setattr(StaticTokenManager, "get_token", obtain)
+
+        upload_failure = await service.store(upload(), context=upload_context())
+        grant_failure = await service.renew_link("file-1", "v-1")
+
+        for failure in (upload_failure, grant_failure):
+            assert isinstance(failure, UploadFailure)
+            assert failure.error_code == FileUploadErrorCode.STORAGE_UNAVAILABLE
+            assert failure.retryable
+        assert obtain.await_count == 3
+
     async def test_operation_id_is_stable_across_attempts(self):
         """A retry after a lost answer must not create a second File."""
         ids: list[str] = []

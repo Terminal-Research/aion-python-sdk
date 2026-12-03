@@ -77,13 +77,13 @@ class ApiSettings(BaseEnvSettings):
     client_id: Optional[str] = Field(
         default=None,
         alias="AION_CLIENT_ID",
-        description="Client ID for API authentication"
+        description="Deployment client ID exchanged with the client secret for an Aion access token"
     )
 
     client_secret: Optional[str] = Field(
         default=None,
         alias="AION_CLIENT_SECRET",
-        description="Client secret for API authentication"
+        description="Client secret paired with AION_CLIENT_ID for Aion API authentication"
     )
 
     api_host: str = Field(
