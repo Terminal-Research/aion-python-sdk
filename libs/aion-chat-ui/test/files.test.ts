@@ -105,6 +105,14 @@ describe("files upload", () => {
 		}
 	});
 
+	it("distinguishes changed file contents from other upload conflicts", async () => {
+		const retry = ["upload", file, "--operation-id", id, "--json"];
+		onPost = async () => Response.json({ error: { code: "file_replay_content_mismatch" } }, { status: 409 });
+		await expect(runFiles(retry)).rejects.toThrow("already used to upload different file contents");
+		onPost = async () => new Response("Conflict", { status: 409 });
+		await expect(runFiles(retry)).rejects.toThrow("Upload conflict (HTTP 409)");
+	});
+
 	it("requires a confirmed workspace and reports a rejected upload", async () => {
 		active = null;
 		await expect(runFiles(["upload", file])).rejects.toThrow("active workspace");

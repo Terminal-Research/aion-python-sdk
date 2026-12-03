@@ -16,6 +16,7 @@
 
 ### Bug Fixes
 
+* **cli:** report when a file upload reuses an operation ID with different contents
 * **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file
 
 * **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal

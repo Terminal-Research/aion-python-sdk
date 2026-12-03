@@ -66809,7 +66809,13 @@ async function runFiles(argv) {
     if (response.status >= 500 || response.status === 408) throw new Error(`HTTP ${response.status}. ${uncertain}`);
     if (response.status === 403) throw new Error("You do not have permission to upload for this owner (HTTP 403).");
     if (response.status === 413) throw new Error("The file exceeds the server's upload size limit (HTTP 413).");
-    if (response.status === 409) throw new Error("Upload conflict (HTTP 409). Check the original file, owner, metadata and absolute expiry before retrying this operation ID.");
+    if (response.status === 409) {
+      const failure = await response.json().catch(() => null);
+      if (failure?.error?.code === "file_replay_content_mismatch") {
+        throw new Error("This operation ID was already used to upload different file contents (HTTP 409).");
+      }
+      throw new Error("Upload conflict (HTTP 409). Check the original file, owner, metadata and absolute expiry before retrying this operation ID.");
+    }
     if (response.status === 400) throw new Error("File upload rejected (HTTP 400). Check the destination name, tags and expiry.");
     throw new Error(`File upload rejected (HTTP ${response.status}).`);
   }

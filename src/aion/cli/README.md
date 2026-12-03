@@ -21,6 +21,7 @@ The standalone npm CLI keeps its own login.
 protected version URL. Use `--file-name reports/nfl/stats.csv` to choose a
 folder or `--agent-identity-id UUID` to assign the file to an agent identity.
 Run `aion files upload --help` for tags, retention and output options.
+Retry a completed upload with its original bytes and operation ID. Changed contents return HTTP 409.
 
 ### `aion skills`
 

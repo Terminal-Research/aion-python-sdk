@@ -16,6 +16,7 @@
 
 ### Bug Fixes
 
+* report when a file upload reuses an operation ID with different contents
 * check the active login before sending to a hosted agent after a workspace switch in another terminal
 * preserve a skill's release pin when another host uses the same installation directory
 
