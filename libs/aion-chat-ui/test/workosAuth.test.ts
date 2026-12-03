@@ -130,6 +130,24 @@ describe("getStoredAccessToken", () => {
 		expect(storedRefreshToken).toBe("rotated-refresh-token");
 	});
 
+	it.each([
+		[400, "invalid_grant", "Run aio login"],
+		[403, "access_denied", "Run aio login"],
+		[400, "temporarily_unavailable", "Try again"],
+		[503, "temporarily_unavailable", "HTTP 503"]
+	] as const)("explains refresh failure %i without changing the saved credential", async (status, code, message) => {
+		const credentialStore: CredentialStore = {
+			getRefreshToken: async () => "refresh-" + status,
+			setRefreshToken: vi.fn(), deleteRefreshToken: vi.fn()
+		};
+		const fetchImpl = vi.fn<typeof fetch>()
+			.mockResolvedValueOnce(Response.json(configResponse))
+			.mockResolvedValueOnce(Response.json({ error: code }, { status }));
+		await expect(getStoredAccessToken("staging", { credentialStore, fetchImpl })).rejects.toThrow(message);
+		expect(credentialStore.setRefreshToken).not.toHaveBeenCalled();
+		expect(credentialStore.deleteRefreshToken).not.toHaveBeenCalled();
+	});
+
 	it("force refreshes a cached access token", async () => {
 		const credentialStore: CredentialStore = {
 			getRefreshToken: async () => "stored-refresh-token",

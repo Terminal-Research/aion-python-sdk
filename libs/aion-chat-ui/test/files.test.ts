@@ -15,6 +15,7 @@ const origin = "http://localhost:8080";
 let folder: string;
 let file: string;
 let active: string | null;
+let accessToken: () => string;
 let posts: Request[];
 const candidate = { id, versionId, revision: 3, ownerName: "NFL Stats", byteSize: 10, createdAt: "2026-12-01T10:00:00Z" };
 const empty = { candidates: [], retry: null, nextPageToken: null };
@@ -34,7 +35,8 @@ describe("files upload", () => {
 		posts = [];
 		lookups = [];
 		onLookup = () => Response.json(empty);
-		vi.spyOn(auth, "getStoredAccessToken").mockImplementation(async () => "login-" + active);
+		accessToken = () => "login-" + active;
+		vi.spyOn(auth, "getStoredAccessToken").mockImplementation(async () => accessToken());
 		onPost = async request => {
 			const params = new URL(request.url).searchParams;
 			return Response.json({ id, versionId: request.method === "PUT" ? nextVersionId : versionId,
@@ -44,7 +46,7 @@ describe("files upload", () => {
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 			const request = new Request(input, init);
 			expect(request.redirect).toBe("error");
-			expect(request.headers.get("authorization")).toBe("Bearer login-" + active);
+			expect(request.headers.get("authorization")).toBe("Bearer " + accessToken());
 			if (request.url === origin + "/api/graphql") {
 				expect(request.method).toBe("POST");
 				expect(request.headers.get("content-type")).toBe("application/json");
@@ -55,7 +57,7 @@ describe("files upload", () => {
 					if (!reply.ok) return reply;
 					return Response.json({ data: { fileUploadOptions: await reply.json() } });
 				}
-				expect(variables.token).toBe("login-" + active);
+				expect(variables.token).toBe(accessToken());
 				return Response.json({ data: { login: { activeOrganizationId: active } } });
 			}
 			const url = new URL(request.url);
@@ -161,6 +163,31 @@ describe("files upload", () => {
 			await runFiles(["upload", file, "--operation-id", operationId, "--expires-at", expiry]);
 			expect(new URL(posts.at(-1)!.url).searchParams.toString()).toBe(original.toString());
 		}
+	});
+
+	it("replays a rejected upload with the same file bytes, receipt ID and expiry", async () => {
+		const claims = Buffer.from(JSON.stringify({ sub: "u", org_id: workspace })).toString("base64url");
+		const old = `header.${claims}.old`, fresh = `header.${claims}.new`;
+		let current = old;
+		accessToken = () => current;
+		vi.mocked(auth.getStoredAccessToken).mockImplementation(async (_env, options) => {
+			if (options?.forceRefresh) {
+				expect(options.rejectedAccessToken).toBe(old);
+				current = fresh;
+			}
+			return current;
+		});
+		const accept = onPost;
+		const bytes: string[] = [];
+		onPost = async request => {
+			bytes.push(await ((await request.formData()).get("file") as File).text());
+			return posts.length === 1 ? new Response(null, { status: 401 }) : accept(request);
+		};
+		await expect(runFiles(["upload", file, "--ttl", "4h", "--json"])).resolves.toContain(versionId);
+		expect(posts.map(p => p.headers.get("Authorization"))).toEqual(["Bearer " + old, "Bearer " + fresh]);
+		expect(bytes).toEqual(["points\n42\n", "points\n42\n"]);
+		expect(posts[1].url).toBe(posts[0].url);
+		expect(lookups).toHaveLength(1);
 	});
 
 	it("reports an active upload with its original retry parameters", async () => {

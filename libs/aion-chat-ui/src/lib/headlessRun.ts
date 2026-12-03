@@ -40,7 +40,6 @@ import {
 } from "./agents/discovery.js";
 import {
 	createExplicitAgentSource,
-	createDefaultRegistryAgentSource,
 	mergeAgentSources,
 	type DiscoveredAgentRecord
 } from "./agents/model.js";
@@ -55,6 +54,7 @@ import {
 } from "./sessionLogger.js";
 import type { ResponseMode } from "./slashCommands.js";
 import { isTerminalTaskState } from "./taskState.js";
+import type { AccessTokenProvider } from "./accountRequests.js";
 import { getStoredAccessToken } from "./workosAuth.js";
 import { SourceCredentials } from "./sourceCredentials.js";
 import type { AnonymousSessionStore } from "./anonymousSession.js";
@@ -556,8 +556,8 @@ export async function runHeadless(
 	);
 	const environmentSettings = settings.environments[selectedEnvironment];
 	const controlPlaneOrigin = environmentSettings.controlPlaneOrigin;
-	const accountToken = () => controlPlaneOrigin
-		? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin })
+	const accountToken: AccessTokenProvider = request => controlPlaneOrigin || request
+		? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin, ...request })
 		: getStoredAccessTokenImpl(selectedEnvironment);
 	const explicitSourceKey = options.url
 		? createExplicitAgentSource(options.url).sourceKey
@@ -596,7 +596,7 @@ export async function runHeadless(
 			environmentId: selectedEnvironment,
 			controlPlaneOrigin,
 			controlPlaneAccessTokenProvider: accountToken,
-			graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)),
+			graphQLFetchImpl: (url, init) => fetchImpl(url, { ...init, signal: credentials.signal }),
 			sourceFetchImpl: (source) => credentials.fetch(source),
 			logger
 		});

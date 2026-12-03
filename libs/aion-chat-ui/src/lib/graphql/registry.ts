@@ -1,3 +1,4 @@
+import { withAccountToken, type AccountCredential } from "../accountRequests.js";
 import type {
 	AgentCatalogIdentitiesQuery,
 	AgentCatalogIdentitiesQueryVariables,
@@ -35,7 +36,7 @@ export interface RegistryAccount {
 
 export interface RegistryRequestOptions {
 	environmentId: AionEnvironmentId;
-	accessToken: string;
+	accessToken: AccountCredential;
 	fetchImpl?: typeof fetch;
 	graphQLUrl?: string;
 	logger?: ChatSessionLogger;
@@ -54,10 +55,10 @@ mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
 
 /** Prepare the selected Aion membership and return the provider's organization ID. */
 export async function prepareWorkspaceAuthentication(options: RegistryRequestOptions, organizationId: string): Promise<string> {
-	const { data } = await executeGraphQL<PrepareWorkspaceAuthenticationMutation, PrepareWorkspaceAuthenticationMutationVariables>({
-		...options, url: options.graphQLUrl, operationName: "PrepareWorkspaceAuthentication",
+	const { data } = await withAccountToken(options.accessToken, accessToken => executeGraphQL<PrepareWorkspaceAuthenticationMutation, PrepareWorkspaceAuthenticationMutationVariables>({
+		...options, accessToken, url: options.graphQLUrl, operationName: "PrepareWorkspaceAuthentication",
 		query: PREPARE_WORKSPACE_AUTHENTICATION_MUTATION, variables: { organizationId }
-	});
+	}));
 	const preparation = data?.prepareWorkspaceAuthentication;
 	if (!preparation || preparation.organizationId !== organizationId) {
 		throw new Error("Aion could not confirm the requested workspace.");
@@ -244,7 +245,7 @@ export async function fetchRegistryAccount(
 export async function fetchCurrentRegistryAccount(
 	options: RegistryRequestOptions
 ): Promise<RegistryAccount> {
-	const currentUser = await executeGraphQL<
+	const currentUser = await withAccountToken(options.accessToken, accessToken => executeGraphQL<
 		CurrentUserQuery,
 		CurrentUserQueryVariables
 	>({
@@ -253,10 +254,10 @@ export async function fetchCurrentRegistryAccount(
 		operationName: "CurrentUser",
 		query: CURRENT_USER_QUERY,
 		variables: {} as CurrentUserQueryVariables,
-		accessToken: options.accessToken,
+		accessToken,
 		fetchImpl: options.fetchImpl,
 		logger: options.logger
-	});
+	}));
 
 	const user = currentUser.data?.user;
 	if (!user) {
@@ -288,7 +289,7 @@ export async function fetchRegistryAgentIdentities(
 ): Promise<RegistryAgentIdentity[]> {
 	const graphQLUrl = options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId);
 	const { organizationId } = options;
-	const catalog = await executeGraphQL<
+	const catalog = await withAccountToken(options.accessToken, accessToken => executeGraphQL<
 		AgentCatalogIdentitiesQuery,
 		AgentCatalogIdentitiesQueryVariables
 	>({
@@ -300,10 +301,10 @@ export async function fetchRegistryAgentIdentities(
 			organizationId,
 			networkTypes: ["A2A", "AionChat"]
 		},
-		accessToken: options.accessToken,
+		accessToken,
 		fetchImpl: options.fetchImpl,
 		logger: options.logger
-	});
+	}));
 
 	const identities = new Map<string, RegistryAgentIdentity>();
 

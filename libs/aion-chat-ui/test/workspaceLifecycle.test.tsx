@@ -6,6 +6,7 @@ import { ChatApp } from "../src/app.js";
 import { registryAccountScope, registryAgentKey } from "../src/lib/workspaces.js";
 import { createDefaultRegistryAgentSource, hashValue, type AgentContextSessionFile } from "../src/lib/agents/model.js";
 import { WELCOME_MESSAGE_EXTENSION_URI } from "../src/lib/welcomeMessage.js";
+import { AccountRequests } from "../src/lib/accountRequests.js";
 import type { withStoredWorkOSLogin } from "../src/lib/workosAuth.js";
 
 const state = vi.hoisted(() => ({
@@ -16,10 +17,10 @@ const state = vi.hoisted(() => ({
 vi.mock("../src/lib/workosAuth.js", () => ({
 	getStoredAccessToken: async () => state.token,
 	withStoredWorkOSLogin: async (_env: string, _options: unknown, use: Parameters<typeof withStoredWorkOSLogin>[2]) => use({
-		accessToken: state.token, organizationId: organizationClaim(state.token),
+		requests: new AccountRequests(state.token, async () => state.token), organizationId: organizationClaim(state.token),
 		switchOrganization: async (org, confirm) => {
 			const nextToken = workspaceToken(org.slice(4));
-			await confirm(nextToken);
+			await confirm(new AccountRequests(nextToken, async () => nextToken));
 			state.token = nextToken;
 		}
 	}),

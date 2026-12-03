@@ -5,7 +5,7 @@ import {
 	type CredentialStore
 } from "./credentialStore.js";
 import { getControlPlaneApiBaseUrl, normalizeControlPlaneOrigin, type AionEnvironmentId } from "./environment.js";
-import { registryTokenScopes } from "./sourceCredentials.js";
+import { AccountRequests, AccountSessionError, registryTokenScopes } from "./accountRequests.js";
 import { withWorkOSSessionState } from "./workosSessionState.js";
 
 const DEVICE_CODE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
@@ -63,6 +63,7 @@ export interface AuthOptions {
 	fetchImpl?: typeof fetch;
 	credentialStore?: CredentialStore;
 	forceRefresh?: boolean;
+	rejectedAccessToken?: string;
 }
 
 type CachedAccessToken = Pick<AuthSession, "accessToken" | "expiresAt"> & { loginId: string; workspaceScope: string };
@@ -273,7 +274,7 @@ async function refreshSession(
 	organizationId?: string
 ): Promise<AuthSession> {
 	if (!config.workos.supportsDirectRefresh) {
-		throw new Error("This Aion API environment does not support direct CLI refresh.");
+		throw new AccountSessionError(`This sign-in cannot be renewed automatically. ${loginInstruction()} to reconnect.`);
 	}
 
 	const response = await postForm(
@@ -285,17 +286,24 @@ async function refreshSession(
 			...(organizationId ? { organization_id: organizationId } : {})
 		},
 		fetchImpl
-	);
+	).catch((cause) => {
+		throw new AccountSessionError("Could not reach the sign-in service to refresh the session. Try again.", { cause });
+	});
 	if (!response.ok) {
 		const error = await readOAuthError(response);
-		if (organizationId && [400, 401, 403].includes(response.status)) {
-			throw new Error(`WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`);
+		const temporary = response.status >= 500 || response.status === 429
+			|| error.error === "temporarily_unavailable" || error.error === "server_error";
+		if (!temporary) {
+			if (response.status === 401 || error.error === "invalid_grant" || error.error === "expired_token") {
+				throw new AccountSessionError();
+			}
+			if (response.status === 400 || response.status === 403) {
+				throw new AccountSessionError(organizationId
+					? `WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`
+					: `The sign-in service rejected this login (HTTP ${response.status}). ${loginInstruction()} to reconnect.`);
+			}
 		}
-		throw new Error(
-			`WorkOS token refresh failed: ${
-				error.error_description ?? error.error ?? response.statusText
-			}`
-		);
+		throw new AccountSessionError(`The sign-in service could not refresh the session (HTTP ${response.status}). Try again.`);
 	}
 
 	return normalizeTokenResponse((await response.json()) as WorkOSTokenResponse);
@@ -338,9 +346,9 @@ export async function loginWithWorkOS(
 }
 
 interface WorkspaceLoginSession {
-	accessToken: string;
+	requests: AccountRequests;
 	organizationId?: string;
-	switchOrganization(organizationId: string, confirm: (accessToken: string) => Promise<void>): Promise<void>;
+	switchOrganization(organizationId: string, confirm: (requests: AccountRequests) => Promise<void>): Promise<void>;
 }
 
 /** Read or switch the same device login while holding its credential lock. */
@@ -362,7 +370,9 @@ export async function withStoredWorkOSLogin<T>(
 		let refreshToken = stored;
 		let config: CliAuthConfig | undefined;
 		async function rotate(requestedOrganization?: string, retainedOrganization?: string, retainedScope?: string) {
-			config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
+			config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin).catch(cause => {
+				throw new AccountSessionError("Could not load the sign-in configuration to refresh the session. Try again.", { cause });
+			});
 			const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
 			// Both keychain values resolve to the retained workspace if interrupted.
 			// Always save the provider's rotated credential, even if the metadata write fails.
@@ -376,28 +386,41 @@ export async function withStoredWorkOSLogin<T>(
 			}
 			return next;
 		}
-		let session = accessTokenCache.get(profile);
-		if (!session || session.loginId !== loginId || options.forceRefresh || tokenNeedsRefresh(session)
-			|| (workspaceScope !== undefined && session.workspaceScope !== workspaceScope)
-			|| (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin)) {
+		async function renewCurrent() {
 			const next = await rotate(pin, pin);
 			if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
-				throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
+				throw new AccountSessionError(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
 			}
-			session = cacheAccessToken(profile, next, loginId);
+			return cacheAccessToken(profile, next, loginId);
 		}
-		const { accessToken: currentAccessToken, workspaceScope: currentScope } = session;
-		const claim = decodeJwtPayload(currentAccessToken)?.org_id;
+		let session = accessTokenCache.get(profile);
+		if (!session || session.loginId !== loginId || tokenNeedsRefresh(session)
+			|| (options.forceRefresh && (!options.rejectedAccessToken || session.accessToken === options.rejectedAccessToken))
+			|| (workspaceScope !== undefined && session.workspaceScope !== workspaceScope)
+			|| (pin && decodeJwtPayload(session.accessToken)?.org_id !== pin)) {
+			session = await renewCurrent();
+		}
+		const currentScope = session.workspaceScope;
+		const current = new AccountRequests(session.accessToken, async () => (await renewCurrent()).accessToken);
+		const claim = decodeJwtPayload(current.accessToken)?.org_id;
 		const currentOrganizationId = typeof claim === "string" ? claim : undefined;
 		return use({
-			accessToken: currentAccessToken,
+			requests: current,
 			organizationId: currentOrganizationId,
 			async switchOrganization(organizationId, confirm) {
-				const next = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
-				if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
-					throw new Error("WorkOS returned a token for a different organization.");
+				// Preserve the original binding until Aion confirms the target workspace.
+				async function issueForTarget() {
+					const next = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
+					if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
+						throw new Error("WorkOS returned a token for a different organization.");
+					}
+					return next;
 				}
-				await confirm(next.accessToken);
+				let next = await issueForTarget();
+				await confirm(new AccountRequests(next.accessToken, async () => {
+					next = await issueForTarget();
+					return next.accessToken;
+				}));
 				const selectedLoginId = await state.save(next.refreshToken, registryTokenScopes(next.accessToken).workspace, organizationId);
 				cacheAccessToken(profile, next, selectedLoginId);
 			}
@@ -410,5 +433,5 @@ export async function getStoredAccessToken(
 	environmentId: AionEnvironmentId,
 	options: AuthOptions = {}
 ): Promise<string | undefined> {
-	return withStoredWorkOSLogin(environmentId, options, async (login) => login.accessToken);
+	return withStoredWorkOSLogin(environmentId, options, async (login) => login.requests.accessToken);
 }

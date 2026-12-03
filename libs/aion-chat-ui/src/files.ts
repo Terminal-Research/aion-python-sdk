@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import mime from "mime";
 
 import { chooseUploadDestination, pickUploadChoice, uuidPattern as uuid } from "./fileUploadChoice.js";
+import { AccountRequests } from "./lib/accountRequests.js";
 import { loadChatSettings } from "./lib/chatSettings.js";
 import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./lib/credentialStore.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "./lib/environment.js";
@@ -127,13 +128,15 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const origin = getControlPlaneApiBaseUrl(environmentId, controlPlaneOrigin);
 	const token = await getStoredAccessToken(environmentId, { controlPlaneOrigin });
 	if (!token) throw new Error(`${loginInstruction()} before uploading a file.`);
+	const requests = new AccountRequests(token, rejectedAccessToken => getStoredAccessToken(environmentId,
+		{ controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }));
 	const { activeOrganizationId: workspace } = await runLoginBootstrap({
-		environmentId, accessToken: token, graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin),
+		environmentId, accessToken: requests, graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin),
 		fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error" })
 	});
 	if (!workspace || !uuid.test(workspace)) throw new Error(`Select an active workspace with ${command} workspace before uploading.`);
 
-	const target = await chooseUploadDestination({ origin, token, organizationId: workspace,
+	const target = await chooseUploadDestination({ origin, token: requests, organizationId: workspace,
 		fileName: name, agentIdentityId: agentId, operationId: values["operation-id"],
 		replaceId: values.replace?.toLowerCase(), keepBoth: values["keep-both"] }, values.json ? undefined : pick);
 	if (target && expiresAt) throw new Error("Replacement keeps the existing expiry. Omit --ttl or --expires-at to replace, or use --keep-both to create a new file.");
@@ -151,13 +154,10 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const retry = `Retry under the same login in workspace ${workspace} with --operation-id ${operationId}` +
 		(expiresAt ? ` and --expires-at ${expiresAt} in place of any --ttl.` : ".");
 	const uncertain = `The upload could not be confirmed. ${retry}`;
-	let response: Response;
-	try {
-		response = await fetch(url, { method: target ? "PUT" : "POST", headers: { Authorization: `Bearer ${token}` },
-			body, redirect: "error", signal: AbortSignal.timeout(120_000) });
-	} catch {
-		throw new Error(uncertain);
-	}
+	const response = await requests.run(accessToken => fetch(url, {
+		method: target ? "PUT" : "POST", headers: { Authorization: `Bearer ${accessToken}` },
+		body, redirect: "error", signal: AbortSignal.timeout(120_000)
+	}).catch(() => { throw new Error(uncertain); }));
 	if (!response.ok) {
 		if (response.status >= 500 || response.status === 408) throw new Error(`HTTP ${response.status}. ${uncertain}`);
 		if (response.status === 403) throw new Error("You do not have permission to upload for this owner (HTTP 403).");

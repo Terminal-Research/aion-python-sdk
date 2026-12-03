@@ -4,7 +4,8 @@ import { getOperationAST, parse } from "graphql";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultRegistryAgentSource } from "../src/lib/agents/model.js";
 import { loadChatSettings, resolveAionConfigDirectory, resolveChatSettingsPath } from "../src/lib/chatSettings.js";
-import { registryTokenScopes, SourceCredentials } from "../src/lib/sourceCredentials.js";
+import { SourceCredentials } from "../src/lib/sourceCredentials.js";
+import { registryTokenScopes } from "../src/lib/accountRequests.js";
 import { getStoredAccessToken } from "../src/lib/workosAuth.js";
 import { runWorkspaceCommand } from "../src/workspace.js";
 import { isolateChatConfig } from "./isolatedChatConfig.js";
@@ -28,7 +29,7 @@ function device(organizations = [home, team]) {
 	const activeIds = new Map<string, string>();
 	const options = {
 		readiness: "Ready", confirmedId: undefined as string | undefined, denySwitch: false,
-		ignoreSelection: false, defaultOrganization: "org_home"
+		ignoreSelection: false, defaultOrganization: "org_home", rejectBootstrapOnceIn: ""
 	};
 	const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
 	const fetchImpl: typeof fetch = async (input, init) => {
@@ -61,6 +62,10 @@ function device(organizations = [home, team]) {
 		switch (operationName) {
 			case "LoginBootstrap":
 				expect(variables.token).toBe(token);
+				if (options.rejectBootstrapOnceIn === activeIds.get(token)) {
+					options.rejectBootstrapOnceIn = "";
+					return json({}, 401);
+				}
 				return json({ data: { login: {
 					activeOrganizationId: activeIds.get(token) === home.id ? home.id : options.confirmedId ?? activeIds.get(token)
 				} } });
@@ -94,6 +99,17 @@ function device(organizations = [home, team]) {
 }
 
 describe("aio workspace", () => {
+	it.each([home, team])("refreshes the correct credential if Aion rejects the $name bootstrap", async workspace => {
+		const d = device();
+		d.options.rejectBootstrapOnceIn = workspace.id;
+		await expect(d.run(team.id)).resolves.toContain("Research");
+		expect(d.requested).toEqual(workspace === home
+			? [null, null, "org_" + team.id]
+			: [null, "org_" + team.id, "org_" + team.id]);
+		expect(d.preference()).toBe(team.id);
+		await expect(d.run()).resolves.toContain(team.id + "  (current)");
+	});
+
 	it("lists names and IDs, marks only the active login, and resolves duplicate names by UUID", async () => {
 		const d = device([home, team, namesake]);
 		const listing = await d.run();

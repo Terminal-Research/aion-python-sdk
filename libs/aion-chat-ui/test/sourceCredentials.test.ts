@@ -15,6 +15,35 @@ function setup() {
 }
 
 describe("source-aware credentials", () => {
+	it("resends the same hosted message once with the renewed workspace token", async () => {
+		const { account, credentials, fetcher } = setup();
+		const claims = Buffer.from(JSON.stringify({ iss: "id", sub: "user", org_id: "team" })).toString("base64url");
+		const old = `header.${claims}.old`, fresh = `header.${claims}.new`;
+		account.mockResolvedValueOnce(old).mockResolvedValueOnce(fresh);
+		const attempts: string[] = [];
+		fetcher.mockImplementation(async (input, init) => {
+			const req = new Request(input, init);
+			expect(await req.json()).toEqual({ messageId: "original", text: "hello" });
+			attempts.push(req.headers.get("authorization")!);
+			return new Response(null, { status: attempts.length === 1 ? 401 : 200 });
+		});
+		const response = await credentials.fetch(registry)(new Request(registry.url, {
+			method: "POST", body: JSON.stringify({ messageId: "original", text: "hello" })
+		}));
+		expect(response.ok).toBe(true);
+		expect(attempts).toEqual(["Bearer " + old, "Bearer " + fresh]);
+		expect(account).toHaveBeenNthCalledWith(2, { forceRefresh: true, rejectedAccessToken: old });
+	});
+
+	it("keeps a rejected message out of a different workspace after refresh", async () => {
+		const { account, credentials, fetcher } = setup();
+		const token = (org_id: string) => "hdr." + Buffer.from(JSON.stringify({ sub: "user", org_id })).toString("base64url") + ".sig";
+		account.mockResolvedValueOnce(token("home")).mockResolvedValueOnce(token("team"));
+		fetcher.mockResolvedValue(new Response(null, { status: 401 }));
+		await expect(credentials.fetch(registry)(registry.url)).rejects.toThrow("active account or workspace changed");
+		expect(fetcher).toHaveBeenCalledTimes(1);
+	});
+
 	it.each(["object", "headers", "request"])("merges operation extensions with explicit headers supplied as %s", async (inputKind) => {
 		const { fetcher, account } = setup();
 		const source = createExplicitAgentSource("http://localhost:9000");

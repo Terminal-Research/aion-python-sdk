@@ -1,3 +1,4 @@
+import type { AccountCredential } from "./lib/accountRequests.js";
 import { emitKeypressEvents, type Key } from "node:readline";
 
 import { fileUploadOptions, requestCatalog } from "./lib/graphql/catalog.js";
@@ -49,7 +50,7 @@ function isUploadOptions(value: unknown): value is UploadOptions {
 }
 
 /** Query only the active workspace's exact destination. No file bytes are sent. */
-async function loadOptions(origin: string, token: string, query: FileUploadOptionsQueryVariables): Promise<UploadOptions> {
+async function loadOptions(origin: string, token: AccountCredential, query: FileUploadOptionsQueryVariables): Promise<UploadOptions> {
 	const all = new Map<string, Candidate>();
 	const seen = new Set<string>();
 	for (;;) {
@@ -121,7 +122,7 @@ export function pickUploadChoice(title: string, choices: string[]): Promise<numb
 }
 
 export interface UploadDestination {
-	origin: string; token: string; organizationId: string; fileName: string;
+	origin: string; token: AccountCredential; organizationId: string; fileName: string;
 	agentIdentityId?: string; operationId?: string; keepBoth?: boolean; replaceId?: string;
 }
 

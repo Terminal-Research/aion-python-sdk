@@ -58932,6 +58932,186 @@ function recallNextInputHistory(entries, browse, current) {
   };
 }
 
+// src/lib/accountRequests.ts
+import { createHash as createHash2 } from "crypto";
+
+// src/lib/credentialStore.ts
+import { spawn as spawn3 } from "child_process";
+var SERVICE_NAME = "aion-chat";
+var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
+function loginInstruction() {
+  return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
+}
+function accountName(environmentId, controlPlaneOrigin) {
+  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
+  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
+}
+function originField(environmentId, origin) {
+  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
+  return normalized ? { controlPlaneOrigin: normalized } : {};
+}
+function credentialError(action, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
+  );
+}
+async function loadKeyring() {
+  const packageName = "@napi-rs/keyring";
+  return import(packageName);
+}
+function parseCredentialHelperCommand(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
+    );
+  }
+  return parsed;
+}
+function parseCredentialHelperResponse(value) {
+  if (!value.trim()) {
+    return {};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("Credential helper returned invalid JSON.");
+  }
+  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
+    throw new Error("Credential helper returned an invalid refreshToken value.");
+  }
+  return parsed;
+}
+var HelperCredentialStore = class {
+  command;
+  constructor(commandValue) {
+    this.command = parseCredentialHelperCommand(commandValue);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+    return response.refreshToken?.trim() || void 0;
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async getAnonymousSession(sessionKey) {
+    const response = await this.request({ action: "get-session", sessionKey });
+    return typeof response.session === "string" ? response.session : void 0;
+  }
+  async setAnonymousSession(sessionKey, session) {
+    await this.request({ action: "set-session", sessionKey, session });
+  }
+  request(request) {
+    const [executable, ...args] = this.command;
+    return new Promise((resolve3, reject) => {
+      const child = spawn3(executable, args, {
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error("Credential helper timed out."));
+      }, 1e4);
+      child.once("error", () => clearTimeout(timer));
+      child.once("close", () => clearTimeout(timer));
+      if (!child.stdin || !child.stdout || !child.stderr) {
+        reject(new Error("Credential helper did not expose standard streams."));
+        return;
+      }
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) {
+          reject(
+            new Error(
+              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
+            )
+          );
+          return;
+        }
+        try {
+          resolve3(parseCredentialHelperResponse(stdout));
+        } catch (error) {
+          reject(error);
+        }
+      });
+      child.stdin.end(JSON.stringify(request));
+    });
+  }
+};
+var KeyringCredentialStore = class {
+  async getAnonymousSession(key) {
+    const { AsyncEntry } = await loadKeyring();
+    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
+  }
+  async setAnonymousSession(key, value) {
+    const { AsyncEntry } = await loadKeyring();
+    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      const token = await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).getPassword();
+      return token ?? void 0;
+    } catch (error) {
+      throw credentialError("read", error);
+    }
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
+        refreshToken
+      );
+    } catch (error) {
+      throw credentialError("store", error);
+    }
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).deletePassword();
+    } catch (error) {
+      throw credentialError("delete", error);
+    }
+  }
+};
+var keyringCredentialStore = new KeyringCredentialStore();
+function createDefaultCredentialStore(env3 = process.env) {
+  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
+  if (helperCommand) {
+    return new HelperCredentialStore(helperCommand);
+  }
+  return keyringCredentialStore;
+}
+var defaultCredentialStore = createDefaultCredentialStore();
+
 // src/lib/sessionLogger.ts
 var import_pino = __toESM(require_pino(), 1);
 import { randomUUID as randomUUID3 } from "crypto";
@@ -59223,6 +59403,63 @@ async function executeGraphQL(options2) {
   return payload;
 }
 
+// src/lib/accountRequests.ts
+var AccountSessionError = class extends Error {
+  constructor(message = `Your Aion session has ended. ${loginInstruction()} to reconnect.`, options2) {
+    super(message, options2);
+    this.name = "AccountSessionError";
+  }
+};
+function registryTokenScopes(token, origin) {
+  let account = token;
+  let workspace = token;
+  try {
+    const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    if (typeof claims.sub === "string") {
+      account = `${claims.iss}:${claims.sub}`;
+      workspace = JSON.stringify([claims.iss, claims.sub, claims.org_id]);
+    }
+  } catch {
+  }
+  return {
+    owner: "account:" + hashValue(origin ? `${origin}:${account}` : account),
+    workspace: createHash2("sha256").update(workspace).digest("hex")
+  };
+}
+var AccountRequests = class {
+  constructor(token, refresh) {
+    this.token = token;
+    this.refresh = refresh;
+  }
+  token;
+  refresh;
+  get accessToken() {
+    return this.token;
+  }
+  async run(send) {
+    for (let attempt = 0; ; attempt++) {
+      const token = this.token;
+      try {
+        const result = await send(token);
+        if (!(result instanceof Response) || result.status !== 401) return result;
+        await result.body?.cancel();
+      } catch (error) {
+        if (!(error instanceof GraphQLRequestError && error.status === 401)) throw error;
+      }
+      if (attempt === 1) throw new AccountSessionError();
+      const next = this.token === token ? await this.refresh(token) : this.token;
+      if (!next) throw new AccountSessionError();
+      if (registryTokenScopes(next).workspace !== registryTokenScopes(token).workspace) {
+        throw new AccountSessionError("The active account or workspace changed. Run the command again in the intended workspace.");
+      }
+      this.token = next;
+    }
+  }
+};
+function withAccountToken(credential, send) {
+  return typeof credential === "string" ? send(credential) : credential.run(send);
+}
+
 // src/lib/graphql/authBootstrap.ts
 var LOGIN_BOOTSTRAP_QUERY = `
 query LoginBootstrap($token: String!) {
@@ -59257,16 +59494,16 @@ function normalizeOptionalString(value) {
   return trimmed ? trimmed : null;
 }
 async function runLoginBootstrap(options2) {
-  const response = await executeGraphQL({
+  const response = await withAccountToken(options2.accessToken, (token) => executeGraphQL({
     environmentId: options2.environmentId,
     operationName: "LoginBootstrap",
     query: LOGIN_BOOTSTRAP_QUERY,
-    variables: { token: options2.accessToken },
-    accessToken: options2.accessToken,
+    variables: { token },
+    accessToken: token,
     fetchImpl: options2.fetchImpl,
     url: options2.graphQLUrl,
     logger: options2.logger
-  });
+  }));
   const login = response.data?.login ?? null;
   const route = normalizeNextRoutePath(login?.nextRoute);
   return {
@@ -59293,798 +59530,6 @@ function buildWebAppRouteUrl(environmentId, pathname) {
   }
   return url.toString();
 }
-
-// src/lib/graphql/registry.ts
-var PREPARE_WORKSPACE_AUTHENTICATION_MUTATION = `
-mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
-	prepareWorkspaceAuthentication(organizationId: $organizationId) {
-		status
-		organizationId
-		workOSOrganizationId
-		message
-	}
-}
-`;
-async function prepareWorkspaceAuthentication(options2, organizationId) {
-  const { data } = await executeGraphQL({
-    ...options2,
-    url: options2.graphQLUrl,
-    operationName: "PrepareWorkspaceAuthentication",
-    query: PREPARE_WORKSPACE_AUTHENTICATION_MUTATION,
-    variables: { organizationId }
-  });
-  const preparation = data?.prepareWorkspaceAuthentication;
-  if (!preparation || preparation.organizationId !== organizationId) {
-    throw new Error("Aion could not confirm the requested workspace.");
-  }
-  if (preparation.status !== "Ready" || !preparation.workOSOrganizationId?.trim()) {
-    throw new Error(preparation.message || "The requested workspace is not ready for sign-in.");
-  }
-  return preparation.workOSOrganizationId;
-}
-var CURRENT_USER_QUERY = `
-query CurrentUser {
-	user {
-		id
-		homeOrganization {
-			id
-			name
-			organizationType
-		}
-		memberships {
-			organization {
-				id
-				name
-				organizationType
-			}
-		}
-		agentIdentity {
-			id
-			name
-			atName
-			a2aUrl
-			agentType
-			organizationId
-			updatedAt
-		}
-	}
-}
-`;
-var AGENT_CATALOG_IDENTITIES_QUERY = `
-query AgentCatalogIdentities(
-	$organizationId: ID!
-	$networkTypes: [EndpointTypeGQL!]
-) {
-	agentIdentityDetails(
-		organizationId: $organizationId
-		types: [Principal, Personal]
-		networkTypes: $networkTypes
-		includePersonalSelf: true
-	) {
-		identity {
-			id
-			agentType
-			userId
-			organizationId
-			systemKey
-			name
-			a2aUrl
-			website
-			email
-			atName
-			biography
-			avatarImageUrl
-			backgroundImageUrl
-			updatedAt
-			notes
-		}
-		distributionUsages {
-			distributionId
-			networkType
-		}
-	}
-}
-`;
-function normalizeIdentity(identity) {
-  const a2aUrl = identity.a2aUrl?.trim();
-  if (!a2aUrl) {
-    return void 0;
-  }
-  return {
-    id: identity.id,
-    ...identity.name?.trim() ? { name: identity.name.trim() } : {},
-    ...identity.atName?.trim() ? { atName: identity.atName.trim() } : {},
-    a2aUrl,
-    updatedAt: identity.updatedAt
-  };
-}
-function summarizeRegistryIdentity(identity) {
-  return {
-    id: identity.id,
-    name: identity.name,
-    atName: identity.atName,
-    a2aUrl: identity.a2aUrl,
-    updatedAt: identity.updatedAt
-  };
-}
-function summarizeCurrentUser(user) {
-  return {
-    userId: user.id,
-    homeOrganizationId: user.homeOrganization?.id,
-    organizationId: user.agentIdentity.organizationId,
-    agentIdentityId: user.agentIdentity.id,
-    agentIdentityName: user.agentIdentity.name,
-    agentIdentityAtName: user.agentIdentity.atName,
-    agentIdentityType: user.agentIdentity.agentType,
-    agentIdentityHasA2aUrl: Boolean(user.agentIdentity.a2aUrl)
-  };
-}
-function summarizeIdentityForSkipLog(identity) {
-  return {
-    id: identity.id,
-    name: identity.name,
-    atName: identity.atName,
-    agentType: identity.agentType,
-    organizationId: identity.organizationId
-  };
-}
-function summarizeDistributionUsagesForLog(distributionUsages) {
-  return (distributionUsages ?? []).map((usage) => ({
-    distributionId: usage.distributionId,
-    networkType: usage.networkType
-  }));
-}
-function logSkippedIdentity(logger, identity, reason, extra = {}) {
-  logger?.debug("registry.agent_identity.skipped", {
-    reason,
-    identity: summarizeIdentityForSkipLog(identity),
-    ...extra
-  });
-}
-async function fetchRegistryAccount(options2) {
-  const bootstrap = await runLoginBootstrap(options2);
-  options2.logger?.debug("registry.login_bootstrap.loaded", {
-    nextRoutePath: bootstrap.nextRoutePath,
-    hasLoginEmail: Boolean(bootstrap.loginEmail),
-    hasLoginName: Boolean(bootstrap.loginName)
-  });
-  const account = await fetchCurrentRegistryAccount(options2);
-  return { ...account, activeWorkspaceId: bootstrap.activeOrganizationId ?? void 0 };
-}
-async function fetchCurrentRegistryAccount(options2) {
-  const currentUser = await executeGraphQL({
-    environmentId: options2.environmentId,
-    url: options2.graphQLUrl ?? getGraphQLHttpUrl(options2.environmentId),
-    operationName: "CurrentUser",
-    query: CURRENT_USER_QUERY,
-    variables: {},
-    accessToken: options2.accessToken,
-    fetchImpl: options2.fetchImpl,
-    logger: options2.logger
-  });
-  const user = currentUser.data?.user;
-  if (!user) {
-    throw new Error("Aion registry did not return the current user.");
-  }
-  options2.logger?.debug("registry.current_user.loaded", summarizeCurrentUser(user));
-  const workspaces = /* @__PURE__ */ new Map();
-  const organizations = [
-    user.homeOrganization,
-    ...(user.memberships ?? []).map((item) => item.organization)
-  ];
-  for (const organization of organizations) {
-    if (organization) workspaces.set(organization.id, organization);
-  }
-  return {
-    userId: user.id,
-    ...user.homeOrganization ? { homeWorkspaceId: user.homeOrganization.id } : {},
-    workspaces: [...workspaces.values()].sort(
-      (left, right) => (left.name ?? left.id).localeCompare(right.name ?? right.id) || left.id.localeCompare(right.id)
-    )
-  };
-}
-async function fetchRegistryAgentIdentities(options2) {
-  const graphQLUrl = options2.graphQLUrl ?? getGraphQLHttpUrl(options2.environmentId);
-  const { organizationId } = options2;
-  const catalog = await executeGraphQL({
-    environmentId: options2.environmentId,
-    url: graphQLUrl,
-    operationName: "AgentCatalogIdentities",
-    query: AGENT_CATALOG_IDENTITIES_QUERY,
-    variables: {
-      organizationId,
-      networkTypes: ["A2A", "AionChat"]
-    },
-    accessToken: options2.accessToken,
-    fetchImpl: options2.fetchImpl,
-    logger: options2.logger
-  });
-  const identities = /* @__PURE__ */ new Map();
-  for (const detail of catalog.data?.agentIdentityDetails ?? []) {
-    const identity = normalizeIdentity(detail.identity);
-    if (identity) {
-      identities.set(identity.id, identity);
-    } else {
-      logSkippedIdentity(options2.logger, detail.identity, "missing_a2a_url", {
-        source: "agent_catalog",
-        distributionUsages: summarizeDistributionUsagesForLog(
-          detail.distributionUsages
-        )
-      });
-    }
-  }
-  const resolvedIdentities = [...identities.values()].sort(
-    (left, right) => (left.atName ?? left.name ?? left.id).localeCompare(
-      right.atName ?? right.name ?? right.id
-    )
-  );
-  options2.logger?.debug("registry.agent_identities.loaded", {
-    organizationId,
-    catalogIdentityCount: catalog.data?.agentIdentityDetails?.length ?? 0,
-    resolvedIdentityCount: resolvedIdentities.length,
-    identities: resolvedIdentities.map(summarizeRegistryIdentity)
-  });
-  return resolvedIdentities;
-}
-
-// src/lib/workspaceLogin.ts
-async function resolveWorkspaceLogin(options2) {
-  const { environmentId, controlPlaneOrigin } = options2;
-  const request = { ...options2, graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin) };
-  const bootstrap = await runLoginBootstrap(request);
-  const postAuthPath = resolvePostAuthPath(bootstrap);
-  if (bootstrap.activeOrganizationId) {
-    try {
-      const account = await fetchCurrentRegistryAccount(request);
-      const workspace = account.workspaces.find(({ id }) => id === bootstrap.activeOrganizationId);
-      if (workspace) {
-        const name = workspaceLabel(workspace.name);
-        const accountScope = registryAccountScope(environmentId, account.userId, controlPlaneOrigin);
-        return {
-          postAuthPath,
-          workspace: { id: workspace.id, accountScope },
-          message: `Logged into ${name || workspace.id}.`
-        };
-      }
-    } catch (error) {
-      options2.logger?.warn("auth.workspace_lookup.failed", {
-        failureClass: error instanceof Error ? error.name : "Unknown"
-      });
-    }
-  }
-  return { postAuthPath, workspace: null, message: "Logged in to Aion. Could not confirm the active workspace." };
-}
-
-// src/lib/credentialStore.ts
-import { spawn as spawn3 } from "child_process";
-var SERVICE_NAME = "aion-chat";
-var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
-function loginInstruction() {
-  return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
-}
-function accountName(environmentId, controlPlaneOrigin) {
-  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
-  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
-}
-function originField(environmentId, origin) {
-  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
-  return normalized ? { controlPlaneOrigin: normalized } : {};
-}
-function credentialError(action, error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(
-    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
-  );
-}
-async function loadKeyring() {
-  const packageName = "@napi-rs/keyring";
-  return import(packageName);
-}
-function parseCredentialHelperCommand(value) {
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch (error) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
-    );
-  }
-  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
-    );
-  }
-  return parsed;
-}
-function parseCredentialHelperResponse(value) {
-  if (!value.trim()) {
-    return {};
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error("Credential helper returned invalid JSON.");
-  }
-  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
-    throw new Error("Credential helper returned an invalid refreshToken value.");
-  }
-  return parsed;
-}
-var HelperCredentialStore = class {
-  command;
-  constructor(commandValue) {
-    this.command = parseCredentialHelperCommand(commandValue);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-    return response.refreshToken?.trim() || void 0;
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async getAnonymousSession(sessionKey) {
-    const response = await this.request({ action: "get-session", sessionKey });
-    return typeof response.session === "string" ? response.session : void 0;
-  }
-  async setAnonymousSession(sessionKey, session) {
-    await this.request({ action: "set-session", sessionKey, session });
-  }
-  request(request) {
-    const [executable, ...args] = this.command;
-    return new Promise((resolve3, reject) => {
-      const child = spawn3(executable, args, {
-        stdio: ["pipe", "pipe", "pipe"]
-      });
-      const timer = setTimeout(() => {
-        child.kill();
-        reject(new Error("Credential helper timed out."));
-      }, 1e4);
-      child.once("error", () => clearTimeout(timer));
-      child.once("close", () => clearTimeout(timer));
-      if (!child.stdin || !child.stdout || !child.stderr) {
-        reject(new Error("Credential helper did not expose standard streams."));
-        return;
-      }
-      let stdout = "";
-      let stderr = "";
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-      });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-      child.on("error", reject);
-      child.on("close", (code) => {
-        if (code !== 0) {
-          reject(
-            new Error(
-              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
-            )
-          );
-          return;
-        }
-        try {
-          resolve3(parseCredentialHelperResponse(stdout));
-        } catch (error) {
-          reject(error);
-        }
-      });
-      child.stdin.end(JSON.stringify(request));
-    });
-  }
-};
-var KeyringCredentialStore = class {
-  async getAnonymousSession(key) {
-    const { AsyncEntry } = await loadKeyring();
-    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
-  }
-  async setAnonymousSession(key, value) {
-    const { AsyncEntry } = await loadKeyring();
-    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      const token = await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).getPassword();
-      return token ?? void 0;
-    } catch (error) {
-      throw credentialError("read", error);
-    }
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
-        refreshToken
-      );
-    } catch (error) {
-      throw credentialError("store", error);
-    }
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).deletePassword();
-    } catch (error) {
-      throw credentialError("delete", error);
-    }
-  }
-};
-var keyringCredentialStore = new KeyringCredentialStore();
-function createDefaultCredentialStore(env3 = process.env) {
-  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
-  if (helperCommand) {
-    return new HelperCredentialStore(helperCommand);
-  }
-  return keyringCredentialStore;
-}
-var defaultCredentialStore = createDefaultCredentialStore();
-
-// src/lib/sourceCredentials.ts
-import { createHash as createHash2 } from "crypto";
-
-// src/lib/anonymousSession.ts
-var GUEST_HISTORY_WARNING = "A new guest session will not have access to the previous session's conversations.";
-var GuestSessionError = class extends Error {
-  constructor(reason) {
-    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
-    this.reason = reason;
-    this.name = "GuestSessionError";
-  }
-  reason;
-};
-function trustedUrl(value) {
-  const url = new URL(value);
-  if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) {
-    throw new Error("Credential scope requires an absolute HTTP(S) URL.");
-  }
-  return url;
-}
-function anonymousSessionKey(scope) {
-  if (!scope.environmentId || !scope.sourceId) throw new Error("Missing session scope.");
-  return "aion-chat:anonymous-session:v1:" + [
-    trustedUrl(scope.controlPlaneUrl).href.replace(/\/$/, ""),
-    scope.environmentId,
-    scope.sourceId,
-    trustedUrl(scope.destinationOrigin).origin
-  ].map(encodeURIComponent).join(":");
-}
-function parseSession(value) {
-  if (!value || typeof value !== "object") return void 0;
-  const data = value;
-  if (data.version !== 1 || typeof data.sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(data.sessionId) || typeof data.token !== "string" || !data.token || /\s/.test(data.token) || data.token.length > 8192 || typeof data.expiresAt !== "string" || !data.expiresAt.endsWith("Z") || !Number.isFinite(Date.parse(data.expiresAt))) return void 0;
-  return data;
-}
-var AnonymousSession = class {
-  constructor(options2) {
-    this.options = options2;
-    this.key = anonymousSessionKey(options2);
-    this.now = options2.now ?? Date.now;
-    this.fetcher = options2.fetch ?? fetch;
-  }
-  options;
-  key;
-  session;
-  restored;
-  pending;
-  writes = Promise.resolve();
-  lifetime = new AbortController();
-  failures = 0;
-  nextAttemptAt = 0;
-  retryAfterAt = 0;
-  rejected = false;
-  now;
-  fetcher;
-  get signal() {
-    return this.lifetime.signal;
-  }
-  get owner() {
-    return this.session?.sessionId;
-  }
-  async restore() {
-    const signal = this.signal;
-    this.restored ??= (async () => {
-      try {
-        const value = await this.options.store.getAnonymousSession(this.key);
-        signal.throwIfAborted();
-        this.session = value ? parseSession(JSON.parse(value)) : void 0;
-      } catch {
-      }
-    })();
-    await this.restored;
-    signal.throwIfAborted();
-  }
-  async token() {
-    const signal = this.signal;
-    await this.restore();
-    if (this.session && Date.parse(this.session.expiresAt) <= this.now()) {
-      throw new GuestSessionError("expired");
-    }
-    if (this.rejected) throw new GuestSessionError("rejected");
-    if (!this.session || Date.parse(this.session.expiresAt) - this.now() < 7 * 864e5) {
-      if (this.now() >= Math.max(this.nextAttemptAt, this.retryAfterAt)) {
-        if (!this.pending) {
-          const pending = this.exchange();
-          this.pending = pending;
-          void pending.finally(() => {
-            if (this.pending === pending) this.pending = void 0;
-          }).catch(() => void 0);
-        }
-        await this.pending;
-      }
-    }
-    signal.throwIfAborted();
-    if (!this.session) throw new GuestSessionError("temporary");
-    if (this.rejected) throw new GuestSessionError("rejected");
-    if (Date.parse(this.session.expiresAt) <= this.now()) throw new GuestSessionError("expired");
-    return this.session.token;
-  }
-  /** A receiver's 401 cannot cause transparent identity replacement. */
-  reject() {
-    this.rejected = true;
-  }
-  async retry() {
-    this.failures = 0;
-    this.nextAttemptAt = 0;
-    await this.token();
-  }
-  async startNew() {
-    await this.restore();
-    this.cancelPending();
-    this.session = void 0;
-    this.rejected = false;
-    this.failures = 0;
-    this.nextAttemptAt = 0;
-    await this.token();
-  }
-  dispose() {
-    this.lifetime.abort();
-  }
-  /** Cancel stale work without losing a bearer already held in memory. */
-  cancelPending() {
-    this.lifetime.abort();
-    this.lifetime = new AbortController();
-    this.pending = void 0;
-    this.restored = this.session ? Promise.resolve() : void 0;
-  }
-  async exchange() {
-    const signal = this.signal;
-    const previous = this.session;
-    const endpoint = trustedUrl(this.options.controlPlaneUrl);
-    endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/auth/anonymous-sessions";
-    const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 1e4);
-    try {
-      const response = await this.fetcher(endpoint, {
-        method: "POST",
-        credentials: "omit",
-        redirect: "error",
-        headers: previous ? { Authorization: `Bearer ${previous.token}` } : {},
-        signal: AbortSignal.any([signal, timeout.signal])
-      });
-      signal.throwIfAborted();
-      if (response.status === 429) {
-        const value = response.headers.get("Retry-After") ?? "";
-        const deadline = /^\d+$/.test(value) ? this.now() + Number(value) * 1e3 : Date.parse(value);
-        this.retryAfterAt = Number.isFinite(deadline) ? Math.max(this.now(), deadline) : this.now() + 6e4;
-      }
-      if (!response.ok) {
-        await response.body?.cancel();
-        signal.throwIfAborted();
-        if (response.status === 401 && previous) this.rejected = true;
-        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-          this.nextAttemptAt = Infinity;
-        }
-        throw new GuestSessionError("temporary");
-      }
-      const data = await response.json();
-      signal.throwIfAborted();
-      const next = parseSession({ ...data, version: 1 });
-      if (!next || Date.parse(next.expiresAt) <= this.now() || previous && previous.sessionId !== next.sessionId) {
-        throw new GuestSessionError("temporary");
-      }
-      this.session = next;
-      this.failures = 0;
-      this.nextAttemptAt = 0;
-      this.retryAfterAt = 0;
-      this.writes = this.writes.then(async () => {
-        if (!signal.aborted) {
-          await this.options.store.setAnonymousSession(this.key, JSON.stringify(next));
-        }
-      }).catch(() => {
-      });
-      await this.writes;
-    } catch {
-      signal.throwIfAborted();
-      if (this.nextAttemptAt !== Infinity) {
-        this.nextAttemptAt = this.now() + ([1e3, 5e3, 3e4][this.failures] ?? 3e5);
-        this.failures = this.failures >= 3 ? 0 : this.failures + 1;
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-};
-
-// src/lib/credentialErrors.ts
-var CredentialDestinationError = class extends Error {
-  constructor(source, trustedOrigin, requestedOrigin, includesUserInfo = false) {
-    const reason = includesUserInfo ? "URLs containing a username or password are not allowed. " : "The requested origin does not match this source. ";
-    super(
-      `Blocked request to ${requestedOrigin}. Trusted credential destination for "${source.description}": ${trustedOrigin}. ` + reason + "No credentials were sent. Check the source URL and agent-card URL."
-    );
-    this.trustedOrigin = trustedOrigin;
-    this.requestedOrigin = requestedOrigin;
-    this.name = "CredentialDestinationError";
-  }
-  trustedOrigin;
-  requestedOrigin;
-};
-
-// src/lib/sourceCredentials.ts
-function registryTokenScopes(token, origin) {
-  let account = token;
-  let workspace = token;
-  try {
-    const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
-    if (typeof claims.sub === "string") {
-      account = `${claims.iss}:${claims.sub}`;
-      workspace = JSON.stringify([claims.iss, claims.sub, claims.org_id]);
-    }
-  } catch {
-  }
-  return {
-    owner: "account:" + hashValue(origin ? `${origin}:${account}` : account),
-    workspace: createHash2("sha256").update(workspace).digest("hex")
-  };
-}
-var SourceCredentials = class {
-  constructor(options2) {
-    this.options = options2;
-    this.fetcher = options2.fetch ?? fetch;
-  }
-  options;
-  guests = /* @__PURE__ */ new Map();
-  owners = /* @__PURE__ */ new Map();
-  lifetime = new AbortController();
-  fetcher;
-  get signal() {
-    return this.lifetime.signal;
-  }
-  isRegistry(source) {
-    return source.type === "registry" && normalizeSourceUrl(source.url) === normalizeSourceUrl(getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
-  }
-  explicitHeaders(source) {
-    const headers = new Headers(isTransientAgentSource(source) ? this.options.cli.headers : {});
-    if (isTransientAgentSource(source) && this.options.cli.token) {
-      headers.set("Authorization", `Bearer ${this.options.cli.token}`);
-    }
-    return headers;
-  }
-  guest(source) {
-    if (source.type === "registry" || this.explicitHeaders(source).has("Authorization")) {
-      throw new Error("This source does not use a guest session.");
-    }
-    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
-    let guest = this.guests.get(key);
-    if (!guest) {
-      guest = new AnonymousSession({
-        controlPlaneUrl: getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin),
-        environmentId: this.options.environmentId,
-        sourceId: source.sourceKey,
-        destinationOrigin: trustedUrl(source.url).origin,
-        store: this.options.store ?? defaultCredentialStore,
-        fetch: this.fetcher
-      });
-      this.guests.set(key, guest);
-    }
-    return guest;
-  }
-  /** Non-secret cache namespace, never used as an authorization assertion. */
-  owner(source) {
-    return this.owners.get(source.sourceKey);
-  }
-  async startNew(source) {
-    const guest = this.guest(source);
-    this.cancelPending();
-    await guest.startNew();
-  }
-  async retry(source) {
-    await this.guest(source).retry();
-  }
-  cancelSource(source) {
-    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
-    this.guests.get(key)?.cancelPending();
-  }
-  /** Pin credentials to the source origin and a discovered agent to its workspace login. */
-  fetch(source, signal, expectedWorkspace) {
-    const destination = trustedUrl(source.url).origin;
-    const epoch = this.signal;
-    return async (input, init) => {
-      const request = input instanceof Request ? input : void 0;
-      const url = new URL(request?.url ?? String(input));
-      if (url.origin !== destination || url.username || url.password) {
-        throw new CredentialDestinationError(
-          source,
-          destination,
-          url.origin,
-          Boolean(url.username || url.password)
-        );
-      }
-      const signals = [epoch, signal, init?.signal, request?.signal].filter(
-        (value) => !!value
-      );
-      let lifetime = AbortSignal.any(signals);
-      lifetime.throwIfAborted();
-      const explicit = this.explicitHeaders(source);
-      const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
-      let guest;
-      if (this.isRegistry(source)) {
-        const token = await this.options.accountToken();
-        lifetime.throwIfAborted();
-        if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
-        const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin && getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
-        if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
-          throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
-        }
-        headers.set("Authorization", `Bearer ${token}`);
-        this.owners.set(source.sourceKey, scopes.owner);
-      } else if (source.type === "registry") {
-        throw new Error("Account credentials are restricted to the selected control-plane registry.");
-      } else if (explicit.has("Authorization")) {
-        this.owners.set(source.sourceKey, `explicit:${hashValue(explicit.get("Authorization"))}`);
-      } else {
-        guest = this.guest(source);
-        lifetime = AbortSignal.any([lifetime, guest.signal]);
-        const token = await guest.token();
-        lifetime.throwIfAborted();
-        headers.set("Authorization", `Bearer ${token}`);
-        this.owners.set(source.sourceKey, `guest:${guest.owner}`);
-      }
-      lifetime.throwIfAborted();
-      const response = await this.fetcher(input, {
-        ...init,
-        headers,
-        credentials: "omit",
-        redirect: "error",
-        signal: lifetime
-      });
-      lifetime.throwIfAborted();
-      if (response.status === 401) {
-        await response.body?.cancel();
-        lifetime.throwIfAborted();
-        if (guest) {
-          guest.reject();
-          await guest.token();
-        }
-        throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
-      }
-      return response;
-    };
-  }
-  /** Login/source switches retire outstanding requests, not stored guests. */
-  cancelPending() {
-    this.lifetime.abort();
-    this.lifetime = new AbortController();
-    for (const guest of this.guests.values()) guest.cancelPending();
-  }
-  dispose() {
-    this.lifetime.abort();
-    for (const guest of this.guests.values()) guest.dispose();
-  }
-};
 
 // src/lib/authConfig.ts
 function isObject3(value) {
@@ -60369,7 +59814,7 @@ async function pollForToken(config, deviceCode, expiresInSeconds, initialInterva
 }
 async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
   if (!config.workos.supportsDirectRefresh) {
-    throw new Error("This Aion API environment does not support direct CLI refresh.");
+    throw new AccountSessionError(`This sign-in cannot be renewed automatically. ${loginInstruction()} to reconnect.`);
   }
   const response = await postForm(
     config.workos.refreshTokenUrl,
@@ -60380,15 +59825,21 @@ async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
       ...organizationId ? { organization_id: organizationId } : {}
     },
     fetchImpl
-  );
+  ).catch((cause) => {
+    throw new AccountSessionError("Could not reach the sign-in service to refresh the session. Try again.", { cause });
+  });
   if (!response.ok) {
     const error = await readOAuthError(response);
-    if (organizationId && [400, 401, 403].includes(response.status)) {
-      throw new Error(`WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`);
+    const temporary = response.status >= 500 || response.status === 429 || error.error === "temporarily_unavailable" || error.error === "server_error";
+    if (!temporary) {
+      if (response.status === 401 || error.error === "invalid_grant" || error.error === "expired_token") {
+        throw new AccountSessionError();
+      }
+      if (response.status === 400 || response.status === 403) {
+        throw new AccountSessionError(organizationId ? `WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.` : `The sign-in service rejected this login (HTTP ${response.status}). ${loginInstruction()} to reconnect.`);
+      }
     }
-    throw new Error(
-      `WorkOS token refresh failed: ${error.error_description ?? error.error ?? response.statusText}`
-    );
+    throw new AccountSessionError(`The sign-in service could not refresh the session (HTTP ${response.status}). Try again.`);
   }
   return normalizeTokenResponse(await response.json());
 }
@@ -60436,7 +59887,9 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
     let refreshToken = stored;
     let config;
     async function rotate(requestedOrganization, retainedOrganization, retainedScope) {
-      config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin);
+      config ??= await fetchCliAuthConfig(environmentId, fetchImpl, origin).catch((cause) => {
+        throw new AccountSessionError("Could not load the sign-in configuration to refresh the session. Try again.", { cause });
+      });
       const next = await refreshSession(config, refreshToken, fetchImpl, requestedOrganization);
       try {
         const scope = retainedScope ?? registryTokenScopes(next.accessToken).workspace;
@@ -60448,26 +59901,37 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
       }
       return next;
     }
-    let session = accessTokenCache.get(profile);
-    if (!session || session.loginId !== loginId || options2.forceRefresh || tokenNeedsRefresh(session) || workspaceScope !== void 0 && session.workspaceScope !== workspaceScope || pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+    async function renewCurrent() {
       const next = await rotate(pin, pin);
       if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
-        throw new Error(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
+        throw new AccountSessionError(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
       }
-      session = cacheAccessToken(profile, next, loginId);
+      return cacheAccessToken(profile, next, loginId);
     }
-    const { accessToken: currentAccessToken, workspaceScope: currentScope } = session;
-    const claim = decodeJwtPayload(currentAccessToken)?.org_id;
+    let session = accessTokenCache.get(profile);
+    if (!session || session.loginId !== loginId || tokenNeedsRefresh(session) || options2.forceRefresh && (!options2.rejectedAccessToken || session.accessToken === options2.rejectedAccessToken) || workspaceScope !== void 0 && session.workspaceScope !== workspaceScope || pin && decodeJwtPayload(session.accessToken)?.org_id !== pin) {
+      session = await renewCurrent();
+    }
+    const currentScope = session.workspaceScope;
+    const current = new AccountRequests(session.accessToken, async () => (await renewCurrent()).accessToken);
+    const claim = decodeJwtPayload(current.accessToken)?.org_id;
     const currentOrganizationId = typeof claim === "string" ? claim : void 0;
     return use16({
-      accessToken: currentAccessToken,
+      requests: current,
       organizationId: currentOrganizationId,
       async switchOrganization(organizationId, confirm) {
-        const next = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
-        if (decodeJwtPayload(next.accessToken)?.org_id !== organizationId) {
-          throw new Error("WorkOS returned a token for a different organization.");
+        async function issueForTarget() {
+          const next2 = await rotate(organizationId, pin ?? currentOrganizationId, currentScope);
+          if (decodeJwtPayload(next2.accessToken)?.org_id !== organizationId) {
+            throw new Error("WorkOS returned a token for a different organization.");
+          }
+          return next2;
         }
-        await confirm(next.accessToken);
+        let next = await issueForTarget();
+        await confirm(new AccountRequests(next.accessToken, async () => {
+          next = await issueForTarget();
+          return next.accessToken;
+        }));
         const selectedLoginId = await state.save(next.refreshToken, registryTokenScopes(next.accessToken).workspace, organizationId);
         cacheAccessToken(profile, next, selectedLoginId);
       }
@@ -60475,7 +59939,279 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
   });
 }
 async function getStoredAccessToken(environmentId, options2 = {}) {
-  return withStoredWorkOSLogin(environmentId, options2, async (login) => login.accessToken);
+  return withStoredWorkOSLogin(environmentId, options2, async (login) => login.requests.accessToken);
+}
+
+// src/lib/graphql/registry.ts
+var PREPARE_WORKSPACE_AUTHENTICATION_MUTATION = `
+mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
+	prepareWorkspaceAuthentication(organizationId: $organizationId) {
+		status
+		organizationId
+		workOSOrganizationId
+		message
+	}
+}
+`;
+async function prepareWorkspaceAuthentication(options2, organizationId) {
+  const { data } = await withAccountToken(options2.accessToken, (accessToken) => executeGraphQL({
+    ...options2,
+    accessToken,
+    url: options2.graphQLUrl,
+    operationName: "PrepareWorkspaceAuthentication",
+    query: PREPARE_WORKSPACE_AUTHENTICATION_MUTATION,
+    variables: { organizationId }
+  }));
+  const preparation = data?.prepareWorkspaceAuthentication;
+  if (!preparation || preparation.organizationId !== organizationId) {
+    throw new Error("Aion could not confirm the requested workspace.");
+  }
+  if (preparation.status !== "Ready" || !preparation.workOSOrganizationId?.trim()) {
+    throw new Error(preparation.message || "The requested workspace is not ready for sign-in.");
+  }
+  return preparation.workOSOrganizationId;
+}
+var CURRENT_USER_QUERY = `
+query CurrentUser {
+	user {
+		id
+		homeOrganization {
+			id
+			name
+			organizationType
+		}
+		memberships {
+			organization {
+				id
+				name
+				organizationType
+			}
+		}
+		agentIdentity {
+			id
+			name
+			atName
+			a2aUrl
+			agentType
+			organizationId
+			updatedAt
+		}
+	}
+}
+`;
+var AGENT_CATALOG_IDENTITIES_QUERY = `
+query AgentCatalogIdentities(
+	$organizationId: ID!
+	$networkTypes: [EndpointTypeGQL!]
+) {
+	agentIdentityDetails(
+		organizationId: $organizationId
+		types: [Principal, Personal]
+		networkTypes: $networkTypes
+		includePersonalSelf: true
+	) {
+		identity {
+			id
+			agentType
+			userId
+			organizationId
+			systemKey
+			name
+			a2aUrl
+			website
+			email
+			atName
+			biography
+			avatarImageUrl
+			backgroundImageUrl
+			updatedAt
+			notes
+		}
+		distributionUsages {
+			distributionId
+			networkType
+		}
+	}
+}
+`;
+function normalizeIdentity(identity) {
+  const a2aUrl = identity.a2aUrl?.trim();
+  if (!a2aUrl) {
+    return void 0;
+  }
+  return {
+    id: identity.id,
+    ...identity.name?.trim() ? { name: identity.name.trim() } : {},
+    ...identity.atName?.trim() ? { atName: identity.atName.trim() } : {},
+    a2aUrl,
+    updatedAt: identity.updatedAt
+  };
+}
+function summarizeRegistryIdentity(identity) {
+  return {
+    id: identity.id,
+    name: identity.name,
+    atName: identity.atName,
+    a2aUrl: identity.a2aUrl,
+    updatedAt: identity.updatedAt
+  };
+}
+function summarizeCurrentUser(user) {
+  return {
+    userId: user.id,
+    homeOrganizationId: user.homeOrganization?.id,
+    organizationId: user.agentIdentity.organizationId,
+    agentIdentityId: user.agentIdentity.id,
+    agentIdentityName: user.agentIdentity.name,
+    agentIdentityAtName: user.agentIdentity.atName,
+    agentIdentityType: user.agentIdentity.agentType,
+    agentIdentityHasA2aUrl: Boolean(user.agentIdentity.a2aUrl)
+  };
+}
+function summarizeIdentityForSkipLog(identity) {
+  return {
+    id: identity.id,
+    name: identity.name,
+    atName: identity.atName,
+    agentType: identity.agentType,
+    organizationId: identity.organizationId
+  };
+}
+function summarizeDistributionUsagesForLog(distributionUsages) {
+  return (distributionUsages ?? []).map((usage) => ({
+    distributionId: usage.distributionId,
+    networkType: usage.networkType
+  }));
+}
+function logSkippedIdentity(logger, identity, reason, extra = {}) {
+  logger?.debug("registry.agent_identity.skipped", {
+    reason,
+    identity: summarizeIdentityForSkipLog(identity),
+    ...extra
+  });
+}
+async function fetchRegistryAccount(options2) {
+  const bootstrap = await runLoginBootstrap(options2);
+  options2.logger?.debug("registry.login_bootstrap.loaded", {
+    nextRoutePath: bootstrap.nextRoutePath,
+    hasLoginEmail: Boolean(bootstrap.loginEmail),
+    hasLoginName: Boolean(bootstrap.loginName)
+  });
+  const account = await fetchCurrentRegistryAccount(options2);
+  return { ...account, activeWorkspaceId: bootstrap.activeOrganizationId ?? void 0 };
+}
+async function fetchCurrentRegistryAccount(options2) {
+  const currentUser = await withAccountToken(options2.accessToken, (accessToken) => executeGraphQL({
+    environmentId: options2.environmentId,
+    url: options2.graphQLUrl ?? getGraphQLHttpUrl(options2.environmentId),
+    operationName: "CurrentUser",
+    query: CURRENT_USER_QUERY,
+    variables: {},
+    accessToken,
+    fetchImpl: options2.fetchImpl,
+    logger: options2.logger
+  }));
+  const user = currentUser.data?.user;
+  if (!user) {
+    throw new Error("Aion registry did not return the current user.");
+  }
+  options2.logger?.debug("registry.current_user.loaded", summarizeCurrentUser(user));
+  const workspaces = /* @__PURE__ */ new Map();
+  const organizations = [
+    user.homeOrganization,
+    ...(user.memberships ?? []).map((item) => item.organization)
+  ];
+  for (const organization of organizations) {
+    if (organization) workspaces.set(organization.id, organization);
+  }
+  return {
+    userId: user.id,
+    ...user.homeOrganization ? { homeWorkspaceId: user.homeOrganization.id } : {},
+    workspaces: [...workspaces.values()].sort(
+      (left, right) => (left.name ?? left.id).localeCompare(right.name ?? right.id) || left.id.localeCompare(right.id)
+    )
+  };
+}
+async function fetchRegistryAgentIdentities(options2) {
+  const graphQLUrl = options2.graphQLUrl ?? getGraphQLHttpUrl(options2.environmentId);
+  const { organizationId } = options2;
+  const catalog = await withAccountToken(options2.accessToken, (accessToken) => executeGraphQL({
+    environmentId: options2.environmentId,
+    url: graphQLUrl,
+    operationName: "AgentCatalogIdentities",
+    query: AGENT_CATALOG_IDENTITIES_QUERY,
+    variables: {
+      organizationId,
+      networkTypes: ["A2A", "AionChat"]
+    },
+    accessToken,
+    fetchImpl: options2.fetchImpl,
+    logger: options2.logger
+  }));
+  const identities = /* @__PURE__ */ new Map();
+  for (const detail of catalog.data?.agentIdentityDetails ?? []) {
+    const identity = normalizeIdentity(detail.identity);
+    if (identity) {
+      identities.set(identity.id, identity);
+    } else {
+      logSkippedIdentity(options2.logger, detail.identity, "missing_a2a_url", {
+        source: "agent_catalog",
+        distributionUsages: summarizeDistributionUsagesForLog(
+          detail.distributionUsages
+        )
+      });
+    }
+  }
+  const resolvedIdentities = [...identities.values()].sort(
+    (left, right) => (left.atName ?? left.name ?? left.id).localeCompare(
+      right.atName ?? right.name ?? right.id
+    )
+  );
+  options2.logger?.debug("registry.agent_identities.loaded", {
+    organizationId,
+    catalogIdentityCount: catalog.data?.agentIdentityDetails?.length ?? 0,
+    resolvedIdentityCount: resolvedIdentities.length,
+    identities: resolvedIdentities.map(summarizeRegistryIdentity)
+  });
+  return resolvedIdentities;
+}
+
+// src/lib/workspaceLogin.ts
+async function resolveWorkspaceLogin(options2) {
+  const { environmentId, controlPlaneOrigin } = options2;
+  const requests = new AccountRequests(options2.accessToken, (rejectedAccessToken) => getStoredAccessToken(
+    environmentId,
+    { controlPlaneOrigin, fetchImpl: options2.fetchImpl, forceRefresh: true, rejectedAccessToken }
+  ));
+  const request = {
+    ...options2,
+    accessToken: requests,
+    graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin),
+    fetchImpl: (input, init) => (options2.fetchImpl ?? fetch)(input, { ...init, redirect: "error" })
+  };
+  const bootstrap = await runLoginBootstrap(request);
+  const postAuthPath = resolvePostAuthPath(bootstrap);
+  if (bootstrap.activeOrganizationId) {
+    try {
+      const account = await fetchCurrentRegistryAccount(request);
+      const workspace = account.workspaces.find(({ id }) => id === bootstrap.activeOrganizationId);
+      if (workspace) {
+        const name = workspaceLabel(workspace.name);
+        const accountScope = registryAccountScope(environmentId, account.userId, controlPlaneOrigin);
+        return {
+          postAuthPath,
+          workspace: { id: workspace.id, accountScope },
+          message: `Logged into ${name || workspace.id}.`
+        };
+      }
+    } catch (error) {
+      if (error instanceof AccountSessionError) throw error;
+      options2.logger?.warn("auth.workspace_lookup.failed", {
+        failureClass: error instanceof Error ? error.name : "Unknown"
+      });
+    }
+  }
+  return { postAuthPath, workspace: null, message: "Logged in to Aion. Could not confirm the active workspace." };
 }
 
 // src/workspace.ts
@@ -60490,30 +60226,30 @@ async function loginWorkspaces(environmentId, selector, options2 = {}) {
   const graphQLFetch = (input, init) => fetchImpl(input, { ...init, redirect: "error", signal });
   const result = await withStoredWorkOSLogin(environmentId, options2, async (login) => {
     signal?.throwIfAborted();
-    const request = { environmentId, graphQLUrl, accessToken: login.accessToken, fetchImpl: graphQLFetch, logger: options2.logger };
+    const request = { environmentId, graphQLUrl, accessToken: login.requests, fetchImpl: graphQLFetch, logger: options2.logger };
     const account = await fetchRegistryAccount(request);
     signal?.throwIfAborted();
     if (selector === void 0) return account;
     const workspace = resolveWorkspace(account, { selector });
-    let activeToken = login.accessToken;
+    let active = login.requests;
     if (workspace.id !== account.activeWorkspaceId || !login.organizationId) {
       options2.onSwitching?.(`Switching to ${workspaceDescription(workspace)}...`);
       const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
       signal?.throwIfAborted();
-      await login.switchOrganization(organizationId, async (accessToken) => {
-        const confirmed = await runLoginBootstrap({ ...request, accessToken });
+      await login.switchOrganization(organizationId, async (target) => {
+        const confirmed = await runLoginBootstrap({ ...request, accessToken: target });
         signal?.throwIfAborted();
         if (confirmed.activeOrganizationId !== workspace.id) {
           throw new Error("Aion could not confirm the new token for the requested workspace.");
         }
-        activeToken = accessToken;
+        active = target;
       });
     }
     const activeAccount = { ...account, activeWorkspaceId: workspace.id };
     options2.onSelected?.({
       account: activeAccount,
       workspace,
-      credentialWorkspace: registryTokenScopes(activeToken).workspace,
+      credentialWorkspace: registryTokenScopes(active.accessToken).workspace,
       accountScope: registryAccountScope(environmentId, account.userId, controlPlaneOrigin)
     });
     return activeAccount;
@@ -60543,6 +60279,21 @@ async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
   }
   return lines.join("\n");
 }
+
+// src/lib/credentialErrors.ts
+var CredentialDestinationError = class extends Error {
+  constructor(source, trustedOrigin, requestedOrigin, includesUserInfo = false) {
+    const reason = includesUserInfo ? "URLs containing a username or password are not allowed. " : "The requested origin does not match this source. ";
+    super(
+      `Blocked request to ${requestedOrigin}. Trusted credential destination for "${source.description}": ${trustedOrigin}. ` + reason + "No credentials were sent. Check the source URL and agent-card URL."
+    );
+    this.trustedOrigin = trustedOrigin;
+    this.requestedOrigin = requestedOrigin;
+    this.name = "CredentialDestinationError";
+  }
+  trustedOrigin;
+  requestedOrigin;
+};
 
 // src/lib/agents/discovery.ts
 var MANIFEST_PATH = "/.well-known/manifest.json";
@@ -60812,7 +60563,7 @@ function errorWorkspaceAccount(error) {
   return error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError ? error.account : void 0;
 }
 function registryDiscoveryErrorMessage(error) {
-  if (error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
+  if (error instanceof AccountSessionError || error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
   const message = error instanceof Error ? error.message : String(error);
   if (/workos|token|auth|login|credential|jwt|expired|unauthorized|forbidden/iu.test(message)) {
     return REGISTRY_AUTH_FAILED_MESSAGE;
@@ -60832,19 +60583,19 @@ function isRegistryAuthenticationError(error) {
     message
   );
 }
-async function fetchRegistryIdentitiesWithToken(source, accessToken, options2) {
+async function fetchRegistryIdentities(source, requests, options2) {
   const request = {
     environmentId: options2.environmentId,
-    accessToken,
+    accessToken: requests,
     graphQLUrl: getGraphQLHttpUrlForBaseUrl(source.url),
-    fetchImpl: options2.graphQLFetchImpl ?? fetch,
+    fetchImpl: (url, init) => (options2.graphQLFetchImpl ?? fetch)(url, { ...init, credentials: "omit", redirect: "error" }),
     logger: options2.logger
   };
   let account;
   try {
     account = await fetchRegistryAccount(request);
   } catch (error) {
-    if (isRegistryAuthenticationError(error) || error instanceof CredentialDestinationError) throw error;
+    if (error instanceof AccountSessionError || isRegistryAuthenticationError(error) || error instanceof CredentialDestinationError) throw error;
     throw new RegistryLookupError("Workspace membership lookup failed", error);
   }
   const accountScope = registryAccountScope(options2.environmentId, account.userId, options2.controlPlaneOrigin);
@@ -60852,7 +60603,7 @@ async function fetchRegistryIdentitiesWithToken(source, accessToken, options2) {
   try {
     return {
       identities: await fetchRegistryAgentIdentities({ ...request, organizationId: workspace.id }),
-      registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(accessToken).workspace }
+      registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(requests.accessToken).workspace }
     };
   } catch (error) {
     throw new RegistryLookupError(`Agent catalog lookup failed for workspace "${workspace.name}" (${workspace.id})`, error, account);
@@ -60870,7 +60621,7 @@ async function discoverRegistrySource(source, fetchImpl, now, options2) {
       sourceKey: source.sourceKey,
       error: error2
     });
-    return registryUnavailableResult(source, now, REGISTRY_AUTH_FAILED_MESSAGE);
+    return registryUnavailableResult(source, now, error2 instanceof AccountSessionError ? error2.message : REGISTRY_AUTH_FAILED_MESSAGE);
   }
   if (!accessToken || !options2) {
     options2?.logger?.warn("registry.auth.token_missing", {
@@ -60884,54 +60635,11 @@ async function discoverRegistrySource(source, fetchImpl, now, options2) {
       sourceKey: source.sourceKey,
       graphQLUrl: getGraphQLHttpUrlForBaseUrl(source.url)
     });
-    lookup = await fetchRegistryIdentitiesWithToken(
-      source,
-      accessToken,
-      options2
-    );
+    const requests = new AccountRequests(accessToken, (rejectedAccessToken) => options2.controlPlaneAccessTokenProvider?.({ forceRefresh: true, rejectedAccessToken }) ?? Promise.resolve(void 0));
+    lookup = await fetchRegistryIdentities(source, requests, options2);
   } catch (error2) {
-    if (isRegistryAuthenticationError(error2)) {
-      options2.logger?.warn("registry.auth.failed", {
-        sourceKey: source.sourceKey,
-        error: error2
-      });
-      try {
-        options2.logger?.debug("registry.auth.refresh_requested", {
-          sourceKey: source.sourceKey
-        });
-        const refreshedAccessToken = await options2.controlPlaneAccessTokenProvider?.({ forceRefresh: true });
-        if (refreshedAccessToken && refreshedAccessToken !== accessToken) {
-          lookup = await fetchRegistryIdentitiesWithToken(
-            source,
-            refreshedAccessToken,
-            options2
-          );
-        }
-      } catch (refreshError) {
-        options2.logger?.warn("registry.auth.refresh_failed", {
-          sourceKey: source.sourceKey,
-          error: refreshError
-        });
-        return registryUnavailableResult(
-          source,
-          now,
-          registryDiscoveryErrorMessage(refreshError),
-          errorWorkspaceAccount(refreshError)
-        );
-      }
-    }
-    if (!lookup) {
-      options2.logger?.warn("registry.identities.failed", {
-        sourceKey: source.sourceKey,
-        error: error2
-      });
-      return registryUnavailableResult(
-        source,
-        now,
-        registryDiscoveryErrorMessage(error2),
-        errorWorkspaceAccount(error2)
-      );
-    }
+    options2.logger?.warn("registry.identities.failed", { sourceKey: source.sourceKey, error: error2 });
+    return registryUnavailableResult(source, now, registryDiscoveryErrorMessage(error2), errorWorkspaceAccount(error2));
   }
   const { identities, registry } = lookup;
   options2.logger?.debug("registry.identities.resolved", {
@@ -61684,6 +61392,349 @@ async function startPushNotificationServer(receiverUrl, onEvent) {
   };
 }
 
+// src/lib/anonymousSession.ts
+var GUEST_HISTORY_WARNING = "A new guest session will not have access to the previous session's conversations.";
+var GuestSessionError = class extends Error {
+  constructor(reason) {
+    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
+    this.reason = reason;
+    this.name = "GuestSessionError";
+  }
+  reason;
+};
+function trustedUrl(value) {
+  const url = new URL(value);
+  if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) {
+    throw new Error("Credential scope requires an absolute HTTP(S) URL.");
+  }
+  return url;
+}
+function anonymousSessionKey(scope) {
+  if (!scope.environmentId || !scope.sourceId) throw new Error("Missing session scope.");
+  return "aion-chat:anonymous-session:v1:" + [
+    trustedUrl(scope.controlPlaneUrl).href.replace(/\/$/, ""),
+    scope.environmentId,
+    scope.sourceId,
+    trustedUrl(scope.destinationOrigin).origin
+  ].map(encodeURIComponent).join(":");
+}
+function parseSession(value) {
+  if (!value || typeof value !== "object") return void 0;
+  const data = value;
+  if (data.version !== 1 || typeof data.sessionId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(data.sessionId) || typeof data.token !== "string" || !data.token || /\s/.test(data.token) || data.token.length > 8192 || typeof data.expiresAt !== "string" || !data.expiresAt.endsWith("Z") || !Number.isFinite(Date.parse(data.expiresAt))) return void 0;
+  return data;
+}
+var AnonymousSession = class {
+  constructor(options2) {
+    this.options = options2;
+    this.key = anonymousSessionKey(options2);
+    this.now = options2.now ?? Date.now;
+    this.fetcher = options2.fetch ?? fetch;
+  }
+  options;
+  key;
+  session;
+  restored;
+  pending;
+  writes = Promise.resolve();
+  lifetime = new AbortController();
+  failures = 0;
+  nextAttemptAt = 0;
+  retryAfterAt = 0;
+  rejected = false;
+  now;
+  fetcher;
+  get signal() {
+    return this.lifetime.signal;
+  }
+  get owner() {
+    return this.session?.sessionId;
+  }
+  async restore() {
+    const signal = this.signal;
+    this.restored ??= (async () => {
+      try {
+        const value = await this.options.store.getAnonymousSession(this.key);
+        signal.throwIfAborted();
+        this.session = value ? parseSession(JSON.parse(value)) : void 0;
+      } catch {
+      }
+    })();
+    await this.restored;
+    signal.throwIfAborted();
+  }
+  async token() {
+    const signal = this.signal;
+    await this.restore();
+    if (this.session && Date.parse(this.session.expiresAt) <= this.now()) {
+      throw new GuestSessionError("expired");
+    }
+    if (this.rejected) throw new GuestSessionError("rejected");
+    if (!this.session || Date.parse(this.session.expiresAt) - this.now() < 7 * 864e5) {
+      if (this.now() >= Math.max(this.nextAttemptAt, this.retryAfterAt)) {
+        if (!this.pending) {
+          const pending = this.exchange();
+          this.pending = pending;
+          void pending.finally(() => {
+            if (this.pending === pending) this.pending = void 0;
+          }).catch(() => void 0);
+        }
+        await this.pending;
+      }
+    }
+    signal.throwIfAborted();
+    if (!this.session) throw new GuestSessionError("temporary");
+    if (this.rejected) throw new GuestSessionError("rejected");
+    if (Date.parse(this.session.expiresAt) <= this.now()) throw new GuestSessionError("expired");
+    return this.session.token;
+  }
+  /** A receiver's 401 cannot cause transparent identity replacement. */
+  reject() {
+    this.rejected = true;
+  }
+  async retry() {
+    this.failures = 0;
+    this.nextAttemptAt = 0;
+    await this.token();
+  }
+  async startNew() {
+    await this.restore();
+    this.cancelPending();
+    this.session = void 0;
+    this.rejected = false;
+    this.failures = 0;
+    this.nextAttemptAt = 0;
+    await this.token();
+  }
+  dispose() {
+    this.lifetime.abort();
+  }
+  /** Cancel stale work without losing a bearer already held in memory. */
+  cancelPending() {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    this.pending = void 0;
+    this.restored = this.session ? Promise.resolve() : void 0;
+  }
+  async exchange() {
+    const signal = this.signal;
+    const previous = this.session;
+    const endpoint = trustedUrl(this.options.controlPlaneUrl);
+    endpoint.pathname = endpoint.pathname.replace(/\/$/, "") + "/auth/anonymous-sessions";
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 1e4);
+    try {
+      const response = await this.fetcher(endpoint, {
+        method: "POST",
+        credentials: "omit",
+        redirect: "error",
+        headers: previous ? { Authorization: `Bearer ${previous.token}` } : {},
+        signal: AbortSignal.any([signal, timeout.signal])
+      });
+      signal.throwIfAborted();
+      if (response.status === 429) {
+        const value = response.headers.get("Retry-After") ?? "";
+        const deadline = /^\d+$/.test(value) ? this.now() + Number(value) * 1e3 : Date.parse(value);
+        this.retryAfterAt = Number.isFinite(deadline) ? Math.max(this.now(), deadline) : this.now() + 6e4;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        signal.throwIfAborted();
+        if (response.status === 401 && previous) this.rejected = true;
+        if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          this.nextAttemptAt = Infinity;
+        }
+        throw new GuestSessionError("temporary");
+      }
+      const data = await response.json();
+      signal.throwIfAborted();
+      const next = parseSession({ ...data, version: 1 });
+      if (!next || Date.parse(next.expiresAt) <= this.now() || previous && previous.sessionId !== next.sessionId) {
+        throw new GuestSessionError("temporary");
+      }
+      this.session = next;
+      this.failures = 0;
+      this.nextAttemptAt = 0;
+      this.retryAfterAt = 0;
+      this.writes = this.writes.then(async () => {
+        if (!signal.aborted) {
+          await this.options.store.setAnonymousSession(this.key, JSON.stringify(next));
+        }
+      }).catch(() => {
+      });
+      await this.writes;
+    } catch {
+      signal.throwIfAborted();
+      if (this.nextAttemptAt !== Infinity) {
+        this.nextAttemptAt = this.now() + ([1e3, 5e3, 3e4][this.failures] ?? 3e5);
+        this.failures = this.failures >= 3 ? 0 : this.failures + 1;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
+
+// src/lib/sourceCredentials.ts
+var SourceCredentials = class {
+  constructor(options2) {
+    this.options = options2;
+    this.fetcher = options2.fetch ?? fetch;
+  }
+  options;
+  guests = /* @__PURE__ */ new Map();
+  owners = /* @__PURE__ */ new Map();
+  lifetime = new AbortController();
+  fetcher;
+  get signal() {
+    return this.lifetime.signal;
+  }
+  isRegistry(source) {
+    return source.type === "registry" && normalizeSourceUrl(source.url) === normalizeSourceUrl(getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+  }
+  explicitHeaders(source) {
+    const headers = new Headers(isTransientAgentSource(source) ? this.options.cli.headers : {});
+    if (isTransientAgentSource(source) && this.options.cli.token) {
+      headers.set("Authorization", `Bearer ${this.options.cli.token}`);
+    }
+    return headers;
+  }
+  guest(source) {
+    if (source.type === "registry" || this.explicitHeaders(source).has("Authorization")) {
+      throw new Error("This source does not use a guest session.");
+    }
+    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
+    let guest = this.guests.get(key);
+    if (!guest) {
+      guest = new AnonymousSession({
+        controlPlaneUrl: getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin),
+        environmentId: this.options.environmentId,
+        sourceId: source.sourceKey,
+        destinationOrigin: trustedUrl(source.url).origin,
+        store: this.options.store ?? defaultCredentialStore,
+        fetch: this.fetcher
+      });
+      this.guests.set(key, guest);
+    }
+    return guest;
+  }
+  /** Non-secret cache namespace, never used as an authorization assertion. */
+  owner(source) {
+    return this.owners.get(source.sourceKey);
+  }
+  async startNew(source) {
+    const guest = this.guest(source);
+    this.cancelPending();
+    await guest.startNew();
+  }
+  async retry(source) {
+    await this.guest(source).retry();
+  }
+  cancelSource(source) {
+    const key = `${source.sourceKey}:${trustedUrl(source.url).origin}`;
+    this.guests.get(key)?.cancelPending();
+  }
+  /** Pin credentials to the source origin and a discovered agent to its workspace login. */
+  fetch(source, signal, expectedWorkspace) {
+    const destination = trustedUrl(source.url).origin;
+    const epoch = this.signal;
+    return async (input, init) => {
+      const request = input instanceof Request ? input : void 0;
+      const url = new URL(request?.url ?? String(input));
+      if (url.origin !== destination || url.username || url.password) {
+        throw new CredentialDestinationError(
+          source,
+          destination,
+          url.origin,
+          Boolean(url.username || url.password)
+        );
+      }
+      const signals = [epoch, signal, init?.signal, request?.signal].filter(
+        (value) => !!value
+      );
+      let lifetime = AbortSignal.any(signals);
+      lifetime.throwIfAborted();
+      const explicit = this.explicitHeaders(source);
+      const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
+      const send = async (url2 = input, options2 = init) => {
+        lifetime.throwIfAborted();
+        const response2 = await this.fetcher(url2, {
+          ...options2,
+          headers,
+          credentials: "omit",
+          redirect: "error",
+          signal: lifetime
+        });
+        lifetime.throwIfAborted();
+        return response2;
+      };
+      let guest;
+      if (this.isRegistry(source)) {
+        const token = await this.options.accountToken();
+        lifetime.throwIfAborted();
+        if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
+        const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin && getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+        if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
+          throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
+        }
+        this.owners.set(source.sourceKey, scopes.owner);
+        const session = new AccountRequests(token, (rejectedAccessToken) => {
+          lifetime.throwIfAborted();
+          return this.options.accountToken({ forceRefresh: true, rejectedAccessToken });
+        });
+        const streamingBody = init?.body && typeof init.body === "object" && Symbol.asyncIterator in init.body;
+        let bodyRequest = request?.body || streamingBody ? new Request(input, init) : void 0;
+        let first = true;
+        try {
+          return await session.run((accessToken) => {
+            headers.set("Authorization", `Bearer ${accessToken}`);
+            if (!bodyRequest) return send();
+            const outgoing = bodyRequest;
+            bodyRequest = first ? outgoing.clone() : void 0;
+            first = false;
+            return send(outgoing, {});
+          });
+        } finally {
+          if (bodyRequest?.body) void bodyRequest.body.cancel().catch(() => {
+          });
+        }
+      } else if (source.type === "registry") {
+        throw new Error("Account credentials are restricted to the selected control-plane registry.");
+      } else if (explicit.has("Authorization")) {
+        this.owners.set(source.sourceKey, `explicit:${hashValue(explicit.get("Authorization"))}`);
+      } else {
+        guest = this.guest(source);
+        lifetime = AbortSignal.any([lifetime, guest.signal]);
+        const token = await guest.token();
+        lifetime.throwIfAborted();
+        headers.set("Authorization", `Bearer ${token}`);
+        this.owners.set(source.sourceKey, `guest:${guest.owner}`);
+      }
+      const response = await send();
+      if (response.status === 401) {
+        await response.body?.cancel();
+        lifetime.throwIfAborted();
+        if (guest) {
+          guest.reject();
+          await guest.token();
+        }
+        throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
+      }
+      return response;
+    };
+  }
+  /** Login/source switches retire outstanding requests, not stored guests. */
+  cancelPending() {
+    this.lifetime.abort();
+    this.lifetime = new AbortController();
+    for (const guest of this.guests.values()) guest.cancelPending();
+  }
+  dispose() {
+    this.lifetime.abort();
+    for (const guest of this.guests.values()) guest.dispose();
+  }
+};
+
 // src/app.tsx
 var import_jsx_runtime11 = __toESM(require_jsx_runtime(), 1);
 var NO_AGENT_MESSAGE_NOTICE = "Task completed with no agent message.";
@@ -61956,7 +62007,7 @@ function ChatApp({ options: options2 }) {
     environmentId: selectedEnvironment,
     controlPlaneOrigin,
     cli: options2,
-    accountToken: () => getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin })
+    accountToken: (request) => getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin, ...request })
   }), [selectedEnvironment, controlPlaneOrigin, options2.token, options2.headers]);
   (0, import_react44.useEffect)(() => () => credentials.dispose(), [credentials]);
   const credentialScopeRef = (0, import_react44.useRef)(void 0);
@@ -62299,10 +62350,10 @@ function ChatApp({ options: options2 }) {
           environmentId: selectedEnvironment,
           controlPlaneOrigin,
           controlPlaneAccessTokenProvider: (request) => getStoredAccessToken(selectedEnvironment, {
-            forceRefresh: request?.forceRefresh,
+            ...request,
             controlPlaneOrigin
           }),
-          graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin), signal),
+          graphQLFetchImpl: (url, init) => fetch(url, { ...init, signal }),
           sourceFetchImpl: (source) => credentials.fetch(source, signal),
           logger: chatSessionLogger
         }
@@ -64284,7 +64335,7 @@ async function runHeadless(options2, dependencies = {}) {
   );
   const environmentSettings = settings.environments[selectedEnvironment];
   const controlPlaneOrigin = environmentSettings.controlPlaneOrigin;
-  const accountToken = () => controlPlaneOrigin ? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin }) : getStoredAccessTokenImpl(selectedEnvironment);
+  const accountToken = (request) => controlPlaneOrigin || request ? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin, ...request }) : getStoredAccessTokenImpl(selectedEnvironment);
   const explicitSourceKey = options2.url ? createExplicitAgentSource(options2.url).sourceKey : void 0;
   const runtimeSources = options2.url ? [createExplicitAgentSource(options2.url)] : mergeAgentSources(
     environmentSettings.agentSources,
@@ -64321,7 +64372,7 @@ async function runHeadless(options2, dependencies = {}) {
       environmentId: selectedEnvironment,
       controlPlaneOrigin,
       controlPlaneAccessTokenProvider: accountToken,
-      graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)),
+      graphQLFetchImpl: (url, init) => fetchImpl(url, { ...init, signal: credentials.signal }),
       sourceFetchImpl: (source) => credentials.fetch(source),
       logger
     });
@@ -64960,14 +65011,14 @@ var fileUploadOptions = (
 	}
 `
 );
-async function requestCatalog(origin, accessToken, query, variables, timeoutMs) {
-  const result = await executeGraphQL({
+async function requestCatalog(origin, credential, query, variables, timeoutMs) {
+  const result = await withAccountToken(credential, (accessToken) => executeGraphQL({
     url: getGraphQLHttpUrlForBaseUrl(origin),
     accessToken,
     query,
     variables,
     fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) })
-  });
+  }));
   if (!result.data) throw new Error("The catalog returned no data.");
   return result.data;
 }
@@ -64984,7 +65035,7 @@ function validName(name) {
 var CatalogRequestError = class extends Error {
   constructor(reason) {
     const label = typeof reason === "number" ? `HTTP ${reason}` : reason;
-    super(`Skill catalog request failed (${label}).`);
+    super(reason === 401 ? "Aion rejected the user API key (HTTP 401). Check AION_USER_API_KEY." : `Skill catalog request failed (${label}).`);
     this.reason = reason;
     this.label = label;
   }
@@ -64998,19 +65049,19 @@ var CatalogRequestError = class extends Error {
   }
 };
 var SkillCatalog = class {
-  constructor(origin, token, reporter, reportWorkspace) {
+  constructor(origin, credential, reporter, reportWorkspace) {
     this.origin = origin;
-    this.token = token;
+    this.credential = credential;
     this.reporter = reporter;
     this.reportWorkspace = reportWorkspace;
   }
   origin;
-  token;
+  credential;
   reporter;
   reportWorkspace;
   async query(document2, variables) {
     try {
-      return await requestCatalog(this.origin, this.token, document2, variables, 6e4);
+      return await requestCatalog(this.origin, this.credential, document2, variables, 6e4);
     } catch (error) {
       if (error instanceof GraphQLRequestError) {
         const reason = error.status ?? error.errors?.[0]?.extensions?.code;
@@ -65069,11 +65120,11 @@ var SkillCatalog = class {
       if (Object.hasOwn(pins, member.path)) throw new Error("Duplicate path in the release manifest.");
       pins[member.path] = member;
     }
-    const res = await fetch(`${this.origin}/skills/${skill.id}/releases/${releaseId}/archive`, {
-      headers: { Authorization: `Bearer ${this.token}` },
+    const res = await withAccountToken(this.credential, (token) => fetch(`${this.origin}/skills/${skill.id}/releases/${releaseId}/archive`, {
+      headers: { Authorization: `Bearer ${token}` },
       redirect: "error",
       signal: AbortSignal.timeout(6e4)
-    });
+    }));
     if (!res.ok) throw new CatalogRequestError(res.status);
     const chunks = [];
     let size = 0;
@@ -65126,13 +65177,18 @@ async function connectCatalog() {
   }
   const token = await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
   if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
+  const requests = new AccountRequests(token, (rejectedAccessToken) => getStoredAccessToken(
+    env3,
+    { controlPlaneOrigin: config.controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }
+  ));
   const account = await fetchRegistryAccount({
     environmentId: env3,
-    accessToken: token,
-    graphQLUrl: getGraphQLHttpUrl(env3, config.controlPlaneOrigin)
+    accessToken: requests,
+    graphQLUrl: getGraphQLHttpUrl(env3, config.controlPlaneOrigin),
+    fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error" })
   });
   const scope = registryAccountScope(env3, account.userId, config.controlPlaneOrigin);
-  return new SkillCatalog(origin, token, scope, resolveWorkspace(account).id);
+  return new SkillCatalog(origin, requests, scope, resolveWorkspace(account).id);
 }
 
 // src/skills/installations.ts
@@ -65282,7 +65338,8 @@ var Installations = class {
       try {
         await catalog.reportInstallation(item);
       } catch (error) {
-        console.warn("Installation report pending. A later skills command in this workspace will retry.");
+        const reason = error instanceof AccountSessionError || error instanceof CatalogRequestError ? ` ${error.message}` : "";
+        console.warn(`Installation report pending.${reason} A later skills command in this workspace will retry.`);
         if (error instanceof CatalogRequestError && error.releaseSpecific) continue;
         break;
       }
@@ -67024,16 +67081,20 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const origin = getControlPlaneApiBaseUrl(environmentId, controlPlaneOrigin);
   const token = await getStoredAccessToken(environmentId, { controlPlaneOrigin });
   if (!token) throw new Error(`${loginInstruction()} before uploading a file.`);
+  const requests = new AccountRequests(token, (rejectedAccessToken) => getStoredAccessToken(
+    environmentId,
+    { controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }
+  ));
   const { activeOrganizationId: workspace } = await runLoginBootstrap({
     environmentId,
-    accessToken: token,
+    accessToken: requests,
     graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin),
     fetchImpl: (url2, init) => fetch(url2, { ...init, redirect: "error" })
   });
   if (!workspace || !uuidPattern.test(workspace)) throw new Error(`Select an active workspace with ${command} workspace before uploading.`);
   const target = await chooseUploadDestination({
     origin,
-    token,
+    token: requests,
     organizationId: workspace,
     fileName: name,
     agentIdentityId: agentId,
@@ -67061,18 +67122,15 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   body.append("file", file, name.split("/").at(-1));
   const retry = `Retry under the same login in workspace ${workspace} with --operation-id ${operationId}` + (expiresAt ? ` and --expires-at ${expiresAt} in place of any --ttl.` : ".");
   const uncertain = `The upload could not be confirmed. ${retry}`;
-  let response;
-  try {
-    response = await fetch(url, {
-      method: target ? "PUT" : "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(12e4)
-    });
-  } catch {
+  const response = await requests.run((accessToken) => fetch(url, {
+    method: target ? "PUT" : "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body,
+    redirect: "error",
+    signal: AbortSignal.timeout(12e4)
+  }).catch(() => {
     throw new Error(uncertain);
-  }
+  }));
   if (!response.ok) {
     if (response.status >= 500 || response.status === 408) throw new Error(`HTTP ${response.status}. ${uncertain}`);
     if (response.status === 403) throw new Error("You do not have permission to upload for this owner (HTTP 403).");

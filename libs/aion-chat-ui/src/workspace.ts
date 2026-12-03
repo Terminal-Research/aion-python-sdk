@@ -5,7 +5,7 @@ import { getGraphQLHttpUrl, type AionEnvironmentId } from "./lib/environment.js"
 import { runLoginBootstrap } from "./lib/graphql/authBootstrap.js";
 import { fetchRegistryAccount, prepareWorkspaceAuthentication, type RegistryAccount, type RegistryWorkspace } from "./lib/graphql/registry.js";
 import type { ChatSessionLogger } from "./lib/sessionLogger.js";
-import { registryTokenScopes } from "./lib/sourceCredentials.js";
+import { registryTokenScopes } from "./lib/accountRequests.js";
 import { withStoredWorkOSLogin, type AuthOptions } from "./lib/workosAuth.js";
 import { registryAccountScope, resolveWorkspace, workspaceLabel } from "./lib/workspaces.js";
 
@@ -32,28 +32,28 @@ export async function loginWorkspaces(
 	const graphQLFetch: typeof fetch = (input, init) => fetchImpl(input, { ...init, redirect: "error", signal });
 	const result = await withStoredWorkOSLogin(environmentId, options, async (login) => {
 		signal?.throwIfAborted();
-		const request = { environmentId, graphQLUrl, accessToken: login.accessToken, fetchImpl: graphQLFetch, logger: options.logger };
+		const request = { environmentId, graphQLUrl, accessToken: login.requests, fetchImpl: graphQLFetch, logger: options.logger };
 		const account = await fetchRegistryAccount(request);
 		signal?.throwIfAborted();
 		if (selector === undefined) return account;
 
 		const workspace = resolveWorkspace(account, { selector });
-		let activeToken = login.accessToken;
+		let active = login.requests;
 		if (workspace.id !== account.activeWorkspaceId || !login.organizationId) {
 			options.onSwitching?.(`Switching to ${workspaceDescription(workspace)}...`);
 			const organizationId = await prepareWorkspaceAuthentication(request, workspace.id);
 			signal?.throwIfAborted();
-			await login.switchOrganization(organizationId, async (accessToken) => {
-				const confirmed = await runLoginBootstrap({ ...request, accessToken });
+			await login.switchOrganization(organizationId, async (target) => {
+				const confirmed = await runLoginBootstrap({ ...request, accessToken: target });
 				signal?.throwIfAborted();
 				if (confirmed.activeOrganizationId !== workspace.id) {
 					throw new Error("Aion could not confirm the new token for the requested workspace.");
 				}
-				activeToken = accessToken;
+				active = target;
 			});
 		}
 		const activeAccount = { ...account, activeWorkspaceId: workspace.id };
-		options.onSelected?.({ account: activeAccount, workspace, credentialWorkspace: registryTokenScopes(activeToken).workspace,
+		options.onSelected?.({ account: activeAccount, workspace, credentialWorkspace: registryTokenScopes(active.accessToken).workspace,
 			accountScope: registryAccountScope(environmentId, account.userId, controlPlaneOrigin) });
 		return activeAccount;
 	});

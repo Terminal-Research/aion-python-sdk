@@ -1,3 +1,4 @@
+import { AccountSessionError } from "../lib/accountRequests.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs, realpathSync } from "node:fs";
 import os from "node:os";
@@ -158,7 +159,8 @@ export class Installations {
 			try {
 				await catalog.reportInstallation(item);
 			} catch (error) {
-				console.warn("Installation report pending. A later skills command in this workspace will retry.");
+				const reason = error instanceof AccountSessionError || error instanceof CatalogRequestError ? ` ${error.message}` : "";
+				console.warn(`Installation report pending.${reason} A later skills command in this workspace will retry.`);
 				// A withdrawal or a skill-specific denial affects only this release.
 				if (error instanceof CatalogRequestError && error.releaseSpecific) continue;
 				break;

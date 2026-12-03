@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { AccountRequests, registryTokenScopes, type AccessTokenProvider } from "./accountRequests.js";
 import type { ChatCliOptions } from "../args.js";
 import { AnonymousSession, trustedUrl, type AnonymousSessionStore } from "./anonymousSession.js";
 import { defaultCredentialStore } from "./credentialStore.js";
@@ -6,23 +6,6 @@ import { CredentialDestinationError } from "./credentialErrors.js";
 import { mergeRequestHeaders } from "./requestHeaders.js";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import { hashValue, isTransientAgentSource, normalizeSourceUrl, type RuntimeAgentSource } from "./agents/model.js";
-
-/** Identify a login across token renewals. The API verifies the actual bearer. */
-export function registryTokenScopes(token: string, origin?: string): { owner: string; workspace: string } {
-	let account = token;
-	let workspace = token;
-	try {
-		const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
-		if (typeof claims.sub === "string") {
-			account = `${claims.iss}:${claims.sub}`;
-			workspace = JSON.stringify([claims.iss, claims.sub, claims.org_id]);
-		}
-	} catch { /* An opaque credential can only be matched to itself. */ }
-	return {
-		owner: "account:" + hashValue(origin ? `${origin}:${account}` : account),
-		workspace: createHash("sha256").update(workspace).digest("hex")
-	};
-}
 
 /** Shared by discovery, interactive connections and headless requests. */
 export class SourceCredentials {
@@ -35,7 +18,7 @@ export class SourceCredentials {
 		environmentId: AionEnvironmentId;
 		controlPlaneOrigin?: string;
 		cli: Pick<ChatCliOptions, "token" | "headers">;
-		accountToken: () => Promise<string | undefined>;
+		accountToken: AccessTokenProvider;
 		store?: AnonymousSessionStore;
 		fetch?: typeof fetch;
 	}) { this.fetcher = options.fetch ?? fetch; }
@@ -107,6 +90,14 @@ export class SourceCredentials {
 			lifetime.throwIfAborted();
 			const explicit = this.explicitHeaders(source);
 			const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
+			const send = async (url = input, options = init) => {
+				lifetime.throwIfAborted();
+				const response = await this.fetcher(url, {
+					...options, headers, credentials: "omit", redirect: "error", signal: lifetime
+				});
+				lifetime.throwIfAborted();
+				return response;
+			};
 			let guest: AnonymousSession | undefined;
 			if (this.isRegistry(source)) {
 				const token = await this.options.accountToken();
@@ -117,8 +108,27 @@ export class SourceCredentials {
 				if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
 					throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
 				}
-				headers.set("Authorization", `Bearer ${token}`);
 				this.owners.set(source.sourceKey, scopes.owner);
+				const session = new AccountRequests(token, rejectedAccessToken => {
+					lifetime.throwIfAborted();
+					return this.options.accountToken({ forceRefresh: true, rejectedAccessToken });
+				});
+				// Fetch consumes a Request or stream body. Keep a copy for the one possible replay.
+				const streamingBody = init?.body && typeof init.body === "object" && Symbol.asyncIterator in init.body;
+				let bodyRequest = request?.body || streamingBody ? new Request(input, init) : undefined;
+				let first = true;
+				try {
+					return await session.run(accessToken => {
+						headers.set("Authorization", `Bearer ${accessToken}`);
+						if (!bodyRequest) return send();
+						const outgoing = bodyRequest;
+						bodyRequest = first ? outgoing.clone() : undefined;
+						first = false;
+						return send(outgoing, {});
+					});
+				} finally {
+					if (bodyRequest?.body) void bodyRequest.body.cancel().catch(() => {});
+				}
 			} else if (source.type === "registry") {
 				throw new Error("Account credentials are restricted to the selected control-plane registry.");
 			} else if (explicit.has("Authorization")) {
@@ -131,11 +141,7 @@ export class SourceCredentials {
 				headers.set("Authorization", `Bearer ${token}`);
 				this.owners.set(source.sourceKey, `guest:${guest.owner}`);
 			}
-			lifetime.throwIfAborted();
-			const response = await this.fetcher(input, {
-				...init, headers, credentials: "omit", redirect: "error", signal: lifetime
-			});
-			lifetime.throwIfAborted();
+			const response = await send();
 			if (response.status === 401) {
 				await response.body?.cancel();
 				lifetime.throwIfAborted();

@@ -1,3 +1,4 @@
+import { withAccountToken, type AccountCredential } from "../accountRequests.js";
 import type {
 	LoginBootstrapQuery,
 	LoginBootstrapQueryVariables
@@ -62,24 +63,24 @@ function normalizeOptionalString(value: string | null | undefined): string | nul
 
 export async function runLoginBootstrap(options: {
 	environmentId: AionEnvironmentId;
-	accessToken: string;
+	accessToken: AccountCredential;
 	fetchImpl?: typeof fetch;
 	graphQLUrl?: string;
 	logger?: ChatSessionLogger;
 }): Promise<AuthBootstrapResult> {
-	const response = await executeGraphQL<
+	const response = await withAccountToken(options.accessToken, token => executeGraphQL<
 		LoginBootstrapQuery,
 		LoginBootstrapQueryVariables
 	>({
 		environmentId: options.environmentId,
 		operationName: "LoginBootstrap",
 		query: LOGIN_BOOTSTRAP_QUERY,
-		variables: { token: options.accessToken },
-		accessToken: options.accessToken,
+		variables: { token },
+		accessToken: token,
 		fetchImpl: options.fetchImpl,
 		url: options.graphQLUrl,
 		logger: options.logger
-	});
+	}));
 
 	const login = response.data?.login ?? null;
 	const route = normalizeNextRoutePath(login?.nextRoute);

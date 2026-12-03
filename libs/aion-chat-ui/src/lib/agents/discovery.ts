@@ -8,7 +8,7 @@ import {
 import { fetchRegistryAccount, fetchRegistryAgentIdentities, type RegistryAccount, type RegistryWorkspace } from "../graphql/registry.js";
 import { registryAccountScope, registryAgentKey, resolveWorkspace, WorkspaceSelectionError } from "../workspaces.js";
 import { CredentialDestinationError } from "../credentialErrors.js";
-import { registryTokenScopes } from "../sourceCredentials.js";
+import { AccountRequests, AccountSessionError, registryTokenScopes, type AccessTokenProvider } from "../accountRequests.js";
 import type { ChatSessionLogger } from "../sessionLogger.js";
 import {
 	createAgentKey,
@@ -66,16 +66,10 @@ export interface DiscoveredAgentSelectionOptions {
 	autoSelectExplicit?: boolean;
 }
 
-export interface ControlPlaneAccessTokenRequest {
-	forceRefresh?: boolean;
-}
-
 export interface AgentDiscoveryOptions {
 	environmentId: AionEnvironmentId;
 	controlPlaneOrigin?: string;
-	controlPlaneAccessTokenProvider?: (
-		request?: ControlPlaneAccessTokenRequest
-	) => Promise<string | undefined>;
+	controlPlaneAccessTokenProvider?: AccessTokenProvider;
 	graphQLFetchImpl?: typeof fetch;
 	sourceFetchImpl?: (source: RuntimeAgentSource) => typeof fetch;
 	logger?: ChatSessionLogger;
@@ -409,7 +403,7 @@ function errorWorkspaceAccount(error: unknown): RegistryAccount | undefined {
 }
 
 function registryDiscoveryErrorMessage(error: unknown): string {
-	if (error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
+	if (error instanceof AccountSessionError || error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
 	const message = error instanceof Error ? error.message : String(error);
 	if (/workos|token|auth|login|credential|jwt|expired|unauthorized|forbidden/iu.test(message)) {
 		return REGISTRY_AUTH_FAILED_MESSAGE;
@@ -435,22 +429,22 @@ function isRegistryAuthenticationError(error: unknown): boolean {
 	);
 }
 
-async function fetchRegistryIdentitiesWithToken(
+async function fetchRegistryIdentities(
 	source: RuntimeAgentSource,
-	accessToken: string,
+	requests: AccountRequests,
 	options: AgentDiscoveryOptions
 ): Promise<{ identities: Awaited<ReturnType<typeof fetchRegistryAgentIdentities>>; registry: RegistrySelection }> {
 	const request = {
-		environmentId: options.environmentId,
-		accessToken,
+		environmentId: options.environmentId, accessToken: requests,
 		graphQLUrl: getGraphQLHttpUrlForBaseUrl(source.url),
-		fetchImpl: options.graphQLFetchImpl ?? fetch,
+		fetchImpl: (url: RequestInfo | URL, init?: RequestInit) =>
+			(options.graphQLFetchImpl ?? fetch)(url, { ...init, credentials: "omit", redirect: "error" }),
 		logger: options.logger
 	};
 	let account: RegistryAccount;
 	try { account = await fetchRegistryAccount(request); }
 	catch (error) {
-		if (isRegistryAuthenticationError(error) || error instanceof CredentialDestinationError) throw error;
+		if (error instanceof AccountSessionError || isRegistryAuthenticationError(error) || error instanceof CredentialDestinationError) throw error;
 		throw new RegistryLookupError("Workspace membership lookup failed", error);
 	}
 	const accountScope = registryAccountScope(options.environmentId, account.userId, options.controlPlaneOrigin);
@@ -458,7 +452,7 @@ async function fetchRegistryIdentitiesWithToken(
 	try {
 		return {
 			identities: await fetchRegistryAgentIdentities({ ...request, organizationId: workspace.id }),
-			registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(accessToken).workspace }
+			registry: { account, workspace, accountScope, credentialWorkspace: registryTokenScopes(requests.accessToken).workspace }
 		};
 	} catch (error) {
 		throw new RegistryLookupError(`Agent catalog lookup failed for workspace "${workspace.name}" (${workspace.id})`, error, account);
@@ -483,7 +477,7 @@ async function discoverRegistrySource(
 			sourceKey: source.sourceKey,
 			error
 		});
-		return registryUnavailableResult(source, now, REGISTRY_AUTH_FAILED_MESSAGE);
+		return registryUnavailableResult(source, now, error instanceof AccountSessionError ? error.message : REGISTRY_AUTH_FAILED_MESSAGE);
 	}
 
 	if (!accessToken || !options) {
@@ -499,56 +493,12 @@ async function discoverRegistrySource(
 			sourceKey: source.sourceKey,
 			graphQLUrl: getGraphQLHttpUrlForBaseUrl(source.url)
 		});
-		lookup = await fetchRegistryIdentitiesWithToken(
-			source,
-			accessToken,
-			options
-		);
+		const requests = new AccountRequests(accessToken, rejectedAccessToken =>
+			options.controlPlaneAccessTokenProvider?.({ forceRefresh: true, rejectedAccessToken }) ?? Promise.resolve(undefined));
+		lookup = await fetchRegistryIdentities(source, requests, options);
 	} catch (error) {
-		if (isRegistryAuthenticationError(error)) {
-			options.logger?.warn("registry.auth.failed", {
-				sourceKey: source.sourceKey,
-				error
-			});
-			try {
-				options.logger?.debug("registry.auth.refresh_requested", {
-					sourceKey: source.sourceKey
-				});
-				const refreshedAccessToken =
-					await options.controlPlaneAccessTokenProvider?.({ forceRefresh: true });
-				if (refreshedAccessToken && refreshedAccessToken !== accessToken) {
-					lookup = await fetchRegistryIdentitiesWithToken(
-						source,
-						refreshedAccessToken,
-						options
-					);
-				}
-			} catch (refreshError) {
-				options.logger?.warn("registry.auth.refresh_failed", {
-					sourceKey: source.sourceKey,
-					error: refreshError
-				});
-				return registryUnavailableResult(
-					source,
-					now,
-					registryDiscoveryErrorMessage(refreshError),
-					errorWorkspaceAccount(refreshError)
-				);
-			}
-		}
-
-		if (!lookup) {
-			options.logger?.warn("registry.identities.failed", {
-				sourceKey: source.sourceKey,
-				error
-			});
-			return registryUnavailableResult(
-				source,
-				now,
-				registryDiscoveryErrorMessage(error),
-				errorWorkspaceAccount(error)
-			);
-		}
+		options.logger?.warn("registry.identities.failed", { sourceKey: source.sourceKey, error });
+		return registryUnavailableResult(source, now, registryDiscoveryErrorMessage(error), errorWorkspaceAccount(error));
 	}
 	const { identities, registry } = lookup;
 	options.logger?.debug("registry.identities.resolved", {

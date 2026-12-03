@@ -1,3 +1,4 @@
+import { withAccountToken, type AccountCredential } from "../accountRequests.js";
 import { getGraphQLHttpUrlForBaseUrl } from "../environment.js";
 import { executeGraphQL } from "./client.js";
 
@@ -49,12 +50,12 @@ export const fileUploadOptions = /* GraphQL */ `
 
 /** Send catalog metadata only to the control plane that issued the credential. */
 export async function requestCatalog<TData, TVariables>(
-	origin: string, accessToken: string, query: string, variables: TVariables, timeoutMs: number
+	origin: string, credential: AccountCredential, query: string, variables: TVariables, timeoutMs: number
 ): Promise<TData> {
-	const result = await executeGraphQL<TData, TVariables>({
+	const result = await withAccountToken(credential, accessToken => executeGraphQL<TData, TVariables>({
 		url: getGraphQLHttpUrlForBaseUrl(origin), accessToken, query, variables,
 		fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) })
-	});
+	}));
 	if (!result.data) throw new Error("The catalog returned no data.");
 	return result.data;
 }

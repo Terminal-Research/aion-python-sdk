@@ -94,8 +94,7 @@ import {
 	type DiscoveredAgentRecord,
 	createExplicitAgentSource,
 	isTransientAgentSource,
-	mergeAgentSources,
-	createDefaultRegistryAgentSource
+	mergeAgentSources
 } from "./lib/agents/model.js";
 import {
 	resolveSessionFilePath,
@@ -503,7 +502,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 	const [reconnectNonce, setReconnectNonce] = useState(0);
 	const credentials = useMemo(() => new SourceCredentials({
 		environmentId: selectedEnvironment, controlPlaneOrigin, cli: options,
-		accountToken: () => getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin })
+		accountToken: request => getStoredAccessToken(selectedEnvironment, { controlPlaneOrigin, ...request })
 	}), [selectedEnvironment, controlPlaneOrigin, options.token, options.headers]);
 	useEffect(() => () => credentials.dispose(), [credentials]);
 	const credentialScopeRef = useRef<string | undefined>(undefined);
@@ -898,10 +897,10 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 					controlPlaneOrigin,
 					controlPlaneAccessTokenProvider: (request) =>
 						getStoredAccessToken(selectedEnvironment, {
-							forceRefresh: request?.forceRefresh,
+							...request,
 							controlPlaneOrigin
 						}),
-					graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin), signal),
+					graphQLFetchImpl: (url, init) => fetch(url, { ...init, signal }),
 					sourceFetchImpl: (source) => credentials.fetch(source, signal),
 					logger: chatSessionLogger
 				}

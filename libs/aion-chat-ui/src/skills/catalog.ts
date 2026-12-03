@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
+import { AccountRequests, withAccountToken, type AccountCredential } from "../lib/accountRequests.js";
 import { loadChatSettings } from "../lib/chatSettings.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "../lib/environment.js";
 import { GraphQLRequestError } from "../lib/graphql/client.js";
@@ -32,7 +33,7 @@ export class CatalogRequestError extends Error {
 	readonly label: string;
 	constructor(readonly reason: number | string) {
 		const label = typeof reason === "number" ? `HTTP ${reason}` : reason;
-		super(`Skill catalog request failed (${label}).`);
+		super(reason === 401 ? "Aion rejected the user API key (HTTP 401). Check AION_USER_API_KEY." : `Skill catalog request failed (${label}).`);
 		this.label = label;
 	}
 	get unavailable(): boolean {
@@ -47,14 +48,14 @@ export class CatalogRequestError extends Error {
 export class SkillCatalog {
 	constructor(
 		readonly origin: string,
-		private readonly token: string,
+		private readonly credential: AccountCredential,
 		readonly reporter: string,
 		readonly reportWorkspace?: string
 	) {}
 
 	private async query<TData, TVariables>(document: string, variables: TVariables): Promise<TData> {
 		try {
-			return await requestCatalog<TData, TVariables>(this.origin, this.token, document, variables, 60_000);
+			return await requestCatalog<TData, TVariables>(this.origin, this.credential, document, variables, 60_000);
 		} catch (error) {
 			if (error instanceof GraphQLRequestError) {
 				const reason = error.status ?? error.errors?.[0]?.extensions?.code;
@@ -107,9 +108,9 @@ export class SkillCatalog {
 			if (Object.hasOwn(pins, member.path)) throw new Error("Duplicate path in the release manifest.");
 			pins[member.path] = member;
 		}
-		const res = await fetch(`${this.origin}/skills/${skill.id}/releases/${releaseId}/archive`, {
-			headers: { Authorization: `Bearer ${this.token}` }, redirect: "error", signal: AbortSignal.timeout(60_000)
-		});
+		const res = await withAccountToken(this.credential, token => fetch(`${this.origin}/skills/${skill.id}/releases/${releaseId}/archive`, {
+			headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(60_000)
+		}));
 		if (!res.ok) throw new CatalogRequestError(res.status);
 		const chunks: Uint8Array[] = [];
 		let size = 0;
@@ -166,8 +167,11 @@ export async function connectCatalog(): Promise<SkillCatalog> {
 	}
 	const token = await getStoredAccessToken(env, { controlPlaneOrigin: config.controlPlaneOrigin });
 	if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
-	const account = await fetchRegistryAccount({ environmentId: env, accessToken: token,
-		graphQLUrl: getGraphQLHttpUrl(env, config.controlPlaneOrigin) });
+	const requests = new AccountRequests(token, rejectedAccessToken => getStoredAccessToken(env,
+		{ controlPlaneOrigin: config.controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }));
+	const account = await fetchRegistryAccount({ environmentId: env, accessToken: requests,
+		graphQLUrl: getGraphQLHttpUrl(env, config.controlPlaneOrigin),
+		fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error" }) });
 	const scope = registryAccountScope(env, account.userId, config.controlPlaneOrigin);
-	return new SkillCatalog(origin, token, scope, resolveWorkspace(account).id);
+	return new SkillCatalog(origin, requests, scope, resolveWorkspace(account).id);
 }

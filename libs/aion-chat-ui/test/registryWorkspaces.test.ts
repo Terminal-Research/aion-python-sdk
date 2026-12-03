@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { parse, print } from "graphql";
 import { CURRENT_USER_QUERY, AGENT_CATALOG_IDENTITIES_QUERY, fetchRegistryAccount, fetchRegistryAgentIdentities } from "../src/lib/graphql/registry.js";
+import { AccountRequests } from "../src/lib/accountRequests.js";
 import { resolveWorkspaceLogin } from "../src/lib/workspaceLogin.js";
 import { registryAccountScope } from "../src/lib/workspaces.js";
 
@@ -12,6 +13,25 @@ const user = { id: "user", homeOrganization: home, agentIdentity: { id: "self", 
 const options = (fetchImpl: typeof fetch) => ({ environmentId: "production" as const, accessToken: "test-token", fetchImpl });
 
 describe("registry workspaces", () => {
+	it("retries only the rejected membership query after bootstrap has succeeded", async () => {
+		const claims = Buffer.from(JSON.stringify({ sub: "user", org_id: "team" })).toString("base64url");
+		const old = `hdr.${claims}.old`, fresh = `hdr.${claims}.new`;
+		const refresh = vi.fn(async () => fresh);
+		const fetchImpl = vi.fn<typeof fetch>()
+			.mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
+			.mockResolvedValueOnce(new Response(null, { status: 401 }))
+			.mockResolvedValueOnce(respond({ user }));
+		const result = await fetchRegistryAccount({ ...options(fetchImpl), accessToken: new AccountRequests(old, refresh) });
+		expect(result.userId).toBe(user.id);
+		expect(refresh).toHaveBeenCalledExactlyOnceWith(old);
+		const calls = fetchImpl.mock.calls.map(([, init]) => [
+			JSON.parse(String(init?.body)).query.match(/query (\w+)/)[1],
+			new Headers(init?.headers).get("Authorization")
+		]);
+		expect(calls).toEqual([["LoginBootstrap", "Bearer " + old], ["CurrentUser", "Bearer " + old],
+			["CurrentUser", "Bearer " + fresh]]);
+	});
+
 	it("uses the signed-in organization's ID to find its name even when another membership has the same name", async () => {
 		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
 			.mockResolvedValueOnce(respond({ user: { ...user, memberships: [

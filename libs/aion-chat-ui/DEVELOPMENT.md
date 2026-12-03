@@ -200,7 +200,10 @@ aion-chat login
 
 Inside the composer, `/login` is visible in the slash command picker and runs the same login flow.
 
-If a session expires from inactivity or its credentials are rejected, registry discovery displays a system message asking you to run `/login` again. It does not open browser sign-in automatically; normal silent token refresh remains supported while the session is valid.
+Signed-in commands renew the saved WorkOS credential after an HTTP 401 and replay the rejected request once in the same
+account and workspace. The retry preserves message and operation IDs. An expired sign-in prompts for login, and a
+temporary refresh failure reports that the command can be tried again. Skills API keys and direct-agent credentials
+have their own authentication. Installation receipts stay queued until Aion acknowledges them.
 
 ### Updates
 
