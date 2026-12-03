@@ -16,6 +16,9 @@ agent unconfirmed in the confirmation's payload, where ``agreed`` reads it. ``co
 again; ``delete_cache`` is confirmed by ADK, and ``judge_confirmation``, the
 agent's ``before_tool_callback``, judges its answer before ADK checks it;
 ``drop_table`` is confirmed by ADK and by ADK's own object only.
+``ask_later`` is a ``LongRunningFunctionTool`` whose function returns
+nothing: the run pauses on its call until the user's answer arrives as the
+call's response.
 
 The model is ``native_script`` behind ``BaseLlm``, streaming the way
 ``BaseLlm.generate_content_async`` describes SSE: partial chunks, then one
@@ -43,6 +46,7 @@ from google.adk.auth.auth_credential import AuthCredential, AuthCredentialTypes
 from google.adk.auth.auth_tool import AuthConfig
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.tools import FunctionTool, ToolContext
+from google.adk.tools.long_running_tool import LongRunningFunctionTool
 from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
 
@@ -398,6 +402,15 @@ def judge_confirmation(tool: Any, args: dict[str, Any], tool_context: ToolContex
     return None
 
 
+def ask_later(topic: str) -> None:
+    """Ask the user about a topic; their answer arrives later, as this call's response.
+
+    Args:
+        topic: What the user is asked about.
+    """
+    return None
+
+
 def sign_in(service: str, tool_context: ToolContext) -> str:
     """Sign in to a service, asking the user for its key.
 
@@ -486,6 +499,7 @@ def _build_agent(*, model: Optional[BaseLlm] = None, **kwargs: Any) -> LlmAgent:
             FunctionTool(delete_cache, require_confirmation=True),
             FunctionTool(drop_table, require_confirmation=True),
             sign_in,
+            LongRunningFunctionTool(func=ask_later),
         ],
         output_key=LAST_ANSWER_KEY,
         before_tool_callback=judge_confirmation,

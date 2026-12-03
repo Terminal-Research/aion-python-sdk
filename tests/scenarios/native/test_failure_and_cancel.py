@@ -20,23 +20,33 @@ it. What the client is owed there:
   tool ran or while it waited for the user's answer, or the tool raised - does
   not stop the next turn either: the stand-in model refuses a conversation
   with such a call, as model services do, and answers once the server has
-  given the call a result.
+  given the call a result;
+* another participant's message while a question waits - a message of
+  someone else in a gateway conversation starts a task of its own - is
+  answered: the question's call gets a result, and the reply to the waiting
+  task afterwards is a new turn.
 """
 
 from __future__ import annotations
 
 import asyncio
+import uuid
 from pathlib import Path
 
 import pytest
 from a2a.types import TaskState
 
 from aion.adk.server.execution.stream_executor import ErrorResponse
-from tests.scenarios.agents.native_script import CUT_OFF, REFUSAL, WEATHER_PREAMBLE
+from tests.scenarios.agents.native_script import CUT_OFF, REFUSAL, UNKNOWN_REPLY, WEATHER_PREAMBLE
+from tests.scenarios.conftest import serve_for
+from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
+    CLIENT_ID,
     STREAM_DELTA_ARTIFACT_ID,
     ScenarioClient,
+    ServeVariant,
+    control_plane,
     eventually,
     final_task,
     is_chunk,
@@ -256,10 +266,17 @@ async def test_the_next_turn_after_a_failing_tool_is_answered(client: ScenarioCl
     assert section_texts(events) == ["still here"]
 
 
-@pytest.mark.capability("interrupt")
-async def test_the_next_turn_after_a_cancelled_question_is_answered(client: ScenarioClient) -> None:
+QUESTIONS = [
+    pytest.param("confirm deploy", id="tool-question", marks=pytest.mark.capability("interrupt")),
+    pytest.param("ask-later deploy", id="long-running-tool", marks=pytest.mark.capability("long-running-tool")),
+]
+"""The ways a tool waits for the user: a question it asks, and an ADK long-running call."""
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_the_next_turn_after_a_cancelled_question_is_answered(client: ScenarioClient, question: str) -> None:
     """A task cancelled while its tool waits for the user's answer leaves the next turn answered."""
-    opened = final_task(await client.send("confirm deploy"))
+    opened = final_task(await client.send(question))
     assert opened.state == "INPUT_REQUIRED"
     cancelled = await client.cancel(opened.task_id)
     assert cancelled.status.state == TaskState.TASK_STATE_CANCELED
@@ -268,3 +285,33 @@ async def test_the_next_turn_after_a_cancelled_question_is_answered(client: Scen
 
     assert final_task(events).state == "COMPLETED"
     assert section_texts(events) == ["still here"]
+
+
+INVOCATIONS = ServeVariant(name="invocations", env={"AION_CLIENT_ID": CLIENT_ID})
+"""A deployment that serves Aion's invocations, whose participants share a gateway conversation."""
+
+
+@pytest.mark.variant("invocations")
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_another_participants_message_while_a_question_waits_is_answered(
+    framework: Framework, question: str
+) -> None:
+    """Another participant's message, sent while one participant's task waits for their answer, is
+    answered; that task's reply afterwards is a new turn, since the question was given up."""
+    server = serve_for(framework, INVOCATIONS)
+    alice_token = control_plane().invocation_token(str(uuid.uuid4()))
+    bob_token = control_plane().invocation_token(str(uuid.uuid4()))
+    async with await ScenarioClient.connect(server.base_url, server.variant.agent_id, token=alice_token) as alice:
+        async with await ScenarioClient.connect(server.base_url, server.variant.agent_id, token=bob_token) as bob:
+            opened = final_task(await alice.send(question))
+            assert opened.state == "INPUT_REQUIRED"
+
+            events = await bob.send("say still here", context_id=opened.context_id)
+
+            assert final_task(events).state == "COMPLETED"
+            assert section_texts(events) == ["still here"]
+
+            reply = await alice.send("yes", task_id=opened.task_id, context_id=opened.context_id)
+
+    assert final_task(reply).state == "COMPLETED"
+    assert section_texts(reply) == [UNKNOWN_REPLY]

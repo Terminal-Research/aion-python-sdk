@@ -146,7 +146,9 @@ class ADKExecutor(AgentFrameworkExecutor):
         Runner picks: the root agent, or the sub-agent that spoke last and
         may hand the conversation back (``transfer_to_agent``). Before a new
         invocation, a call an earlier turn left without a response is
-        answered with an error in the session (``_close_unfinished_calls``).
+        answered with an error in the session (``_close_unfinished_calls``),
+        a long-running call another task waits on among them: a reply to
+        that task then finds no waiting call and runs as a new turn.
 
         When several calls wait, the message answers the one it names under
         ``interruptId`` (``answered_call``). The run does not resume, and the
@@ -251,9 +253,9 @@ class ADKExecutor(AgentFrameworkExecutor):
         """Answer each call an earlier turn left without a response with an error, in the session.
 
         A turn cancelled while its tool ran, or whose tool raised, leaves the
-        call without a response, and a model service refuses the
-        conversation until it has one (``unfinished_calls``). A long-running
-        call waits for its reply and is left as it is.
+        call without a response, and so does a task that waits on a
+        long-running call when another turn starts; a model service refuses
+        the conversation until each has one (``unfinished_calls``).
         """
         closing = closing_events(session.events)
         for event in closing:

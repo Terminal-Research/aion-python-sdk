@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-310 scenarios in 57 files, 693 runs across 2 frameworks: 632 run, 60 skipped, 1 independent of the framework.
+312 scenarios in 57 files, 701 runs across 2 frameworks: 639 run, 61 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -42,6 +42,7 @@ Features a framework's native agent does not have; a native scenario driving one
 | Framework | Capability | Reason |
 |---|---|---|
 | langgraph | `credential-request` | LangGraph has no credential request of its own; a graph would ask through interrupt() |
+| langgraph | `long-running-tool` | LangGraph has no long-running tool; a tool waits for the user through interrupt(), which `confirm` drives |
 | langgraph | `tool-confirmation` | LangGraph has no tool confirmation of its own; a graph asks through interrupt() and reads the answer itself |
 | langgraph | `artifact-service` | LangGraph has no artifact service; a graph emits artifacts through the Aion API |
 | langgraph | `tool-media` | LangGraph has no function response media; a tool's image is a block of its ToolMessage |
@@ -92,7 +93,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 87 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 89 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -318,17 +319,17 @@ Interrupt pauses a task for user input; resume delivers the answer.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L53 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L62 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L79 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L93 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [A question of a cancelled task is not answered by the reply to a later task of the context.](core/test_interrupts.py#L118 "test_a_reply_answers_only_the_question_of_its_own_task") | `interrupts` | `ask` | `default` | ✓ | ✓ |
-| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L144 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L163 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L179 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
-| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L196 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L221 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
-| [The next request is answered normally.](core/test_interrupts.py#L242 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stream ends with INPUT_REQUIRED carrying the interrupt question.](core/test_interrupts.py#L54 "test_ask_pauses_the_task_as_input_required") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Sending a message to the paused task resumes it with the user's answer.](core/test_interrupts.py#L63 "test_resume_delivers_the_answer_and_completes") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [tasks/get after resume reports COMPLETED, not INPUT_REQUIRED.](core/test_interrupts.py#L80 "test_resumed_task_is_stored_as_completed") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [The paused task holds its question in status and as the last history entry; the](core/test_interrupts.py#L94 "test_the_question_and_the_final_reply_each_end_the_history_once") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [A question of a cancelled task is not answered by the reply to a later task of the context.](core/test_interrupts.py#L119 "test_a_reply_answers_only_the_question_of_its_own_task") | `interrupts` | `ask` | `default` | ✓ | ✓ |
+| [Each interrupt pauses the one task again, with its own question.](core/test_interrupts.py#L145 "test_two_interrupts_pause_the_same_task_in_turn") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The second resume completes the task, carrying both answers as given.](core/test_interrupts.py#L164 "test_both_answers_reach_the_agent_in_order") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The task the server kept agrees: two pauses, one outcome.](core/test_interrupts.py#L180 "test_a_twice_resumed_task_is_stored_as_completed") | `interrupts` | `ask-twice` | `default` | ✓ | ✓ |
+| [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L197 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L222 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+| [The next request is answered normally.](core/test_interrupts.py#L243 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_outbox.py`
 
@@ -572,17 +573,18 @@ A native agent failing or being cancelled halfway through its work.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The chunks already streamed reach the client before the outcome, which is FAILED on the wire.](native/test_failure_and_cancel.py#L69 "test_a_model_failing_after_its_first_chunks_fails_the_task") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [``tasks/get`` agrees: FAILED, the partial answer in the stream-delta artifact, none of it in the history.](native/test_failure_and_cancel.py#L83 "test_the_failed_task_keeps_the_partial_answer_as_its_artifact") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The failed run does not go on behind the outcome and answer later.](native/test_failure_and_cancel.py#L99 "test_nothing_arrives_after_the_failure") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [What the model had fully said arrived whole; the task keeps the section it failed in.](native/test_failure_and_cancel.py#L111 "test_a_section_ended_before_the_failure_reached_the_client_whole") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [A response that is an error and nothing else: FAILED, saying which error, and no answer.](native/test_failure_and_cancel.py#L139 "test_a_model_answering_with_an_error_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [The words streamed before the error arrived and stay in the task; they are not its answer.](native/test_failure_and_cancel.py#L155 "test_a_response_cut_off_by_an_error_fails_the_task_and_keeps_what_was_streamed") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [The model's stream stops: the progress it writes per word stops growing.](native/test_failure_and_cancel.py#L212 "test_a_cancel_stops_the_model_mid_stream") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The tool the framework is running stops too, not only the stream.](native/test_failure_and_cancel.py#L223 "test_a_cancel_stops_the_running_tool") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The context is not left broken: the saved state of the cancelled run](native/test_failure_and_cancel.py#L234 "test_the_next_turn_after_a_cancel_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The turn after a tool raised is answered, whether the framework failed the task or answered the call itself.](native/test_failure_and_cancel.py#L249 "test_the_next_turn_after_a_failing_tool_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [A task cancelled while its tool waits for the user's answer leaves the next turn answered.](native/test_failure_and_cancel.py#L259 "test_the_next_turn_after_a_cancelled_question_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The chunks already streamed reach the client before the outcome, which is FAILED on the wire.](native/test_failure_and_cancel.py#L79 "test_a_model_failing_after_its_first_chunks_fails_the_task") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [``tasks/get`` agrees: FAILED, the partial answer in the stream-delta artifact, none of it in the history.](native/test_failure_and_cancel.py#L93 "test_the_failed_task_keeps_the_partial_answer_as_its_artifact") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The failed run does not go on behind the outcome and answer later.](native/test_failure_and_cancel.py#L109 "test_nothing_arrives_after_the_failure") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [What the model had fully said arrived whole; the task keeps the section it failed in.](native/test_failure_and_cancel.py#L121 "test_a_section_ended_before_the_failure_reached_the_client_whole") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A response that is an error and nothing else: FAILED, saying which error, and no answer.](native/test_failure_and_cancel.py#L149 "test_a_model_answering_with_an_error_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The words streamed before the error arrived and stay in the task; they are not its answer.](native/test_failure_and_cancel.py#L165 "test_a_response_cut_off_by_an_error_fails_the_task_and_keeps_what_was_streamed") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The model's stream stops: the progress it writes per word stops growing.](native/test_failure_and_cancel.py#L222 "test_a_cancel_stops_the_model_mid_stream") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The tool the framework is running stops too, not only the stream.](native/test_failure_and_cancel.py#L233 "test_a_cancel_stops_the_running_tool") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The context is not left broken: the saved state of the cancelled run](native/test_failure_and_cancel.py#L244 "test_the_next_turn_after_a_cancel_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The turn after a tool raised is answered, whether the framework failed the task or answered the call itself.](native/test_failure_and_cancel.py#L259 "test_the_next_turn_after_a_failing_tool_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A task cancelled while its tool waits for the user's answer leaves the next turn answered.](native/test_failure_and_cancel.py#L276 "test_the_next_turn_after_a_cancelled_question_is_answered") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [Another participant's message, sent while one participant's task waits for their answer, is](native/test_failure_and_cancel.py#L294 "test_another_participants_message_while_a_question_waits_is_answered") | `native` | — | `invocations` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_framework_features.py`
 
@@ -592,8 +594,9 @@ Features only one framework has, used the way that framework documents them.
 |---|---|---|---|---|---|
 | [``interrupt()`` inside a tool: INPUT_REQUIRED with the question, then resume.](native/test_framework_features.py#L26 "test_a_tool_asking_the_user_pauses_the_task_for_input") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [``tool_context.request_credential``: the server cannot take credentials yet, so the task fails and says why.](native/test_framework_features.py#L40 "test_a_tool_asking_for_credentials_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer.](native/test_framework_features.py#L49 "test_an_artifact_a_tool_saves_reaches_the_client") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [What ``output_key`` and a tool wrote is there when the next turn runs.](native/test_framework_features.py#L63 "test_output_key_and_tool_state_are_in_the_next_turns_state") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The request for credentials a failed task left in the context does not stop the next turn.](native/test_framework_features.py#L49 "test_the_next_turn_after_a_credential_request_is_answered") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer.](native/test_framework_features.py#L61 "test_an_artifact_a_tool_saves_reaches_the_client") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [What ``output_key`` and a tool wrote is there when the next turn runs.](native/test_framework_features.py#L75 "test_output_key_and_tool_state_are_in_the_next_turns_state") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_memory.py`
 

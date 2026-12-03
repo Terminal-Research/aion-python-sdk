@@ -6,14 +6,18 @@ services refuse a conversation in which a call has no response before the
 next message - OpenAI with HTTP 400 - so a call the session kept and never
 answered would fail every later turn of the context. A turn leaves one
 behind when it is cancelled while the tool runs, and when the tool raises an
-exception. ADK from 2.12 leaves such calls out of its requests to the model;
-earlier releases send them.
+exception. A long-running call, the one a task waits on with a question
+(``pause``), is left behind when that task is cancelled, and when another
+turn of the context starts while it waits: a waiting task holds no turn. ADK
+from 2.12 leaves the calls of the first kind out of its requests to the
+model but sends long-running ones; earlier releases send them all.
 
 Before a new invocation the server answers each such call in the session
 with an error response (``closing_events``), so the model reads, on every
 ADK release, that the tool did not finish, and answers the new message. A
-long-running call is left as it is: it waits for the user's reply to the
-task that paused on it (``pause``), which answers it.
+reply to a task whose call a new invocation closed this way runs as a new
+turn too. ADK leaves the closed confirmation and credential requests out of
+the model's requests, as it leaves out the requests themselves.
 """
 
 from __future__ import annotations
@@ -32,19 +36,16 @@ UNFINISHED_CALL_RESULT = "The tool call did not finish: the turn that made it en
 def unanswered_calls(events: Sequence[Event]) -> list[tuple[Event, list[types.FunctionCall]]]:
     """The calls no function response in ``events`` answers, with the event that made them, oldest first.
 
-    A long-running call (in its event's ``long_running_tool_ids``) is left
-    out, and so is a call without an id, which no response can name.
+    A long-running call (in its event's ``long_running_tool_ids``) counts
+    as any other; a call without an id, which no response can name, is
+    left out.
     """
     answered = {response.id for event in events for response in event.get_function_responses() if response.id}
     found: list[tuple[Event, list[types.FunctionCall]]] = []
     for event in events:
         if event.partial:
             continue
-        waiting = set(event.long_running_tool_ids or ())
-        calls = [
-            call for call in event.get_function_calls()
-            if call.id and call.id not in answered and call.id not in waiting
-        ]
+        calls = [call for call in event.get_function_calls() if call.id and call.id not in answered]
         if calls:
             found.append((event, calls))
     return found
