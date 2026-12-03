@@ -11,7 +11,7 @@
 
 ### Miscellaneous Chores
 
-* **server:** run on a2a-sdk 1.4.0, pinned exactly: `ListTasks` gives each task as `GetTask` does, without its empty fields, and the A2A 0.3 `tasks/pushNotificationConfig/delete` answers with `"result": null`
+* **server:** run on a2a-sdk 1.4.0, pinned exactly: `ListTasks` gives each task as `GetTask` does, without its empty fields, and the A2A 0.3 `tasks/pushNotificationConfig/delete` answers with `"result": null` ([#237](https://github.com/Terminal-Research/aion-python-sdk/pull/237))
 * **adk:** drop the `aion.adk_artifact_versions` table, unused since 0.2.1; a server of 0.2.0 cannot delete a context on a database this release migrated ([#234](https://github.com/Terminal-Research/aion-python-sdk/pull/234))
 
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
