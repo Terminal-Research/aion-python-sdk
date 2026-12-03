@@ -111,7 +111,8 @@ class AionFileClient:
                 identity. An authorized user may select an owner.
             description: Optional descriptive text; None clears it.
             tags: Optional tags; None clears them. The server normalizes tags.
-            file_name: Safe leaf name presented with the uploaded content.
+            file_name: Workspace-relative destination, such as ``reports/stats.csv``.
+                A filename alone places the file at the workspace root.
             media_type: MIME type for the uploaded content.
             operation_id: Stable mutation id used for idempotency. A fresh id
                 is generated when omitted.
@@ -176,7 +177,8 @@ class AionFileClient:
 
         Args:
             content: Local bytes; this method never fetches a URL or reads a path.
-            file_name: Required safe leaf filename.
+            file_name: Workspace-relative destination, such as ``reports/stats.csv``.
+                A filename alone places the file at the workspace root.
             organization_id: Workspace owner, or the verified callback workspace.
             media_type: Content MIME type.
             operation_id: Stable retry ID, generated when omitted.
@@ -261,7 +263,8 @@ class AionFileClient:
             expected_version_id: Accepted head observed before the edit.
             expected_revision: Recording revision observed before the edit.
             operation_id: Stable retry ID, generated when omitted.
-            file_name: New leaf filename; omission preserves the name.
+            file_name: New workspace-relative name. A bare filename moves the
+                file to the root. Omission preserves the name and folder.
             description: Omission preserves; None clears; a string replaces.
             tags: Omission preserves; None or an empty list clears.
             usage_attribution: Original carrier or current runtime attribution.
@@ -544,8 +547,9 @@ class AionFileClient:
             content: Complete replacement byte content.
             expected_version_id: Exact immutable head expected by the caller.
             expected_revision: Recording revision expected by the caller.
-            file_name: New saved leaf filename, sent on the multipart file part.
-                Use update_metadata to rename without replacing content.
+            file_name: New filename in the current folder, or a workspace-relative
+                path to choose a different folder. Use ``update_metadata`` to move
+                the file to the root or rename it without replacing content.
             description: Omission preserves; None clears; a string replaces.
             tags: Omission preserves; None or an empty list clears.
             media_type: MIME type for the replacement content.
@@ -605,6 +609,12 @@ class AionFileClient:
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         parts = []
+        if metadata is not None:
+            # Artifact destinations travel in JSON. A leaf-only replacement
+            # leaves its existing folder in place.
+            destination, file_name = _artifact_name(file_name)
+            if destination != file_name:
+                metadata = {**metadata, "fileName": destination}
         if metadata:
             parts.append(("metadata", (None, json.dumps(metadata), "application/json")))
         parts.append(("file", (file_name, content, media_type)))
@@ -688,6 +698,21 @@ def _metadata(
     ) if value is not _UNSET}
 
 
+def _artifact_name(name: str) -> tuple[str, str]:
+    """Return a canonical workspace-relative name and its multipart filename."""
+    if not isinstance(name, str):
+        raise AionFileValidationError("Expected a workspace-relative filename")
+    path = name.replace("\\", "/")
+    parts = path.split("/")
+    parent, _, leaf = path.rpartition("/")
+    if ((len(path) >= 2 and path[0].isalpha() and path[1] == ":")
+            or any(not part.strip() or part in (".", "..") for part in parts)
+            or re.search(r"[\x00-\x1f\x7f-\x9f]", path)
+            or len(leaf) > 512 or len(parent.encode("utf-8")) > 2048):
+        raise AionFileValidationError("Invalid workspace-relative filename")
+    return path, leaf
+
+
 def _prepared_target(
     base_url: str, descriptor: Mapping[str, Any], content: bytes,
 ) -> tuple[str, str, dict[str, str]]:
@@ -735,8 +760,12 @@ def _prepared_target(
             raise ValueError("Prepared upload requires a filename and MIME type")
         metadata = descriptor.get("metadata", {})
         if not isinstance(metadata, dict) or not metadata.keys() <= {
-                "description", "tags"}:
+                "fileName", "description", "tags"}:
             raise ValueError("Invalid prepared upload metadata")
+        leaf = descriptor["fileName"]
+        if (_artifact_name(leaf)[1] != leaf
+                or _artifact_name(metadata.get("fileName", leaf))[1] != leaf):
+            raise ValueError("Prepared destination and multipart filename differ")
         return method, path, dict(params)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise AionFileValidationError("Invalid or unsafe File upload descriptor") from error

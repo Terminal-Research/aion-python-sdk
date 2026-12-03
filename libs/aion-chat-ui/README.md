@@ -21,6 +21,7 @@ Requires Node.js 22 or later.
 | `aio chat` | Chat with an agent in the terminal. |
 | `aio run` | Send one message and print the reply. |
 | `aio skills` | Install and update skills for coding agents. |
+| [`aio files upload PATH`](https://docs.aion.to/sdk/typescript/commands/files) | Upload a file to your active workspace. |
 
 ## Chat with your workspace's agents
 

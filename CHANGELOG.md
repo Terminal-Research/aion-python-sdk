@@ -10,6 +10,8 @@
 
 ### Features
 
+* **cli:** upload a file to the active workspace or an agent identity with `aion files upload` and `aio files upload`
+* **files:** accept workspace-relative filenames for direct and prepared artifact uploads
 * **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ### Bug Fixes

@@ -12,8 +12,15 @@ it and names the agent server extras when it is missing.
 
 Sign in with `/login` inside `aion chat`. Run `aion workspace` to list workspace names and UUIDs.
 Use `aion workspace "Terminal Research"` to switch, or pass the UUID if names overlap.
-The `/workspace` picker switches the same Python login. Hosted chat and signed-in Skills requests use that workspace.
+The `/workspace` picker switches the same Python login. Hosted chat, file uploads and signed-in Skills requests use that workspace.
 The standalone npm CLI keeps its own login.
+
+### `aion files upload`
+
+`aion files upload ./stats.csv` creates a workspace-owned file and prints its
+protected version URL. Use `--file-name reports/nfl/stats.csv` to choose a
+folder or `--agent-identity-id UUID` to assign the file to an agent identity.
+Run `aion files upload --help` for tags, retention and output options.
 
 ### `aion skills`
 

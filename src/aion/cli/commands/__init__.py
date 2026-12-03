@@ -1,4 +1,5 @@
 from .skills import skills as skills
+from .files import files as files
 from .serve import serve as serve
 from .chat import chat as chat
 from .workspace import workspace as workspace
@@ -8,6 +9,7 @@ from .db import db as db
 __all__ = [
     "serve",
     "skills",
+    "files",
     "chat",
     "workspace",
     "logs",

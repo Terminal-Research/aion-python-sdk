@@ -11,6 +11,7 @@
 
 ### Features
 
+* upload a local file to the active workspace or an agent identity with `aio files upload`
 * list workspaces and switch the active login by name or UUID with `aio workspace` or `/workspace` in chat
 
 ### Bug Fixes

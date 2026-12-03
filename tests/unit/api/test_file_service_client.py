@@ -424,6 +424,40 @@ async def test_artifact_metadata_precedes_bytes_and_preserves_user_auth(purpose)
 
 
 @pytest.mark.anyio("asyncio")
+@pytest.mark.parametrize("operation", ["agent", "organization", "replace", "prepared"])
+async def test_logical_folder_stays_out_of_the_multipart_filename(operation):
+    from email.parser import BytesParser
+    from email.policy import default
+
+    async def handle(request):
+        message = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + request.headers["content-type"].encode() +
+            b"\r\n\r\n" + request.content)
+        metadata, file = message.iter_parts()
+        assert json.loads(metadata.get_payload(decode=True)) == {
+            "fileName": "reports/nfl/x.txt", "tags": ["test"]}
+        assert file.get_filename() == "x.txt"
+        assert file.get_payload(decode=True) == b"bytes"
+        return httpx.Response(200, json={"id": "f"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        async with AionFileClient(jwt_manager=StaticTokenManager(),
+                base_url="https://api.aion.test", http_client=http) as files:
+            options = {"file_name": r"reports\nfl\x.txt", "tags": ["test"]}
+            if operation == "agent":
+                await files.create_agent_artifact(b"bytes", **options)
+            elif operation == "organization":
+                await files.create_organization_artifact(b"bytes", **options)
+            elif operation == "replace":
+                await files.replace("f", b"bytes", expected_version_id="v",
+                                    expected_revision=1, **options)
+            else:
+                descriptor = _upload_descriptor()
+                descriptor["metadata"]["fileName"] = "reports/nfl/x.txt"
+                await files.upload_prepared(descriptor, b"bytes")
+
+
+@pytest.mark.anyio("asyncio")
 async def test_metadata_patch_keeps_omission_null_and_empty_values_distinct():
     edits = []
     operation = str(uuid4())
@@ -535,6 +569,8 @@ async def test_prepared_upload_uses_original_credentials_and_returns_http_receip
     {"method": "DELETE"}, {"byteSize": 6}, {"maximumBytes": 4},
     {"operationId": "different"}, {"parameters": {"purpose": "ServiceIdentityAvatar"}},
     {"metadata": {"fileName": "other.txt"}}, {"metadata": {"fileName": None}},
+    {"metadata": {"fileName": "../x.txt"}}, {"metadata": {"fileName": "C:/x.txt"}},
+    {"metadata": {"fileName": "bad//x.txt"}}, {"fileName": "reports/x.txt"},
 ])
 async def test_unsafe_prepared_upload_is_rejected_before_obtaining_token(change):
     class NoToken:

@@ -28,6 +28,7 @@ import { loginWithWorkOS } from "./lib/workosAuth.js";
 import { getControlPlaneApiBaseUrl } from "./lib/environment.js";
 
 import { runSkills } from "./skills/commands.js";
+import { runFiles } from "./files.js";
 import { runWorkspaceCommand } from "./workspace.js";
 
 async function runLoginCommand(): Promise<void> {
@@ -148,6 +149,10 @@ async function main(): Promise<void> {
 	try {
 		const command = parseCliArgs(process.argv.slice(2));
 		parsedCommand = command;
+		if (command.kind === "files") {
+			console.log(await runFiles(command.args));
+			return;
+		}
 		if (command.kind === "skills") {
 			await runSkills(command.args);
 			return;

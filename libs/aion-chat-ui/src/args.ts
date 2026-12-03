@@ -32,6 +32,7 @@ export interface HeadlessRunOptions extends ChatCliOptions {
 
 export type CliCommand =
 	| { kind: "help" }
+	| { kind: "files"; args: string[] }
 	| { kind: "skills"; args: string[] }
 	| { kind: "workspace"; selector?: string }
 	| {
@@ -57,6 +58,7 @@ Usage:
   aio run [options] [message]
   aio login
   aio workspace [name-or-uuid]  List workspaces or switch your login
+  aio files upload PATH [options]
   aio skills install <skill> [options]
   aio skills update [skill] [options]
   aion-chat [options]
@@ -414,6 +416,7 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 }
 
 export function parseCliArgs(argv: string[]): CliCommand {
+	if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
 	if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
 	if (argv[0] === "workspace") {
 		if (argv.length === 1) return { kind: "workspace" };
