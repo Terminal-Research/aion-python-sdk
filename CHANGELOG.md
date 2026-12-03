@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+* **server:** trace each A2A method with a2a-sdk's `OpenTelemetryPlugin`: a request's span holds a span named after the method (`SendMessage`, `GetTask`, ...) with the task and context ids, and an agent turn's span sits inside it. a2a-sdk's deprecated spans of its internal methods are no longer opened, so a log line written while a2a-sdk handles a request names the A2A method instead, and `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false` no longer turns the request's and the turn's spans off
+
 ### Bug Fixes
 
 * **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))

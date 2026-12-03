@@ -795,6 +795,16 @@ captures fresh launch context instead of replaying the original carrier: when
 the proxy dies while agents still serve, the launcher starts it again on its
 reserved port, and the new proxy opens its own `proxy.startup` trace.
 
+Each HTTP request runs in the span
+`aion.server.core.middlewares.tracing.dispatch_request`, which continues the
+platform's trace when the request carries one (the Traceability extension).
+An A2A method runs in a span a2a-sdk's `OpenTelemetryPlugin` opens inside it,
+named after the method (`SendMessage`, `GetTask`, ...) and carrying the task
+and context ids, and an agent turn runs in
+`aion.server.agent.execution.request_executor.execute` inside that. A log
+record names the span it was written in, so a request's lines read as the
+request's own, the method's, and the agent turn's.
+
 Requests, the platform connection, and ongoing background maintenance do not
 inherit startup tracing. An error that stops `aion serve` after its startup
 finished is logged outside the startup trace, not as a failed start. Database pool workers start without tracing context;
