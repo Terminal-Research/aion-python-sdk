@@ -25,7 +25,7 @@ npm run dev -- chat --url http://localhost:8000
 
 Run the UI directly from `libs/aion-chat-ui` when you want to work on the Ink/React interface itself. Pass an A2A endpoint with `--url` when you want agent discovery and chat connection.
 
-The GraphQL schema used by this package lives at `src/graphql/chat-client-schema.graphql`. Operations live under `src/graphql/operations/`, and generated TypeScript operation types are committed under `src/graphql/generated/`. Regenerate them with `npm run graphql:codegen` after schema or operation changes.
+The GraphQL schema used by this package lives at `src/graphql/chat-client-schema.graphql`. Chat operations live under `src/graphql/operations/`. Skills and Files use the documents in `src/lib/graphql/catalog.ts`. Generated TypeScript operation types live under `src/graphql/generated/`. Regenerate them with `npm run graphql:codegen` after schema or operation changes.
 
 Sync that file manually from the merged Aion API checkout's
 `src/main/resources/static/chat-client-schema.graphql`, produced by its

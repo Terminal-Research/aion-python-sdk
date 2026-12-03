@@ -22,13 +22,27 @@ from .async_base_client_open_telemetry import AsyncBaseClientOpenTelemetry
 from .base_model import UNSET, UnsetType
 from .base_operation import GraphQLField
 from .chat_completion_stream import ChatCompletionStream
+from .file_upload_options import FileUploadOptions
 from .input_types import (
     A2AJsonRpcRequestGQLInput,
     A2AServiceParametersGQLInput,
     CapabilitySubjectGQLInput,
     ChatCompletionRequestInput,
 )
-from .operations import A_2_A_STREAM_GQL, CHAT_COMPLETION_STREAM_GQL, VERSION_LOGS_GQL
+from .installable_skill import InstallableSkill
+from .installable_skill_matches import InstallableSkillMatches
+from .installable_skill_release import InstallableSkillRelease
+from .operations import (
+    A_2_A_STREAM_GQL,
+    CHAT_COMPLETION_STREAM_GQL,
+    FILE_UPLOAD_OPTIONS_GQL,
+    INSTALLABLE_SKILL_GQL,
+    INSTALLABLE_SKILL_MATCHES_GQL,
+    INSTALLABLE_SKILL_RELEASE_GQL,
+    REPORT_SKILL_INSTALLATION_GQL,
+    VERSION_LOGS_GQL,
+)
+from .report_skill_installation import ReportSkillInstallation
 from .version_logs import VersionLogs
 
 
@@ -87,6 +101,91 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
             **kwargs,
         ):
             yield VersionLogs.model_validate(data)
+
+    async def installable_skill_matches(
+        self, name: str, offset: int, limit: int, **kwargs: Any
+    ) -> InstallableSkillMatches:
+        variables: dict[str, object] = {"name": name, "offset": offset, "limit": limit}
+        response = await self.execute(
+            query=INSTALLABLE_SKILL_MATCHES_GQL,
+            operation_name="InstallableSkillMatches",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return InstallableSkillMatches.model_validate(data)
+
+    async def installable_skill(self, skill_id: str, **kwargs: Any) -> InstallableSkill:
+        variables: dict[str, object] = {"skillId": skill_id}
+        response = await self.execute(
+            query=INSTALLABLE_SKILL_GQL,
+            operation_name="InstallableSkill",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return InstallableSkill.model_validate(data)
+
+    async def installable_skill_release(
+        self, skill_id: str, release_id: str, **kwargs: Any
+    ) -> InstallableSkillRelease:
+        variables: dict[str, object] = {"skillId": skill_id, "releaseId": release_id}
+        response = await self.execute(
+            query=INSTALLABLE_SKILL_RELEASE_GQL,
+            operation_name="InstallableSkillRelease",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return InstallableSkillRelease.model_validate(data)
+
+    async def report_skill_installation(
+        self,
+        skill_id: str,
+        release_id: str,
+        operation_id: str,
+        occurred_at: Any,
+        **kwargs: Any,
+    ) -> ReportSkillInstallation:
+        variables: dict[str, object] = {
+            "skillId": skill_id,
+            "releaseId": release_id,
+            "operationId": operation_id,
+            "occurredAt": occurred_at,
+        }
+        response = await self.execute(
+            query=REPORT_SKILL_INSTALLATION_GQL,
+            operation_name="ReportSkillInstallation",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return ReportSkillInstallation.model_validate(data)
+
+    async def file_upload_options(
+        self,
+        organization_id: str,
+        file_name: str,
+        agent_identity_id: Union[Optional[str], UnsetType] = UNSET,
+        operation_id: Union[Optional[str], UnsetType] = UNSET,
+        page_token: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> FileUploadOptions:
+        variables: dict[str, object] = {
+            "organizationId": organization_id,
+            "fileName": file_name,
+            "agentIdentityId": agent_identity_id,
+            "operationId": operation_id,
+            "pageToken": page_token,
+        }
+        response = await self.execute(
+            query=FILE_UPLOAD_OPTIONS_GQL,
+            operation_name="FileUploadOptions",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return FileUploadOptions.model_validate(data)
 
     async def execute_custom_operation(
         self, *fields: GraphQLField, operation_type: OperationType, operation_name: str

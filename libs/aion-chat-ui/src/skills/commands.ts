@@ -125,8 +125,8 @@ export async function runSkills(argv: string[]): Promise<void> {
 				await local.install(catalog, skill, skill.releaseId, active, registry,
 					{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
 			} catch (error) {
-				if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
-				unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+				if (!(error instanceof CatalogRequestError) || !error.unavailable) throw error;
+				unavailable.push(`${rows[0].name} (${id}, ${error.label})`);
 			}
 		}
 		await local.report(catalog, registry);

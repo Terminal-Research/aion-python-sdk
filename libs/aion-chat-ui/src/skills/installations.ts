@@ -156,14 +156,11 @@ export class Installations {
 			if (catalog.reportWorkspace !== undefined && item.workspace !== catalog.reportWorkspace) continue;
 			if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
 			try {
-				await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
-					method: "POST", headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
-				});
+				await catalog.reportInstallation(item);
 			} catch (error) {
 				console.warn("Installation report pending. A later skills command in this workspace will retry.");
 				// A withdrawal or a skill-specific denial affects only this release.
-				if (error instanceof CatalogRequestError && [400, 403, 404, 409, 410].includes(error.status)) continue;
+				if (error instanceof CatalogRequestError && error.releaseSpecific) continue;
 				break;
 			}
 			const next = { ...registry, pending: registry.pending!.filter(r => r.operationId !== item.operationId) };

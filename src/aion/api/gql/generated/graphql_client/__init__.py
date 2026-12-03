@@ -17,13 +17,25 @@ from .chat_completion_stream import (
     ChatCompletionStreamChatCompletionStreamChatCompletionStreamResponseChunkResponseChoicesDelta,
 )
 from .client import GqlClient
-from .enums import AgentBehaviorKind, CapabilityKind
+from .enums import (
+    AgentBehaviorKind,
+    AuthorizationPrincipalTypeGQL,
+    CapabilityKind,
+    SkillSharingScope,
+)
 from .exceptions import (
     GraphQLClientError,
     GraphQLClientGraphQLError,
     GraphQLClientGraphQLMultiError,
     GraphQLClientHttpError,
     GraphQLClientInvalidResponseError,
+)
+from .file_upload_options import (
+    FileUploadOptions,
+    FileUploadOptionsFileUploadOptions,
+    FileUploadOptionsFileUploadOptionsCandidates,
+    FileUploadOptionsFileUploadOptionsRetry,
+    FileUploadOptionsFileUploadOptionsRetryReplacement,
 )
 from .input_types import (
     A2AJsonRpcRequestGQLInput,
@@ -33,7 +45,34 @@ from .input_types import (
     ChatCompletionRequestInput,
     MessageInput,
 )
-from .operations import A_2_A_STREAM_GQL, CHAT_COMPLETION_STREAM_GQL, VERSION_LOGS_GQL
+from .installable_skill import (
+    InstallableSkill,
+    InstallableSkillInstallableSkill,
+    InstallableSkillInstallableSkillPublisher,
+)
+from .installable_skill_matches import (
+    InstallableSkillMatches,
+    InstallableSkillMatchesInstallableSkillMatches,
+    InstallableSkillMatchesInstallableSkillMatchesItems,
+    InstallableSkillMatchesInstallableSkillMatchesItemsPublisher,
+)
+from .installable_skill_release import (
+    InstallableSkillRelease,
+    InstallableSkillReleaseInstallableSkillRelease,
+    InstallableSkillReleaseInstallableSkillReleaseArchive,
+    InstallableSkillReleaseInstallableSkillReleaseMembers,
+)
+from .operations import (
+    A_2_A_STREAM_GQL,
+    CHAT_COMPLETION_STREAM_GQL,
+    FILE_UPLOAD_OPTIONS_GQL,
+    INSTALLABLE_SKILL_GQL,
+    INSTALLABLE_SKILL_MATCHES_GQL,
+    INSTALLABLE_SKILL_RELEASE_GQL,
+    REPORT_SKILL_INSTALLATION_GQL,
+    VERSION_LOGS_GQL,
+)
+from .report_skill_installation import ReportSkillInstallation
 from .version_logs import (
     VersionLogs,
     VersionLogsVersionLogs,
@@ -51,6 +90,7 @@ __all__ = [
     "A_2_A_STREAM_GQL",
     "AgentBehaviorKind",
     "AsyncBaseClientOpenTelemetry",
+    "AuthorizationPrincipalTypeGQL",
     "BaseModel",
     "CHAT_COMPLETION_STREAM_GQL",
     "CapabilityKind",
@@ -62,13 +102,36 @@ __all__ = [
     "ChatCompletionStreamChatCompletionStreamChatCompletionStreamResponseChunkResponse",
     "ChatCompletionStreamChatCompletionStreamChatCompletionStreamResponseChunkResponseChoices",
     "ChatCompletionStreamChatCompletionStreamChatCompletionStreamResponseChunkResponseChoicesDelta",
+    "FILE_UPLOAD_OPTIONS_GQL",
+    "FileUploadOptions",
+    "FileUploadOptionsFileUploadOptions",
+    "FileUploadOptionsFileUploadOptionsCandidates",
+    "FileUploadOptionsFileUploadOptionsRetry",
+    "FileUploadOptionsFileUploadOptionsRetryReplacement",
     "GqlClient",
     "GraphQLClientError",
     "GraphQLClientGraphQLError",
     "GraphQLClientGraphQLMultiError",
     "GraphQLClientHttpError",
     "GraphQLClientInvalidResponseError",
+    "INSTALLABLE_SKILL_GQL",
+    "INSTALLABLE_SKILL_MATCHES_GQL",
+    "INSTALLABLE_SKILL_RELEASE_GQL",
+    "InstallableSkill",
+    "InstallableSkillInstallableSkill",
+    "InstallableSkillInstallableSkillPublisher",
+    "InstallableSkillMatches",
+    "InstallableSkillMatchesInstallableSkillMatches",
+    "InstallableSkillMatchesInstallableSkillMatchesItems",
+    "InstallableSkillMatchesInstallableSkillMatchesItemsPublisher",
+    "InstallableSkillRelease",
+    "InstallableSkillReleaseInstallableSkillRelease",
+    "InstallableSkillReleaseInstallableSkillReleaseArchive",
+    "InstallableSkillReleaseInstallableSkillReleaseMembers",
     "MessageInput",
+    "REPORT_SKILL_INSTALLATION_GQL",
+    "ReportSkillInstallation",
+    "SkillSharingScope",
     "Upload",
     "VERSION_LOGS_GQL",
     "VersionLogs",

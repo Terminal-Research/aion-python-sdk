@@ -11,7 +11,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -48,46 +48,57 @@ class Catalog:
                 if self.workspace() is None:
                     return self.send_error(401)
                 owner.requests.append(tuple(parts))
-                if len(parts) < 2 or parts[0] != "skills":
-                    return self.send_error(404)
-                if parts == ["skills", "search"]:
-                    items = [s for s in owner.skills.values() if s["id"] not in owner.withdrawn]
-                    return self.reply({"items": items, "hasMore": False})
-                if parts == ["skills", "resolve"]:
-                    name = parse_qs(urlsplit(self.path).query)["name"][0].lower()
-                    matches = [s for s in owner.skills.values()
-                               if name in (s["canonicalName"].lower(), s["displayName"].lower())]
-                    matches.sort(key=lambda skill: skill["organizationId"] != self.workspace())
-                    return self.reply({"items": matches, "hasMore": False})
-                item = owner.skills.get(parts[1])
-                if not item:
-                    return self.send_error(404)
-                if len(parts) == 2:
-                    return self.reply(item)
-                if len(parts) not in (4, 5) or parts[2] != "releases":
+                if len(parts) != 5 or parts[::2] != ["skills", "releases", "archive"]:
                     return self.send_error(404)
                 release = owner.releases.get(parts[3])
-                if not release or release[0]["skillId"] != item["id"]:
-                    return self.send_error(404)
-                if len(parts) == 4:
-                    return self.reply(release[0])
-                if parts[4] != "archive":
+                if not release or release[0]["skillId"] != parts[1]:
                     return self.send_error(404)
                 return self.reply(b"corrupt" if owner.corrupt else release[1])
 
             def do_POST(self):
-                parts = urlsplit(self.path).path.strip("/").split("/")
                 workspace = self.workspace()
                 if workspace is None:
                     return self.send_error(401)
-                if (len(parts) != 5 or parts[::2] != ["skills", "releases", "install-reports"]
-                        or parts[3] not in owner.releases):
+                if self.path != "/api/graphql":
                     return self.send_error(404)
-                event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                owner.reports.append((workspace, parts[1], parts[3], event))
-                self.send_response(404 if parts[3] in owner.denied_reports else 503 if owner.fail_report else 202)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                variables = envelope["variables"]
+                document = envelope["query"]
+                def error(code):
+                    return self.reply({"errors": [{"message": code, "extensions": {"code": code}}]})
+
+                if "query InstallableSkillMatches(" in document:
+                    owner.requests.append(("graphql", "resolve"))
+                    name = variables["name"].lower()
+                    matches = [s for s in owner.skills.values()
+                               if name in (s["canonicalName"].lower(), s["displayName"].lower())]
+                    matches.sort(key=lambda skill: skill["organizationId"] != workspace)
+                    offset, limit = variables["offset"], variables["limit"]
+                    return self.reply({"data": {"installableSkillMatches": {
+                        "items": matches[offset:offset + limit], "hasMore": offset + limit < len(matches)}}})
+                skill = variables["skillId"]
+                owner.requests.append(("graphql", skill))
+                if "query InstallableSkill(" in document:
+                    if skill not in owner.skills:
+                        return error("NOT_FOUND")
+                    return self.reply({"data": {"installableSkill": owner.skills[skill]}})
+                release_id = variables["releaseId"]
+                release = owner.releases.get(release_id)
+                if not release or release[0]["skillId"] != skill:
+                    return error("NOT_FOUND")
+                if "query InstallableSkillRelease(" in document:
+                    manifest = release[0]
+                    members = [{"path": path, **pin} for path, pin in manifest["members"].items()]
+                    return self.reply({"data": {"installableSkillRelease": {**manifest, "members": members}}})
+                if "mutation ReportSkillInstallation(" in document:
+                    event = {key: variables[key] for key in ("operationId", "occurredAt")}
+                    owner.reports.append((workspace, skill, release_id, event))
+                    if release_id in owner.denied_reports:
+                        return error("NOT_FOUND")
+                    if owner.fail_report:
+                        return error("SERVICE_UNAVAILABLE")
+                    return self.reply({"data": {"reportSkillInstallation": True}})
+                return self.send_error(400)
 
             def reply(self, value):
                 data = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -197,7 +208,7 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
     namesake_id = str(uuid4())
     namesake_release = c.publish("namesake", namesake_id, canonical_name=c.skill)
     c.skills_command(first, "install", f" {c.skill.upper()} ", "-a", "codex", "-y")
-    assert c.requests[0] == ("skills", c.skill)
+    assert c.requests[0] == ("graphql", c.skill)
     assert {req[1] for req in c.requests} == {c.skill}
 
     c.skills_command(other, "install", namesake_id, "--release", namesake_release.upper(),
@@ -220,7 +231,7 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
     c.skills[namesake_id]["displayName"] = missing_id
     c.requests.clear()
     c.skills_command(first, "install", missing_id, "-a", "codex", "-y", ok=False)
-    assert c.requests == [("skills", missing_id)]
+    assert c.requests == [("graphql", missing_id)]
 
 
 @pytest.mark.parametrize("client", ["aio", "aion"])
@@ -562,12 +573,12 @@ def test_bulk_update_skips_a_purged_skill_and_retries_reports_for_other_skills(c
     c.fail_report = False
     newer = c.publish("newer", healthy, canonical_name="healthy")
     result = c.skills_command("aio", "update", ok=False)
-    assert c.skill in result and "HTTP 404" in result
+    assert c.skill in result and "NOT_FOUND" in result
     assert {r["skillId"]: r["releaseId"] for r in c.data["locations"]} == {c.skill: c.release, healthy: newer}
     assert [r["skillId"] for r in c.data["pending"]] == [c.skill]
     assert any(release == first and event["operationId"] == original_report["operationId"]
                for _, _, release, event in c.reports[2:])
-    assert "HTTP 404" in c.skills_command("aion", "update", c.skill, ok=False)
+    assert "NOT_FOUND" in c.skills_command("aion", "update", c.skill, ok=False)
 
 
 @pytest.mark.parametrize("recorded_alias", [False, True], ids=["new-record", "existing-record"])

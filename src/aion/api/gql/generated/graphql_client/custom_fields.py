@@ -3,7 +3,20 @@
 from typing import Any, Union
 
 from .base_operation import GraphQLField, GraphQLLeafField
-from .custom_typing_fields import AgentBehaviorGraphQLField, CapabilityGraphQLField
+from .custom_typing_fields import (
+    AgentBehaviorGraphQLField,
+    CapabilityGraphQLField,
+    FileReplacementTargetGraphQLField,
+    FileUploadCandidateGraphQLField,
+    FileUploadOptionsGraphQLField,
+    FileUploadRetryGraphQLField,
+    SkillCatalogEntryGQLGraphQLField,
+    SkillCatalogPageGQLGraphQLField,
+    SkillMemberGQLGraphQLField,
+    SkillPublisherGQLGraphQLField,
+    SkillReleaseGQLGraphQLField,
+    SkillWithdrawalGQLGraphQLField,
+)
 
 
 class AgentBehaviorFields(GraphQLField):
@@ -73,7 +86,7 @@ class CapabilityFields(GraphQLField):
     )
     "Optional configuration schema for this capability."
     mcp_profile = GraphQLLeafField("mcpProfile", CapabilityGraphQLField)
-    "Optional internal MCP profile metadata."
+    "Optional compatibility-safe MCP profile metadata."
 
     def fields(self, *subfields: CapabilityGraphQLField) -> "CapabilityFields":
         """Subfields should come from the CapabilityFields class"""
@@ -81,5 +94,321 @@ class CapabilityFields(GraphQLField):
         return self
 
     def alias(self, alias: str) -> "CapabilityFields":
+        self._alias = alias
+        return self
+
+
+class FileReplacementTargetFields(GraphQLField):
+    """The file and exact head observed for a replacement."""
+
+    file_id = GraphQLLeafField("fileId", FileReplacementTargetGraphQLField)
+    "Stable file ID."
+    expected_version_id = GraphQLLeafField(
+        "expectedVersionId", FileReplacementTargetGraphQLField
+    )
+    "Version the replacement must supersede."
+    expected_revision = GraphQLLeafField(
+        "expectedRevision", FileReplacementTargetGraphQLField
+    )
+    "Recording revision the replacement must supersede."
+
+    def fields(
+        self, *subfields: FileReplacementTargetGraphQLField
+    ) -> "FileReplacementTargetFields":
+        """Subfields should come from the FileReplacementTargetFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "FileReplacementTargetFields":
+        self._alias = alias
+        return self
+
+
+class FileUploadCandidateFields(GraphQLField):
+    """A writable file with the requested path, purpose and owner."""
+
+    id = GraphQLLeafField("id", FileUploadCandidateGraphQLField)
+    "Stable file ID."
+    version_id = GraphQLLeafField("versionId", FileUploadCandidateGraphQLField)
+    "Current immutable version."
+    revision = GraphQLLeafField("revision", FileUploadCandidateGraphQLField)
+    "Current recording revision."
+    owner_name = GraphQLLeafField("ownerName", FileUploadCandidateGraphQLField)
+    "Visible owner name."
+    byte_size = GraphQLLeafField("byteSize", FileUploadCandidateGraphQLField)
+    "Size of the current version in bytes."
+    created_at = GraphQLLeafField("createdAt", FileUploadCandidateGraphQLField)
+    "Time the file was created."
+
+    def fields(
+        self, *subfields: FileUploadCandidateGraphQLField
+    ) -> "FileUploadCandidateFields":
+        """Subfields should come from the FileUploadCandidateFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "FileUploadCandidateFields":
+        self._alias = alias
+        return self
+
+
+class FileUploadOptionsFields(GraphQLField):
+    """Writable copies or the destination reserved for a retry."""
+
+    @classmethod
+    def candidates(cls) -> "FileUploadCandidateFields":
+        """Current page of writable replacement targets."""
+        return FileUploadCandidateFields("candidates")
+
+    next_page_token = GraphQLLeafField("nextPageToken", FileUploadOptionsGraphQLField)
+    "Continuation when more matching copies exist."
+
+    @classmethod
+    def retry(cls) -> "FileUploadRetryFields":
+        """Original destination if the caller already started this operation."""
+        return FileUploadRetryFields("retry")
+
+    def fields(
+        self,
+        *subfields: Union[
+            FileUploadOptionsGraphQLField,
+            "FileUploadCandidateFields",
+            "FileUploadRetryFields",
+        ],
+    ) -> "FileUploadOptionsFields":
+        """Subfields should come from the FileUploadOptionsFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "FileUploadOptionsFields":
+        self._alias = alias
+        return self
+
+
+class FileUploadRetryFields(GraphQLField):
+    """The destination reserved by an earlier upload attempt."""
+
+    @classmethod
+    def replacement(cls) -> "FileReplacementTargetFields":
+        """Original replacement target. Null means create a new file."""
+        return FileReplacementTargetFields("replacement")
+
+    def fields(
+        self,
+        *subfields: Union[FileUploadRetryGraphQLField, "FileReplacementTargetFields"],
+    ) -> "FileUploadRetryFields":
+        """Subfields should come from the FileUploadRetryFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "FileUploadRetryFields":
+        self._alias = alias
+        return self
+
+
+class SkillCatalogEntryGQLFields(GraphQLField):
+    """Catalog metadata visible in the selected workspace."""
+
+    id = GraphQLLeafField("id", SkillCatalogEntryGQLGraphQLField)
+    "Stable skill identifier."
+    organization_id = GraphQLLeafField(
+        "organizationId", SkillCatalogEntryGQLGraphQLField
+    )
+    "Publishing workspace."
+    organization_name = GraphQLLeafField(
+        "organizationName", SkillCatalogEntryGQLGraphQLField
+    )
+    "Publishing workspace label."
+    publisher_id = GraphQLLeafField("publisherId", SkillCatalogEntryGQLGraphQLField)
+    "Identifier of the first credited publisher."
+    publisher_type = GraphQLLeafField("publisherType", SkillCatalogEntryGQLGraphQLField)
+    "Kind of principal credited for the first release."
+
+    @classmethod
+    def publisher(cls) -> "SkillPublisherGQLFields":
+        """Public publisher profile."""
+        return SkillPublisherGQLFields("publisher")
+
+    canonical_name = GraphQLLeafField("canonicalName", SkillCatalogEntryGQLGraphQLField)
+    "Name used for installation directories."
+    display_name = GraphQLLeafField("displayName", SkillCatalogEntryGQLGraphQLField)
+    "Publisher-managed name."
+    description = GraphQLLeafField("description", SkillCatalogEntryGQLGraphQLField)
+    "Description of the current release."
+    tags = GraphQLLeafField("tags", SkillCatalogEntryGQLGraphQLField)
+    "Publisher-managed tags."
+    sharing_scope = GraphQLLeafField("sharingScope", SkillCatalogEntryGQLGraphQLField)
+    "Workspace or signed-in Aion audience."
+    source_path = GraphQLLeafField("sourcePath", SkillCatalogEntryGQLGraphQLField)
+    "Package path relative to its configured source root."
+    source_type = GraphQLLeafField("sourceType", SkillCatalogEntryGQLGraphQLField)
+    "Native or GitHub publication."
+    revision = GraphQLLeafField("revision", SkillCatalogEntryGQLGraphQLField)
+    "Accepted catalog revision."
+    release_id = GraphQLLeafField("releaseId", SkillCatalogEntryGQLGraphQLField)
+    "Selected immutable release."
+    enabled = GraphQLLeafField("enabled", SkillCatalogEntryGQLGraphQLField)
+    "Delivery preference in the consuming workspace."
+
+    @classmethod
+    def withdrawal(cls) -> "SkillWithdrawalGQLFields":
+        """Withdrawal retained during grace."""
+        return SkillWithdrawalGQLFields("withdrawal")
+
+    def fields(
+        self,
+        *subfields: Union[
+            SkillCatalogEntryGQLGraphQLField,
+            "SkillPublisherGQLFields",
+            "SkillWithdrawalGQLFields",
+        ],
+    ) -> "SkillCatalogEntryGQLFields":
+        """Subfields should come from the SkillCatalogEntryGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillCatalogEntryGQLFields":
+        self._alias = alias
+        return self
+
+
+class SkillCatalogPageGQLFields(GraphQLField):
+    """An ordered page of visible catalog entries."""
+
+    @classmethod
+    def items(cls) -> "SkillCatalogEntryGQLFields":
+        """Ranked catalog entries."""
+        return SkillCatalogEntryGQLFields("items")
+
+    has_more = GraphQLLeafField("hasMore", SkillCatalogPageGQLGraphQLField)
+    "At least one more eligible entry exists."
+
+    def fields(
+        self,
+        *subfields: Union[
+            SkillCatalogPageGQLGraphQLField, "SkillCatalogEntryGQLFields"
+        ],
+    ) -> "SkillCatalogPageGQLFields":
+        """Subfields should come from the SkillCatalogPageGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillCatalogPageGQLFields":
+        self._alias = alias
+        return self
+
+
+class SkillMemberGQLFields(GraphQLField):
+    """File metadata retained for an immutable release."""
+
+    path = GraphQLLeafField("path", SkillMemberGQLGraphQLField)
+    "Relative package path."
+    file_id = GraphQLLeafField("fileId", SkillMemberGQLGraphQLField)
+    "Stable File identifier."
+    version_id = GraphQLLeafField("versionId", SkillMemberGQLGraphQLField)
+    "Exact File version."
+    byte_size = GraphQLLeafField("byteSize", SkillMemberGQLGraphQLField)
+    "Uncompressed length."
+    sha_256 = GraphQLLeafField("sha256", SkillMemberGQLGraphQLField)
+    "SHA-256 of exact bytes."
+    executable = GraphQLLeafField("executable", SkillMemberGQLGraphQLField)
+    "Install with executable mode."
+    media_type = GraphQLLeafField("mediaType", SkillMemberGQLGraphQLField)
+    "Media type of this package file."
+    updated_at = GraphQLLeafField("updatedAt", SkillMemberGQLGraphQLField)
+    "Creation time of the pinned file version, retained across unchanged releases."
+
+    def fields(self, *subfields: SkillMemberGQLGraphQLField) -> "SkillMemberGQLFields":
+        """Subfields should come from the SkillMemberGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillMemberGQLFields":
+        self._alias = alias
+        return self
+
+
+class SkillPublisherGQLFields(GraphQLField):
+    """Public identity of the first publisher."""
+
+    handle = GraphQLLeafField("handle", SkillPublisherGQLGraphQLField)
+    "Public Aion handle."
+    name = GraphQLLeafField("name", SkillPublisherGQLGraphQLField)
+    "Public profile name."
+    avatar_url = GraphQLLeafField("avatarUrl", SkillPublisherGQLGraphQLField)
+    "Public profile picture."
+
+    def fields(
+        self, *subfields: SkillPublisherGQLGraphQLField
+    ) -> "SkillPublisherGQLFields":
+        """Subfields should come from the SkillPublisherGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillPublisherGQLFields":
+        self._alias = alias
+        return self
+
+
+class SkillReleaseGQLFields(GraphQLField):
+    """Immutable package contents and published metadata."""
+
+    id = GraphQLLeafField("id", SkillReleaseGQLGraphQLField)
+    "Exact release ID."
+    skill_id = GraphQLLeafField("skillId", SkillReleaseGQLGraphQLField)
+    "Stable skill ID owning this release."
+    name = GraphQLLeafField("name", SkillReleaseGQLGraphQLField)
+    "Canonical package name."
+    description = GraphQLLeafField("description", SkillReleaseGQLGraphQLField)
+    "Published frontmatter description."
+    license = GraphQLLeafField("license", SkillReleaseGQLGraphQLField)
+    "Declared package license."
+    compatibility = GraphQLLeafField("compatibility", SkillReleaseGQLGraphQLField)
+    "Declared runtime requirements."
+    created_at = GraphQLLeafField("createdAt", SkillReleaseGQLGraphQLField)
+    "Publication time."
+
+    @classmethod
+    def archive(cls) -> "SkillMemberGQLFields":
+        """Pinned ZIP metadata."""
+        return SkillMemberGQLFields("archive")
+
+    @classmethod
+    def members(cls) -> "SkillMemberGQLFields":
+        """Pinned members sorted by path."""
+        return SkillMemberGQLFields("members")
+
+    def fields(
+        self, *subfields: Union[SkillReleaseGQLGraphQLField, "SkillMemberGQLFields"]
+    ) -> "SkillReleaseGQLFields":
+        """Subfields should come from the SkillReleaseGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillReleaseGQLFields":
+        self._alias = alias
+        return self
+
+
+class SkillWithdrawalGQLFields(GraphQLField):
+    """Owner-visible withdrawal and purge deadline."""
+
+    revision = GraphQLLeafField("revision", SkillWithdrawalGQLGraphQLField)
+    "Withdrawn catalog revision."
+    reason = GraphQLLeafField("reason", SkillWithdrawalGQLGraphQLField)
+    "Reason delivery stopped."
+    withdrawn_at = GraphQLLeafField("withdrawnAt", SkillWithdrawalGQLGraphQLField)
+    "First withdrawal time."
+    purge_at = GraphQLLeafField("purgeAt", SkillWithdrawalGQLGraphQLField)
+    "End of the recovery period."
+
+    def fields(
+        self, *subfields: SkillWithdrawalGQLGraphQLField
+    ) -> "SkillWithdrawalGQLFields":
+        """Subfields should come from the SkillWithdrawalGQLFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "SkillWithdrawalGQLFields":
         self._alias = alias
         return self

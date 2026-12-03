@@ -46,17 +46,19 @@ describe("files upload", () => {
 			expect(request.redirect).toBe("error");
 			expect(request.headers.get("authorization")).toBe("Bearer login-" + active);
 			if (request.url === origin + "/api/graphql") {
-				expect((await request.json()).variables.token).toBe("login-" + active);
+				expect(request.method).toBe("POST");
+				expect(request.headers.get("content-type")).toBe("application/json");
+				const { query, variables } = await request.json();
+				if (query.includes("query FileUploadOptions(")) {
+					lookups.push(variables);
+					const reply = onLookup(variables);
+					if (!reply.ok) return reply;
+					return Response.json({ data: { fileUploadOptions: await reply.json() } });
+				}
+				expect(variables.token).toBe("login-" + active);
 				return Response.json({ data: { login: { activeOrganizationId: active } } });
 			}
 			const url = new URL(request.url);
-			if (url.pathname === "/files/upload-options") {
-				expect(request.method).toBe("POST");
-				expect(request.headers.get("content-type")).toBe("application/json");
-				const query = await request.json();
-				lookups.push(query);
-				return onLookup(query);
-			}
 			expect(url.pathname).toBe(request.method === "PUT" ? "/files/" + id : "/files");
 			posts.push(request);
 			return onPost(request);

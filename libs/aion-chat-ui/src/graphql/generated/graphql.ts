@@ -72,3 +72,48 @@ export type AgentCatalogIdentitiesQueryVariables = Exact<{
 
 
 export type AgentCatalogIdentitiesQuery = { agentIdentityDetails: Array<{ identity: { id: string, agentType: AgentIdentityType, userId: string | null, organizationId: string, systemKey: string | null, name: string | null, a2aUrl: string | null, website: string | null, email: string | null, atName: string | null, biography: string | null, avatarImageUrl: string | null, backgroundImageUrl: string | null, updatedAt: string, notes: string | null }, distributionUsages: Array<{ distributionId: string, networkType: EndpointTypeGQL }> }> | null };
+
+export type InstallableSkillMatchesQueryVariables = Exact<{
+  name: string;
+  offset: number;
+  limit: number;
+}>;
+
+
+export type InstallableSkillMatchesQuery = { installableSkillMatches: { hasMore: boolean, items: Array<{ id: string, organizationId: string, organizationName: string | null, publisherId: string, canonicalName: string, displayName: string, releaseId: string, sourcePath: string | null, publisher: { name: string | null, handle: string | null } | null }> } | null };
+
+export type InstallableSkillQueryVariables = Exact<{
+  skillId: string | number;
+}>;
+
+
+export type InstallableSkillQuery = { installableSkill: { id: string, organizationId: string, organizationName: string | null, publisherId: string, canonicalName: string, displayName: string, releaseId: string, sourcePath: string | null, publisher: { name: string | null, handle: string | null } | null } | null };
+
+export type InstallableSkillReleaseQueryVariables = Exact<{
+  skillId: string | number;
+  releaseId: string | number;
+}>;
+
+
+export type InstallableSkillReleaseQuery = { installableSkillRelease: { id: string, skillId: string, name: string, archive: { byteSize: number, sha256: string }, members: Array<{ path: string, byteSize: number, sha256: string, executable: boolean }> } | null };
+
+export type ReportSkillInstallationMutationVariables = Exact<{
+  skillId: string | number;
+  releaseId: string | number;
+  operationId: string | number;
+  occurredAt: string;
+}>;
+
+
+export type ReportSkillInstallationMutation = { reportSkillInstallation: boolean | null };
+
+export type FileUploadOptionsQueryVariables = Exact<{
+  organizationId: string | number;
+  fileName: string;
+  agentIdentityId?: string | number | null | undefined;
+  operationId?: string | number | null | undefined;
+  pageToken?: string | null | undefined;
+}>;
+
+
+export type FileUploadOptionsQuery = { fileUploadOptions: { nextPageToken: string | null, candidates: Array<{ id: string, versionId: string, revision: number, ownerName: string | null, byteSize: number, createdAt: string }>, retry: { replacement: { fileId: string, expectedVersionId: string, expectedRevision: number } | null } | null } | null };

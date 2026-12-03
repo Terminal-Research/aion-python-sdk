@@ -7,6 +7,7 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
 * remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
 
 ### Features

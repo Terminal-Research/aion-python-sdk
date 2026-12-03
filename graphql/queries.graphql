@@ -65,3 +65,39 @@ subscription VersionLogs($startTime: OffsetDateTime!) {
     }
   }
 }
+
+query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
+  installableSkillMatches(name: $name, offset: $offset, limit: $limit) {
+    items { id organizationId organizationName publisherId publisher { name handle }
+      canonicalName displayName releaseId sourcePath }
+    hasMore
+  }
+}
+
+query InstallableSkill($skillId: ID!) {
+  installableSkill(skillId: $skillId) {
+    id organizationId organizationName publisherId publisher { name handle }
+    canonicalName displayName releaseId sourcePath
+  }
+}
+
+query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
+  installableSkillRelease(skillId: $skillId, releaseId: $releaseId) {
+    id skillId name
+    archive { byteSize sha256 }
+    members { path byteSize sha256 executable }
+  }
+}
+
+mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!) {
+  reportSkillInstallation(skillId: $skillId, releaseId: $releaseId, operationId: $operationId, occurredAt: $occurredAt)
+}
+
+query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String) {
+  fileUploadOptions(organizationId: $organizationId, fileName: $fileName, agentIdentityId: $agentIdentityId,
+    operationId: $operationId, pageToken: $pageToken) {
+    candidates { id versionId revision ownerName byteSize createdAt }
+    nextPageToken
+    retry { replacement { fileId expectedVersionId expectedRevision } }
+  }
+}

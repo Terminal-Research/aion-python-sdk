@@ -59141,7 +59141,7 @@ function sanitizeGraphQLVariables(variables) {
 }
 async function executeGraphQL(options2) {
   const fetchImpl = options2.fetchImpl ?? fetch;
-  const url = options2.url ?? getGraphQLHttpUrl(options2.environmentId);
+  const url = options2.environmentId === void 0 ? options2.url : options2.url ?? getGraphQLHttpUrl(options2.environmentId);
   const operationName = options2.operationName ?? inferGraphQLOperationName(options2.query);
   const startedAt = Date.now();
   const headers = new Headers({
@@ -64903,6 +64903,75 @@ function unzipSync(data, opts) {
   return files;
 }
 
+// src/lib/graphql/catalog.ts
+var installableSkillMatches = (
+  /* GraphQL */
+  `
+	query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
+		installableSkillMatches(name: $name, offset: $offset, limit: $limit) {
+			items { id organizationId organizationName publisherId publisher { name handle }
+				canonicalName displayName releaseId sourcePath }
+			hasMore
+		}
+	}
+`
+);
+var installableSkill = (
+  /* GraphQL */
+  `
+	query InstallableSkill($skillId: ID!) {
+		installableSkill(skillId: $skillId) {
+			id organizationId organizationName publisherId publisher { name handle }
+			canonicalName displayName releaseId sourcePath
+		}
+	}
+`
+);
+var installableSkillRelease = (
+  /* GraphQL */
+  `
+	query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
+		installableSkillRelease(skillId: $skillId, releaseId: $releaseId) {
+			id skillId name
+			archive { byteSize sha256 }
+			members { path byteSize sha256 executable }
+		}
+	}
+`
+);
+var reportSkillInstallation = (
+  /* GraphQL */
+  `
+	mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!) {
+		reportSkillInstallation(skillId: $skillId, releaseId: $releaseId, operationId: $operationId, occurredAt: $occurredAt)
+	}
+`
+);
+var fileUploadOptions = (
+  /* GraphQL */
+  `
+	query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String) {
+		fileUploadOptions(organizationId: $organizationId, fileName: $fileName, agentIdentityId: $agentIdentityId,
+			operationId: $operationId, pageToken: $pageToken) {
+			candidates { id versionId revision ownerName byteSize createdAt }
+			nextPageToken
+			retry { replacement { fileId expectedVersionId expectedRevision } }
+		}
+	}
+`
+);
+async function requestCatalog(origin, accessToken, query, variables, timeoutMs) {
+  const result = await executeGraphQL({
+    url: getGraphQLHttpUrlForBaseUrl(origin),
+    accessToken,
+    query,
+    variables,
+    fetchImpl: (url, init) => fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) })
+  });
+  if (!result.data) throw new Error("The catalog returned no data.");
+  return result.data;
+}
+
 // src/skills/catalog.ts
 var uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 var canonical = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -64913,11 +64982,20 @@ function validName(name) {
   return typeof name === "string" && name.length <= 64 && canonical.test(name);
 }
 var CatalogRequestError = class extends Error {
-  constructor(status) {
-    super(`Skill catalog request failed (HTTP ${status}).`);
-    this.status = status;
+  constructor(reason) {
+    const label = typeof reason === "number" ? `HTTP ${reason}` : reason;
+    super(`Skill catalog request failed (${label}).`);
+    this.reason = reason;
+    this.label = label;
   }
-  status;
+  reason;
+  label;
+  get unavailable() {
+    return [403, 404, 410, "FORBIDDEN", "NOT_FOUND"].includes(this.reason);
+  }
+  get releaseSpecific() {
+    return this.unavailable || [400, 409, "BAD_USER_INPUT", "CONFLICT", "PRECONDITION_FAILED"].includes(this.reason);
+  }
 };
 var SkillCatalog = class {
   constructor(origin, token, reporter, reportWorkspace) {
@@ -64930,27 +65008,41 @@ var SkillCatalog = class {
   token;
   reporter;
   reportWorkspace;
-  async request(path8, init = {}) {
-    const res = await fetch(`${this.origin}/skills/${path8}`, {
-      ...init,
-      redirect: "error",
-      signal: AbortSignal.timeout(6e4),
-      headers: { ...init.headers, Authorization: `Bearer ${this.token}` }
-    });
-    if (!res.ok) throw new CatalogRequestError(res.status);
-    return res;
+  async query(document2, variables) {
+    try {
+      return await requestCatalog(this.origin, this.token, document2, variables, 6e4);
+    } catch (error) {
+      if (error instanceof GraphQLRequestError) {
+        const reason = error.status ?? error.errors?.[0]?.extensions?.code;
+        if (typeof reason === "string" || typeof reason === "number") throw new CatalogRequestError(reason);
+      }
+      throw error;
+    }
+  }
+  async reportInstallation({ skillId, releaseId, operationId, occurredAt }) {
+    const data = await this.query(
+      reportSkillInstallation,
+      { skillId, releaseId, operationId, occurredAt }
+    );
+    if (data.reportSkillInstallation !== true) throw new Error("Installation was not acknowledged.");
   }
   async find(selector) {
     if (uuid.test(selector)) {
       const id = selector.toLowerCase();
-      const item = await (await this.request(id)).json();
-      if (item.id !== id) throw new Error("Unexpected catalog skill ID.");
+      const { installableSkill: item } = await this.query(
+        installableSkill,
+        { skillId: id }
+      );
+      if (!item || item.id !== id) throw new Error("Unexpected catalog skill ID.");
       return [item];
     }
     const found = /* @__PURE__ */ new Map();
     for (let offset = 0; ; ) {
-      const query = new URLSearchParams({ name: selector, limit: "100", offset: String(offset) });
-      const page = await (await this.request(`resolve?${query}`)).json();
+      const { installableSkillMatches: page } = await this.query(
+        installableSkillMatches,
+        { name: selector, limit: 100, offset }
+      );
+      if (!page) throw new Error("The catalog returned no skill matches page.");
       for (const skill of page.items) {
         if ([skill.canonicalName, skill.displayName].some((n) => n.toLowerCase() === selector.toLowerCase())) {
           found.set(skill.id, skill);
@@ -64965,12 +65057,24 @@ var SkillCatalog = class {
     if (!uuid.test(skill.id) || !uuid.test(releaseId) || !validName(skill.canonicalName)) {
       throw new Error("Invalid catalog identifiers.");
     }
-    const path8 = `${skill.id}/releases/${releaseId}`;
-    const manifest = await (await this.request(path8)).json();
-    if (manifest.skillId !== skill.id || manifest.id !== releaseId || manifest.name !== skill.canonicalName || !Number.isSafeInteger(manifest.archive.byteSize) || manifest.archive.byteSize < 1 || manifest.archive.byteSize > maxArchive) {
+    const { installableSkillRelease: manifest } = await this.query(
+      installableSkillRelease,
+      { skillId: skill.id, releaseId }
+    );
+    if (!manifest || manifest.skillId !== skill.id || manifest.id !== releaseId || manifest.name !== skill.canonicalName || !Number.isSafeInteger(manifest.archive.byteSize) || manifest.archive.byteSize < 1 || manifest.archive.byteSize > maxArchive) {
       throw new Error("The catalog returned an invalid release manifest.");
     }
-    const res = await this.request(path8 + "/archive");
+    const pins = /* @__PURE__ */ Object.create(null);
+    for (const member of manifest.members) {
+      if (Object.hasOwn(pins, member.path)) throw new Error("Duplicate path in the release manifest.");
+      pins[member.path] = member;
+    }
+    const res = await fetch(`${this.origin}/skills/${skill.id}/releases/${releaseId}/archive`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(6e4)
+    });
+    if (!res.ok) throw new CatalogRequestError(res.status);
     const chunks = [];
     let size = 0;
     if (!res.body) throw new Error("The release archive is empty.");
@@ -64983,7 +65087,7 @@ var SkillCatalog = class {
     if (size !== manifest.archive.byteSize || digest2(bytes) !== manifest.archive.sha256) {
       throw new Error("Archive integrity check failed.");
     }
-    return { members: unpack(bytes, manifest.members), sha256: manifest.archive.sha256 };
+    return { members: unpack(bytes, pins), sha256: manifest.archive.sha256 };
   }
 };
 function unpack(bytes, pins) {
@@ -65176,14 +65280,10 @@ var Installations = class {
       if (catalog.reportWorkspace !== void 0 && item.workspace !== catalog.reportWorkspace) continue;
       if (!uuid.test(item.skillId) || !uuid.test(item.releaseId) || !uuid.test(item.operationId)) continue;
       try {
-        await catalog.request(`${item.skillId}/releases/${item.releaseId}/install-reports`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ operationId: item.operationId, occurredAt: item.occurredAt })
-        });
+        await catalog.reportInstallation(item);
       } catch (error) {
         console.warn("Installation report pending. A later skills command in this workspace will retry.");
-        if (error instanceof CatalogRequestError && [400, 403, 404, 409, 410].includes(error.status)) continue;
+        if (error instanceof CatalogRequestError && error.releaseSpecific) continue;
         break;
       }
       const next = { ...registry, pending: registry.pending.filter((r) => r.operationId !== item.operationId) };
@@ -65495,8 +65595,8 @@ async function runSkills(argv) {
           { force: !!values.force, copy: !!values.copy, advancePin: !!values.force }
         );
       } catch (error) {
-        if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
-        unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+        if (!(error instanceof CatalogRequestError) || !error.unavailable) throw error;
+        unavailable.push(`${rows[0].name} (${id}, ${error.label})`);
       }
     }
     await local.report(catalog, registry);
@@ -66715,19 +66815,16 @@ function isUploadOptions(value) {
   return value.retry === null || isUploadRecord(value.retry) && (value.retry.replacement === null || isReplacementTarget(value.retry.replacement)) && value.candidates.length === 0 && value.nextPageToken === null;
 }
 async function loadOptions(origin, token, query) {
-  const url = new URL("/files/upload-options", origin);
   const all = /* @__PURE__ */ new Map();
   const seen = /* @__PURE__ */ new Set();
   for (; ; ) {
-    const response = await fetch(url, {
-      method: "POST",
-      body: JSON.stringify(query),
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(3e4)
-    });
-    if (!response.ok) throw new Error(`Could not check this upload destination (HTTP ${response.status}).`);
-    const page = await response.json();
+    const { fileUploadOptions: page } = await requestCatalog(
+      origin,
+      token,
+      fileUploadOptions,
+      query,
+      3e4
+    );
     if (!isUploadOptions(page)) throw new Error("Invalid response while checking the upload destination.");
     if (page.retry) return page;
     for (const copy of page.candidates) all.set(copy.id, copy);

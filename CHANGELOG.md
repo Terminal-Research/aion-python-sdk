@@ -4,6 +4,7 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
 * **core:** catch `AionAuthenticationError` when `get_token()` or `get_token_sync()` cannot obtain an access token
 
 * **cli:** remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key

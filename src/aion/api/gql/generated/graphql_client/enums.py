@@ -11,7 +11,18 @@ class AgentBehaviorKind(str, Enum):
     System = "System"
 
 
+class AuthorizationPrincipalTypeGQL(str, Enum):
+    AgentIdentity = "AgentIdentity"
+    User = "User"
+
+
 class CapabilityKind(str, Enum):
     A2AEndpoint = "A2AEndpoint"
+    A2ASequence = "A2ASequence"
     EventEmitter = "EventEmitter"
     McpServer = "McpServer"
+
+
+class SkillSharingScope(str, Enum):
+    Aion = "Aion"
+    Organization = "Organization"

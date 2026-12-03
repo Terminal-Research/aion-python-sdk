@@ -1,5 +1,8 @@
 import { emitKeypressEvents, type Key } from "node:readline";
 
+import { fileUploadOptions, requestCatalog } from "./lib/graphql/catalog.js";
+import type { FileUploadOptionsQuery, FileUploadOptionsQueryVariables } from "./graphql/generated/graphql.js";
+
 export const uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 interface Candidate {
@@ -46,16 +49,12 @@ function isUploadOptions(value: unknown): value is UploadOptions {
 }
 
 /** Query only the active workspace's exact destination. No file bytes are sent. */
-async function loadOptions(origin: string, token: string, query: Record<string, string>): Promise<UploadOptions> {
-	const url = new URL("/files/upload-options", origin);
+async function loadOptions(origin: string, token: string, query: FileUploadOptionsQueryVariables): Promise<UploadOptions> {
 	const all = new Map<string, Candidate>();
 	const seen = new Set<string>();
 	for (;;) {
-		const response = await fetch(url, { method: "POST", body: JSON.stringify(query),
-			headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-			redirect: "error", signal: AbortSignal.timeout(30_000) });
-		if (!response.ok) throw new Error(`Could not check this upload destination (HTTP ${response.status}).`);
-		const page: unknown = await response.json();
+		const { fileUploadOptions: page } = await requestCatalog<FileUploadOptionsQuery, FileUploadOptionsQueryVariables>(
+			origin, token, fileUploadOptions, query, 30_000);
 		if (!isUploadOptions(page)) throw new Error("Invalid response while checking the upload destination.");
 		if (page.retry) return page;
 		for (const copy of page.candidates) all.set(copy.id, copy);
@@ -131,7 +130,7 @@ export async function chooseUploadDestination(input: UploadDestination,
 	pick?: (title: string, choices: string[]) => Promise<number>): Promise<Replacement | null> {
 	const { origin, token, organizationId, fileName, agentIdentityId, operationId, keepBoth, replaceId } = input;
 	if (keepBoth && !operationId) return null;
-	const query: Record<string, string> = { organizationId, fileName };
+	const query: FileUploadOptionsQueryVariables = { organizationId, fileName };
 	if (agentIdentityId) query.agentIdentityId = agentIdentityId;
 	if (operationId) query.operationId = operationId;
 	const { candidates, retry } = await loadOptions(origin, token, query);
