@@ -23,6 +23,10 @@
 * **files:** read sender-supplied bearer links within their turn and keep the grants out of task history
 * **cli:** preserve a skill's release pin when another host uses the same installation directory
 
+### Documentation
+
+* **files:** document descriptions and tags in file list results
+
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 
 ### Features

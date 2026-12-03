@@ -229,7 +229,9 @@ class AionFileClient:
             usage_attribution: Original carrier or current runtime attribution.
 
         Returns:
-            Bounded items and nextPageToken. Details hold description and tags.
+            A page with ``items`` and ``nextPageToken``. Each item includes
+            ``description`` (a string or ``None``) and ``tags`` (a list of
+            strings, empty if the file has no tags).
         """
         if purpose not in ("AgentArtifact", "OrganizationArtifact", "MessagingMedia"):
             raise AionFileValidationError("Unsupported file list purpose")
