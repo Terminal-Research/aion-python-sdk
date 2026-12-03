@@ -10,8 +10,9 @@ from __future__ import annotations
 from typing import Optional
 from unittest.mock import Mock
 
+import google.adk
 import pytest
-from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
+from a2a.types import Message, Part, Role, Task, TaskState, TaskStatusUpdateEvent
 from google.adk.agents import LlmAgent
 from google.adk.events import Event
 from google.adk.memory import InMemoryMemoryService
@@ -30,6 +31,7 @@ from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.adapters import ExecutionConfig, StateScope
 from aion.server.agent.exceptions import ExecutionError
 from aion.server.agent.execution.context.providers import RequestScopeRuntimeContextProvider
+from packaging.version import Version
 
 
 def _call_event(*call_ids: str, author: str = "agent", long_running: Optional[set[str]] = None, **fields) -> Event:
@@ -56,8 +58,12 @@ class TestUnansweredCalls:
     def test_a_call_with_a_response_is_answered(self):
         assert unanswered_calls([_call_event("c-1"), _response_event("c-1")]) == []
 
-    def test_a_long_running_call_waits_for_its_reply_and_is_left_out(self):
-        assert unanswered_calls([_call_event("c-1", long_running={"c-1"})]) == []
+    def test_a_long_running_call_no_reply_answered_is_unanswered_too(self):
+        made = _call_event("c-1", long_running={"c-1"})
+
+        assert [(event.id, [call.id for call in calls]) for event, calls in unanswered_calls([made])] == [
+            (made.id, ["c-1"]),
+        ]
 
     def test_a_partial_event_is_left_out(self):
         assert unanswered_calls([_call_event("c-1", partial=True)]) == []
@@ -170,6 +176,21 @@ async def _turn(executor: ADKExecutor, turn: int, text: str) -> list:
     return [event async for event in executor.stream(request, config)]
 
 
+async def _reply(executor: ADKExecutor, paused: list, text: str) -> list:
+    """Send ``text`` as the reply to the task that ``paused`` left waiting with a question."""
+    question = [event for event in paused if isinstance(event, TaskStatusUpdateEvent)][-1]
+    task = Task(id=question.task_id, context_id="ctx-1", status=question.status)
+    config = ExecutionConfig(
+        task_id=task.id, context_id="ctx-1", state_scope=StateScope(agent_id="agent", owner_scope="owner")
+    )
+    request = Mock(
+        task_id=task.id, context_id="ctx-1",
+        message=Message(message_id=f"reply-{task.id}", role=Role.ROLE_USER, parts=[Part(text=text)]),
+        current_task=task,
+    )
+    return [event async for event in executor.resume(request, config)]
+
+
 def _end(events: list) -> TaskState:
     return [event for event in events if isinstance(event, TaskStatusUpdateEvent)][-1].status.state
 
@@ -190,18 +211,41 @@ class TestTheNextTurn:
         assert hello.parts[0].text == "hello"
         assert f"calls=broken ({call.parts[0].function_call.id})" in caplog.text
 
-    async def test_a_call_that_waits_for_the_user_is_left_waiting(self, runtime):
-        executor, _, sessions = _executor(LongRunningFunctionTool(func=ask_later), strict=False)
+    async def test_a_new_task_answers_a_call_that_waits_for_the_user_with_an_error(self, runtime):
+        executor, model, sessions = _executor(LongRunningFunctionTool(func=ask_later))
 
         paused = await _turn(executor, 0, "call")
         assert _end(paused) == TaskState.TASK_STATE_INPUT_REQUIRED
-        await _turn(executor, 1, "hello")
+        events = await _turn(executor, 1, "hello")
 
+        assert _end(events) == TaskState.TASK_STATE_COMPLETED
+        call, response, hello = model.requests[-1][1:]
+        assert response.parts[0].function_response.id == call.parts[0].function_call.id
+        assert response.parts[0].function_response.response == {"error": UNFINISHED_CALL_RESULT}
+        assert hello.parts[0].text == "hello"
         session = await sessions.get_session(app_name="agent", user_id="owner", session_id="ctx-1")
-        waiting = waiting_call(session.events)
-        assert waiting is not None and waiting.name == "ask_later"
-        assert not any(
-            response.response == {"error": UNFINISHED_CALL_RESULT}
-            for event in session.events
-            for response in event.get_function_responses()
-        )
+        assert waiting_call(session.events) is None
+
+    @pytest.mark.skipif(
+        Version(google.adk.__version__) < Version("2.0"),
+        reason="ADK before 2.0 pauses a resumed run again on the long-running call its reply answered",
+    )
+    async def test_the_reply_to_the_waiting_task_answers_its_call(self, runtime):
+        executor, model, _ = _executor(LongRunningFunctionTool(func=ask_later))
+
+        paused = await _turn(executor, 0, "call")
+        events = await _reply(executor, paused, "yes")
+
+        assert _end(events) == TaskState.TASK_STATE_COMPLETED
+        answer = model.requests[-1][-1].parts[0].function_response
+        assert answer.name == "ask_later" and answer.response == {"result": "yes"}
+
+    async def test_a_reply_to_a_task_whose_call_a_new_task_answered_is_a_new_turn(self, runtime):
+        executor, model, _ = _executor(LongRunningFunctionTool(func=ask_later))
+
+        paused = await _turn(executor, 0, "call")
+        await _turn(executor, 1, "hello")
+        events = await _reply(executor, paused, "yes")
+
+        assert _end(events) == TaskState.TASK_STATE_COMPLETED
+        assert model.requests[-1][-1].parts[-1].text == "yes"

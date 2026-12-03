@@ -39,6 +39,9 @@ latest user message, the way a scenario decides what to send:
                         and only ADK's own confirmation object confirms
     sign-in <service>   call ``sign_in``, which asks for credentials (ADK
                         ``request_credential``)
+    ask-later <topic>   call ``ask_later``, an ADK ``LongRunningFunctionTool``
+                        that returns nothing and waits for the user's answer,
+                        then answer with what they said
     report <title>      call ``save_report``, which saves an ADK artifact
     remember <note>     call ``remember``, which writes the note to ADK state,
                         or to the LangGraph store
@@ -169,6 +172,7 @@ DROPPED = "dropped"
 REJECTED = "rejected"
 """What the model says a tool ADK confirms gave back when ADK rejected the call."""
 SIGN_IN_TOOL = "sign_in"
+ASK_LATER_TOOL = "ask_later"
 REPORT_TOOL = "save_report"
 REMEMBER_TOOL = "remember"
 MEMORIES_TOOL = "memories"
@@ -444,6 +448,7 @@ def model_turn(
         "delete-cache": (JUDGED_TOOL, {}, lambda result: confirmed_answer(result or REJECTED)),
         "drop-table": (STANDARD_TOOL, {}, lambda result: confirmed_answer(result or REJECTED)),
         "sign-in": (SIGN_IN_TOOL, {"service": argument}, lambda result: str(result)),
+        "ask-later": (ASK_LATER_TOOL, {"topic": argument}, confirmed_answer),
         "report": (REPORT_TOOL, {"title": argument}, lambda result: REPORT_SAVED),
         "remember": (REMEMBER_TOOL, {"note": argument}, lambda result: NOTED),
         "memories": (MEMORIES_TOOL, {}, lambda result: result),

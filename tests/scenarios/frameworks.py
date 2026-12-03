@@ -318,6 +318,9 @@ NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     ("langgraph", "credential-request"): (
         "LangGraph has no credential request of its own; a graph would ask through interrupt()"
     ),
+    ("langgraph", "long-running-tool"): (
+        "LangGraph has no long-running tool; a tool waits for the user through interrupt(), which `confirm` drives"
+    ),
     ("langgraph", "tool-confirmation"): (
         "LangGraph has no tool confirmation of its own; a graph asks through interrupt() and reads the answer itself"
     ),

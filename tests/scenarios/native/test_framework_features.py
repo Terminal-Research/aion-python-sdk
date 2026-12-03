@@ -46,6 +46,18 @@ async def test_a_tool_asking_for_credentials_fails_the_task_with_the_reason(clie
     assert closing.text == CREDENTIALS_UNSUPPORTED
 
 
+@pytest.mark.capability("credential-request")
+async def test_the_next_turn_after_a_credential_request_is_answered(client: ScenarioClient) -> None:
+    """The request for credentials a failed task left in the context does not stop the next turn."""
+    closing = final_task(await client.send("sign-in mail"))
+    assert closing.state == "FAILED"
+
+    events = await client.send("say still here", context_id=closing.context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
 @pytest.mark.capability("artifact-service")
 async def test_an_artifact_a_tool_saves_reaches_the_client(client: ScenarioClient) -> None:
     """``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer."""
