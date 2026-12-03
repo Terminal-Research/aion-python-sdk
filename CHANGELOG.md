@@ -17,6 +17,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** keep streamed replies that nodes write to `messages` in task history
 * **cli:** infer upload types from the local filename extension and accept an explicit `--media-type`
 * **cli:** distinguish an upload still in progress from a retry with different contents
 * **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file

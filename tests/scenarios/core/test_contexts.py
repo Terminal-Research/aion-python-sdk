@@ -21,6 +21,7 @@ import httpx
 import pytest
 
 from tests.scenarios.commands import echo_text, stream_text, think_text, thoughts_texts
+from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
     STREAM_DELTA_ARTIFACT_ID,
@@ -115,11 +116,10 @@ async def test_a_conversation_is_listed_and_read_back(server: ServeProcess) -> N
 
 
 @pytest.mark.command("think")
-async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server: ServeProcess) -> None:
+async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server: ServeProcess, framework: Framework) -> None:
     """Every artifact of each task whose messages are on the page, the streamed answer and the thoughts included.
 
-    The first turn streams its answer, so its only message is the caller's;
-    the second thinks and replies. A page of the two newest messages is the
+    The first turn streams its answer. The second thinks and replies. A page of the two newest messages is the
     second turn's, and so are the artifacts that come with it.
     """
     context_id = str(uuid.uuid4())
@@ -128,6 +128,10 @@ async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server:
         thought = final_task(await client.send("think 2", context_id=context_id))
 
         view = (await client.rpc("GetContext", {"contextId": context_id}))["result"]
+        first_turn = ["stream 3", stream_text(3)] if framework.commits_streamed_reply else ["stream 3"]
+        assert [part["text"] for msg in view["history"] for part in msg["parts"] if "text" in part] == [
+            *first_turn, "think 2", think_text(),
+        ]
         assert _artifacts(view) == {
             (streamed.task_id, STREAM_DELTA_ARTIFACT_ID): [stream_text(3)],
             (thought.task_id, THINKING_DELTA_ARTIFACT_ID): list(thoughts_texts(2)),

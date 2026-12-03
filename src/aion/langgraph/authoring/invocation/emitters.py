@@ -193,6 +193,8 @@ def emit_message(
     - an iterator of str or AIMessageChunk, ``llm.stream(...)`` say > one section of the
       streamed answer, ended by the whole message, which is returned
 
+    Returning the completed reply in the graph's ``messages`` also records
+    its saved contents in task history, including edits the node made after streaming.
     A full message without an id gets one here, on the message itself. A node
     that also returns the message into the graph's state makes LangGraph send
     it once more; under the same id that copy is recognized as the message

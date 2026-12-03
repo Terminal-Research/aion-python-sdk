@@ -274,7 +274,7 @@ def streaming_node(state: dict, writer: StreamWriter):
     return state
 ```
 
-`emit_message` also takes text, sent as an `AIMessage`, and an iterator of `str` or `AIMessageChunk`, `llm.stream(...)` say, and `aemit_message` an async iterator as well, `llm.astream(...)`. The iterator streams as one section, ended by the whole message, which they return for the node to keep in its state:
+`emit_message` accepts a sync iterator such as `llm.stream(...)`. `aemit_message` accepts an async iterator such as `llm.astream(...)`. Each returns the completed message. Returning it in `messages` also records that reply in task history under its ID, with any edits the node made. The task keeps its streamed artifact.
 
 ```python
 def answer_node(state: dict, writer: StreamWriter):

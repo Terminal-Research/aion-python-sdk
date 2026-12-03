@@ -32,6 +32,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from unittest.mock import Mock, patch
 
 from a2a.types import Artifact, Part
+from aion.server.agent.adapters.history import StateMessage
 
 from aion.core.a2a import ArtifactId
 from aion.core.a2a.extensions.messaging import MessageActionPayload, ReactionActionPayload
@@ -78,6 +79,10 @@ def _messages(events) -> list[str]:
         for event in events
         if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message")
     ]
+
+
+def _state_replies(events):
+    return [event.message for event in events if isinstance(event, StateMessage)]
 
 
 def test_a_tool_result_is_not_sent_as_the_agents_reply() -> None:
@@ -460,11 +465,9 @@ async def _run_graph(*nodes) -> list:
 
 
 async def test_a_streamed_reply_the_node_keeps_in_state_is_not_sent_again() -> None:
-    """A node keeps its conversation the usual way, by returning its reply into
-    ``messages``; LangGraph then sends the message that ended the thread's
-    stream once more, and that copy is not a reply of its own."""
+    """The thread delivers each chunk live. The reply the node saves keeps its route and metadata."""
     thread = Thread(
-        context=Mock(inbox=None, event=None),
+        context=Mock(inbox=None, event=Mock(payload=MessageActionPayload(trajectory="reply", context_id="C123"))),
         context_id="C123",
         parent_context_id=None,
         network="Slack",
@@ -476,7 +479,7 @@ async def test_a_streamed_reply_the_node_keeps_in_state_is_not_sent_again() -> N
         yield "is sunny."
 
     async def respond(state):
-        return {"messages": [await thread.reply(answer())]}
+        return {"messages": [await thread.reply(answer(), metadata={"source": "forecast"})]}
 
     events = await _run_graph(("respond", respond))
 
@@ -486,6 +489,10 @@ async def test_a_streamed_reply_the_node_keeps_in_state_is_not_sent_again() -> N
         ("", True, True),
     ]
     assert _messages(events) == []
+    [reply] = _state_replies(events)
+    assert reply.parts[0].text == "It is sunny."
+    assert MessageActionPayload.is_part(reply.parts[-1])
+    assert reply.metadata["source"] == "forecast"
 
 
 async def test_a_reply_without_an_id_the_node_keeps_in_state_is_sent_under_one_id() -> None:
@@ -635,6 +642,63 @@ async def test_a_streaming_model_in_a_node_ends_on_its_marked_last_chunk() -> No
     assert deltas[-1][0] != ""
     assert "".join(text for text, _, _ in deltas) == "It is sunny."
     assert _messages(events) == []
+    [reply] = _state_replies(events)
+    assert reply.parts[0].text == "It is sunny."
+
+
+async def test_the_saved_reply_keeps_the_nodes_edits_and_its_message_id() -> None:
+    model = _sunny_model()
+    returned = []
+
+    async def answer(state):
+        original = await model.ainvoke(state["messages"])
+        returned.append(original.id)
+        edited = original.model_copy(update={"content": [
+            {"type": "text", "text": "Updated forecast."},
+            {"type": "file", "url": "https://example.com/forecast.pdf", "mime_type": "application/pdf"},
+        ]})
+        return {"messages": [edited]}
+
+    events = await _run_graph(("answer", answer))
+    assert _sections(events) == ["It is sunny."]
+    assert _messages(events) == []
+    [reply] = _state_replies(events)
+    assert [reply.message_id] == returned
+    assert reply.parts[0].text == "Updated forecast."
+    assert reply.parts[1].url == "https://example.com/forecast.pdf"
+
+
+async def test_a_private_subgraphs_streamed_reply_enters_history_only_if_the_parent_keeps_it() -> None:
+    model = _sunny_model()
+
+    async def answer(state):
+        return {"messages": [await model.ainvoke(state["messages"])]}
+
+    child = StateGraph(MessagesState).add_node("answer", answer).add_edge(START, "answer").compile()
+
+    async def worker(state):
+        await child.ainvoke(state)
+        return {"plan": "done"}
+
+    events = await _run_graph(("worker", worker))
+    assert _sections(events) == ["It is sunny."]
+    assert _state_replies(events) == []
+
+
+def test_serialized_and_repeated_state_writes_record_only_changes_to_this_turns_streamed_reply() -> None:
+    converter = _converter()
+    converter.convert("messages", _chunk("draft", "current"))
+    current = {"role": "assistant", "id": "current", "content": "saved"}
+    messages = [AIMessage(content="a previous turn", id="old"), current]
+    writes = {"answer": {"messages": messages}}
+    [saved] = _state_replies(converter.convert("updates", writes))
+    assert (saved.message_id, saved.parts[0].text) == ("current", "saved")
+    assert converter.convert("updates", writes) == []
+
+    edit = {**current, "content": "edited again"}
+    writes = {"edit": {"messages": {"__overwrite__": [edit]}}}
+    [saved] = _state_replies(converter.convert("updates", writes))
+    assert (saved.message_id, saved.parts[0].text) == ("current", "edited again")
 
 
 def _thread() -> Thread:

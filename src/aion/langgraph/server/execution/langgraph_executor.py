@@ -24,6 +24,7 @@ from aion.server.agent.adapters import (
     LegacyStateError,
 )
 from aion.server.agent.exceptions import ExecutionError, StateRetrievalError
+from aion.server.agent.adapters.history import StateMessage
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.a2a.utils import empty_input_warning, extract_input_preview
 from .event_converter import LangGraphA2AConverter
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
     from aion.core.runtime import AionRuntimeContext
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | Task | Message
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | Task | Message | StateMessage
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ What the client is owed on that path:
 
 * the model's answer streams as chunks of an ``aion:stream-delta`` section,
   and then its whole text ends the section; it is the task's answer, kept as
-  that artifact, and never a message;
+  that artifact, and a reply saved to graph messages is also kept in history;
 * a model call that only asks for a tool, the call itself, the tool's
   result and the model's reasoning are not the agent speaking, and do not
   reach the client;
@@ -50,6 +50,7 @@ from tests.scenarios.harness import (
     stored_texts,
     thought_texts,
 )
+from tests.scenarios.frameworks import Framework
 
 pytestmark = pytest.mark.native
 
@@ -58,7 +59,7 @@ DATA = {"order": 42, "items": ["tea", "cake"]}
 DATA_METADATA = {"source": "crm-export"}
 
 
-async def test_the_answer_streams_as_chunks_then_its_whole_text(client: ScenarioClient) -> None:
+async def test_the_answer_streams_as_chunks_then_its_whole_text(client: ScenarioClient, framework: Framework) -> None:
     """The ordinary answer: tokens as they come, then the whole of it, once, as the task's artifact.
 
     The stand-in model produces its tokens at once, faster than the server
@@ -80,7 +81,8 @@ async def test_the_answer_streams_as_chunks_then_its_whole_text(client: Scenario
     stored = await client.get_task(closing.task_id)
     streamed = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
     assert streamed is not None and [part.text for part in streamed.parts] == [answer]
-    assert stored_texts(stored) == [f"say {answer}"]
+    expected = [f"say {answer}", answer] if framework.commits_streamed_reply else [f"say {answer}"]
+    assert stored_texts(stored) == expected
     assert stored_artifact(stored, ASSISTANT_ANSWER_ARTIFACT_ID) is None
 
 

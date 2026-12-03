@@ -640,7 +640,8 @@ and push subscribers all get them:
   `CANCELED`), the task manager joins the text it holds into one part
   (`join_streamed_answer`), which the closing Task, `GetTask` and
   `GetContext` return. A later section of the task replaces the earlier
-  one. The streamed text never becomes a message. A section `Thread.reply`
+  one. A LangGraph node that writes its completed reply to graph messages
+  also records that reply in task history under its message ID. A section `Thread.reply`
   streams to a distribution carries its routing target as one more part on
   its first chunk, and the target stays beside the joined text.
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code

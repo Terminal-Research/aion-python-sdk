@@ -41,6 +41,7 @@ from aion.core.a2a.deltas import stream_delta_chunk, stream_delta_end, thinking_
 from aion.core.a2a.enums import ArtifactId
 from aion.server.a2a.outbox import outbox_task
 from aion.server.a2a.response_extensions import ResponseServiceParameters
+from aion.server.agent.adapters.history import StateMessage
 from aion.server.agent.execution import event_pipeline as event_pipeline_module
 from aion.server.agent.execution.event_pipeline import (
     AionEventPipeline,
@@ -818,6 +819,49 @@ async def test_streamed_chunks_are_a_result(manager, queue) -> None:
     assert [type(e).__name__ for e in queue.events] == [
         "TaskArtifactUpdateEvent", "TaskArtifactUpdateEvent", "TaskStatusUpdateEvent",
     ]
+
+
+async def test_saved_streamed_replies_keep_the_order_of_the_node_write(manager, queue) -> None:
+    pipeline = _pipeline(queue, task_started=True)
+    await manager.save_task_event(_task())
+    await pipeline.process(_chunk("draft", append=False))
+    sibling = _message("second")
+    await pipeline.process(_status(message=sibling))
+    await _consume(manager, queue)
+
+    committed = _message("first, edited")
+    update = StateMessage(committed, (sibling.message_id,))
+    await pipeline.process(update)
+    await pipeline.process(update)
+    await pipeline.process(_status(state=TaskState.TASK_STATE_COMPLETED))
+    await manager.process(queue.events[-1])
+
+    stored = await manager.get_task()
+    assert list(stored.history) == [committed, sibling]
+    assert _texts(_stored_artifact(stored, ArtifactId.STREAM_DELTA.value)) == ["draft"]
+    assert _answers(queue) == []
+    assert [event.status.message for event in _status_events(queue) if event.status.HasField("message")] == [sibling]
+
+
+async def test_a_saved_reply_completes_a_file_message_already_delivered_under_its_id(manager, queue) -> None:
+    pipeline = _pipeline(queue, task_started=True)
+    await manager.save_task_event(_task())
+    await pipeline.process(_chunk("draft", append=False))
+    file = Part(url="https://example.com/forecast.pdf", media_type="application/pdf")
+    delivered = Message(
+        task_id=TASK_ID, context_id=CONTEXT_ID, role=Role.ROLE_AGENT, message_id="forecast", parts=[file],
+    )
+    await pipeline.process(_status(message=delivered))
+    await _consume(manager, queue)
+
+    committed = _message("final forecast", message_id=delivered.message_id)
+    committed.parts.append(file)
+    await pipeline.process(StateMessage(committed))
+    await pipeline.process(_status(state=TaskState.TASK_STATE_COMPLETED))
+    await manager.process(queue.events[-1])
+
+    assert list((await manager.get_task()).history) == [committed]
+    assert [event.status.message for event in _status_events(queue) if event.status.HasField("message")] == [delivered]
 
 
 # --------------------------------------------------------------------------

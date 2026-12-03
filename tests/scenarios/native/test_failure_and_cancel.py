@@ -28,6 +28,7 @@ from a2a.types import TaskState
 
 from aion.adk.server.execution.stream_executor import ErrorResponse
 from tests.scenarios.agents.native_script import CUT_OFF, REFUSAL, WEATHER_PREAMBLE
+from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
     STREAM_DELTA_ARTIFACT_ID,
@@ -103,14 +104,15 @@ async def test_nothing_arrives_after_the_failure(client: ScenarioClient) -> None
     assert stored_texts(after) == stored_texts(before)
 
 
-async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient) -> None:
+async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient, framework: Framework) -> None:
     """What the model had fully said arrived whole; the task keeps the section it failed in.
 
     The model says a sentence, calls a tool, and fails a few words into the
     answer after it. The sentence ended its section, so its whole text
     reached the client. The answer after it opened a new section, which
     replaces the sentence in the task's stream-delta artifact: the stored
-    task holds the words streamed before the failure, and no message.
+    task holds the partial words as an artifact. History keeps a preamble the
+    agent already saved before the failing model call.
     """
     events = await client.send("fail-after-tool 2")
 
@@ -127,7 +129,7 @@ async def test_a_section_ended_before_the_failure_reached_the_client_whole(clien
     streamed = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
     assert streamed is not None and text_of_parts(streamed.parts) == "word0 word1 "
     texts = stored_texts(stored)
-    assert WEATHER_PREAMBLE not in texts
+    assert texts.count(WEATHER_PREAMBLE) == (1 if framework.commits_streamed_reply else 0)
     assert not any(text.startswith("word") for text in texts)
 
 

@@ -55,12 +55,14 @@ class Framework:
         agent_entry: ``<file>:<factory>`` inside that package, as
             ``aion.yaml`` spells it.
         sdk_extras: SDK extras this framework's server side needs.
+        commits_streamed_reply: Whether this scenario agent writes its streamed answer to graph messages.
     """
 
     name: str
     agent_package: str
     agent_entry: str
     sdk_extras: tuple[str, ...]
+    commits_streamed_reply: bool = False
 
     @property
     def package_dir(self) -> Path:
@@ -85,6 +87,7 @@ FRAMEWORKS: tuple[Framework, ...] = (
         agent_package="tests.scenarios.agents.langgraph_core",
         agent_entry="graph.py:create_graph",
         sdk_extras=("langgraph-server",),
+        commits_streamed_reply=True,
     ),
     Framework(
         name="adk",
@@ -109,6 +112,7 @@ NATIVE_AGENTS: tuple[Framework, ...] = (
         agent_package="tests.scenarios.agents.langgraph_native",
         agent_entry="graph.py:create_graph",
         sdk_extras=("langgraph-server",),
+        commits_streamed_reply=True,
     ),
     Framework(
         name="adk",

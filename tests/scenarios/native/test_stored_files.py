@@ -98,7 +98,7 @@ async def test_the_task_still_holds_the_address_and_no_bytes(storing: ScenarioCl
 
 
 async def test_a_file_the_model_answers_with_is_kept_in_the_state_as_the_address_the_client_got(
-    storing: ScenarioClient,
+    storing: ScenarioClient, framework: Framework,
 ) -> None:
     """One upload: the state holds the address the task holds, and no bytes."""
     events = await _send(storing, "attach")
@@ -112,7 +112,11 @@ async def test_a_file_the_model_answers_with_is_kept_in_the_state_as_the_address
         for part in parts
         if part.WhichOneof("content") in ("url", "raw")
     ]
-    assert [part.WhichOneof("content") for part in sent] == ["url"]
+    expected_refs = 2 if framework.commits_streamed_reply else 1
+    assert [part.WhichOneof("content") for part in sent] == ["url"] * expected_refs
+    assert len({part.url for part in sent}) == 1
+    if framework.commits_streamed_reply:
+        assert sum(part.HasField("url") for msg in stored.history for part in msg.parts) == 1
     assert sent[0].url.startswith(STUB_URL_PREFIX)
     assert ATTACHED in " ".join(section_texts(events))
 

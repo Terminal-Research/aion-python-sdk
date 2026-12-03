@@ -6,13 +6,14 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from aion.server.agent.adapters.history import StateMessage
 
 from .event_converter import LangGraphA2AConverter
 from .event_preprocessor import LangGraphEventPreprocessor
 
 logger = logging.getLogger(__name__)
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 STREAM_MODES = ["values", "messages", "custom", "updates"]
 
@@ -124,6 +125,8 @@ class StreamExecutor:
             if self._preprocessor:
                 self._preprocessor.process(event_type, event_data)
 
+            if namespace and event_type == "updates":
+                continue
             a2a_events = self._converter.convert(event_type, event_data)
             for a2a_event in a2a_events:
                 yield a2a_event
