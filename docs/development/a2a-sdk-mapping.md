@@ -196,14 +196,16 @@ the same change to the tables Aion keeps on a2a-sdk's models, or mark the part
 | `DatabasePushNotificationConfigStore` | `AionDatabasePushNotificationConfigStore`, built by `PushNotificationFactory`: a `MultiFernet` of every `ENCRYPTION_KEY` in place of the single key, and `create_table=False`, since the table comes from migration `009` |
 | `validate_push_notification_url` as `push_url_validator` of `DefaultRequestHandlerV2` and `BasePushNotificationSender` | `AppFactory`, on a server the platform hosts only (`push_url_validator()`) |
 | `resolve_user_scope`, `OwnerResolver` | default owner resolver of the stores and the agent |
+| `trace_function` (`a2a.utils.telemetry`) | `TracingMiddleware`, for the span of each HTTP request. a2a-sdk 1.4 marks this tracing deprecated in favour of `a2a.plugins.otel.OpenTelemetryPlugin`: with OpenTelemetry installed, importing `a2a.utils.telemetry` warns with a `DeprecationWarning` unless `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED` is `false`, and `false` turns this span off as well. |
 
 ## Not used
 
 | a2a-sdk | Why |
 |---|---|
 | `interrupted_task_timeout` of `DefaultRequestHandlerV2` and `ActiveTaskRegistry` | `AionActiveTaskRegistry` closes an `ActiveTask` as soon as its task is interrupted (see [Cluster mode](#cluster-mode)), so there is nothing left for the timeout to release. |
+| `validate_required_extensions` of `DefaultRequestHandlerV2` | The agent card declares every extension with `required=False` (`aion.server.agent.card`), so the check has nothing to refuse. |
 | `validate_input_modes` of `DefaultRequestHandlerV2` | It compares a part's media type with the card's modes literally, so the `image/*` an `image` mode stands for would refuse every `image/png`; and it runs after the file preprocessors. A part the agent cannot take is refused by the file handling, which says why. |
-| Plugins (`a2a.plugins`) | `AionRequestHandler` passes an empty manager instead of the global one. Aion's registry, task manager and push sender stand where a2a-sdk runs the execution, task-event and push hooks, so a manager set with `a2a.plugins.set_global` would run only the hooks around each request. |
+| Plugins (`a2a.plugins`) | `AionRequestHandler` passes an empty manager instead of the global one. Aion's registry, task manager and push sender stand where a2a-sdk runs the execution, task-event and push hooks, so a manager set with `a2a.plugins.set_global` would run only the hooks around each request. `a2a.plugins.otel.OpenTelemetryPlugin` is not run either. |
 | `DefaultRequestHandler` (v1) and `QueueManager` | The server is built on `DefaultRequestHandlerV2`. |
 | `a2a.server.tasks.InMemoryTaskStore`, `DatabaseTaskStore` | Aion's stores keep owner scope, context admission and Aion's schema. |
 | `VersionedDatabaseTaskStore` | See [Cluster mode](#cluster-mode). |
