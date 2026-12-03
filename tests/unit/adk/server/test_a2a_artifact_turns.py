@@ -19,6 +19,7 @@ from google.genai import types
 
 from aion.adk.server.artifacts.backends.a2a import A2AArtifactService
 from aion.adk.server.execution.adk_executor import ADKExecutor
+from aion.core.a2a.enums import ArtifactId, ArtifactName
 from aion.core.config.models import AgentConfig
 from aion.core.runtime.context.conversation import ArtifactVersion, Conversation
 from aion.core.runtime.context.models import AionRuntimeContext
@@ -88,6 +89,39 @@ async def test_the_tasks_artifacts_are_found_by_name_through_the_turns_history(t
 
     assert await _load(service) == "second"
     assert await service.list_artifact_keys(app_name=APP, user_id=USER, session_id=CONTEXT) == ["report"]
+
+
+def _task_with_sdk_artifacts(task_id: str) -> Task:
+    """A task the SDK answered: its own artifacts beside one the agent kept."""
+    sdk = [
+        (ArtifactId.STREAM_DELTA, ArtifactName.STREAM_DELTA),
+        (ArtifactId.THINKING_DELTA, ArtifactName.THINKING_DELTA),
+        (ArtifactId.ASSISTANT_ANSWER, ArtifactName.ASSISTANT_ANSWER),
+        (ArtifactId.REACTION, ArtifactName.REACTION),
+    ]
+    task = _task(task_id, "kept by the agent")
+    task.artifacts.extend(
+        Artifact(artifact_id=artifact_id.value, name=name.value, parts=[Part(text="the answer")])
+        for artifact_id, name in sdk
+    )
+    return task
+
+
+async def test_the_artifacts_the_sdk_fills_are_not_the_agents(turn) -> None:
+    """ADK's artifacts are the files an agent keeps; the answer the SDK writes stays in the session."""
+    turn("t-2", _task_with_sdk_artifacts("t-1"))
+    service = A2AArtifactService()
+
+    assert await _keys(service) == ["report"]
+    assert await _load(service, ArtifactName.ASSISTANT_ANSWER.value) is None
+
+
+async def test_an_agents_artifact_named_like_one_the_sdk_fills_is_found(turn) -> None:
+    """The SDK's artifacts are told by their id, so an agent's own artifact keeps any name."""
+    turn("t-2", _task_with_sdk_artifacts("t-1"), _task("t-2", "the agent's", name=ArtifactName.ASSISTANT_ANSWER.value))
+    service = A2AArtifactService()
+
+    assert await _load(service, ArtifactName.ASSISTANT_ANSWER.value) == "the agent's"
 
 
 async def test_a_version_saved_in_an_earlier_turn_yields_to_a_newer_one_in_the_store(turn) -> None:

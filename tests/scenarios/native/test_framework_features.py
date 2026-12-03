@@ -8,6 +8,8 @@ mechanism, and each has to come out of the adapter as the A2A equivalent.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.scenarios.agents.native_script import (
@@ -70,6 +72,16 @@ async def test_an_artifact_a_tool_saves_reaches_the_client(client: ScenarioClien
     assert [
         artifact.name for artifact in stored.artifacts if artifact.artifact_id != STREAM_DELTA_ARTIFACT_ID
     ] == [REPORT_FILENAME]
+
+
+@pytest.mark.capability("artifact-service")
+async def test_the_artifacts_the_agent_lists_are_the_ones_it_kept(client: ScenarioClient) -> None:
+    """``tool_context.list_artifacts`` names what the agent saved, not the artifacts the SDK fills with its answers."""
+    first = final_task(await client.send("report Q3"))
+
+    events = await client.send("artifacts", context_id=first.context_id)
+
+    assert section_texts(events) == [json.dumps([REPORT_FILENAME])]
 
 
 @pytest.mark.capability("session-state")

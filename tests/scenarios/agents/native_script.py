@@ -43,6 +43,9 @@ latest user message, the way a scenario decides what to send:
                         that returns nothing and waits for the user's answer,
                         then answer with what they said
     report <title>      call ``save_report``, which saves an ADK artifact
+    artifacts           call ``artifact_names``, which answers with the names
+                        ADK's artifact service lists for the conversation, as
+                        JSON
     remember <note>     call ``remember``, which writes the note to ADK state,
                         or to the LangGraph store
     memories            call ``memories``, which answers with every note the
@@ -174,6 +177,7 @@ REJECTED = "rejected"
 SIGN_IN_TOOL = "sign_in"
 ASK_LATER_TOOL = "ask_later"
 REPORT_TOOL = "save_report"
+ARTIFACT_NAMES_TOOL = "artifact_names"
 REMEMBER_TOOL = "remember"
 MEMORIES_TOOL = "memories"
 RECALL_MEMORY_TOOL = "recall_memory"
@@ -450,6 +454,7 @@ def model_turn(
         "sign-in": (SIGN_IN_TOOL, {"service": argument}, lambda result: str(result)),
         "ask-later": (ASK_LATER_TOOL, {"topic": argument}, confirmed_answer),
         "report": (REPORT_TOOL, {"title": argument}, lambda result: REPORT_SAVED),
+        "artifacts": (ARTIFACT_NAMES_TOOL, {}, lambda result: result),
         "remember": (REMEMBER_TOOL, {"note": argument}, lambda result: NOTED),
         "memories": (MEMORIES_TOOL, {}, lambda result: result),
         "search-memory": (RECALL_MEMORY_TOOL, {"query": argument}, lambda result: result),
