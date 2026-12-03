@@ -18,7 +18,6 @@ from a2a.utils.errors import (
     TaskNotFoundError,
     UnsupportedOperationError,
 )
-from a2a.utils.telemetry import trace_function
 from aion.core.a2a import codes
 from aion.core.a2a.enums import A2AMetadataKey
 from aion.core.a2a.errors import error_parts
@@ -41,6 +40,7 @@ from aion.server.agent.aion_agent import AionAgent
 from aion.server.agent.execution.scope import set_task_id
 from aion.server.files.a2a import A2AFileTransformer
 from aion.server.files.turn import TurnFiles, turn_files
+from aion.server.opentelemetry import traced
 from aion.server.tasks.conversation import StoredConversations
 from aion.server.tasks.outcomes import TaskOutcomes
 from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, ConversationTurns, holding_context
@@ -55,6 +55,9 @@ logger = logging.getLogger(__name__)
 # Task metadata key recording the extension a task is routed to. See
 # docs/development/extension-exposure.md, "Task-routing".
 _ROUTED_EXTENSION = A2AMetadataKey.ROUTED_EXTENSION.value
+
+TURN_SPAN_NAME = "aion.server.agent.execution.request_executor.execute"
+"""Name of an agent turn's span: what the agent's log lines carry in ``span.name`` while it answers."""
 
 CANCEL_GRACE_SECONDS = 15.0
 """How long a caller's cancel waits for a running turn its executor stops to end, before the task is cancelled."""
@@ -371,18 +374,26 @@ class AionAgentRequestExecutor(AgentExecutor):
         turn.stoppable = True
         return True
 
-    @trace_function
     async def execute(
             self,
             context: RequestContext,
             event_queue: EventQueue,
     ) -> None:
-        """Consume the entire execution stream within its request-local scope."""
-        previous = await AionRuntimeContextRegistry.aget_current_context()
-        try:
-            await self._execute(context, event_queue)
-        finally:
-            await AionRuntimeContextRegistry.aset_current_context(previous)
+        """Consume the entire execution stream within its request-local scope, inside the turn's span.
+
+        The span, ``TURN_SPAN_NAME``, is what the agent's log lines name
+        while it answers, and it sits inside the span of the A2A method that
+        started the turn.
+        """
+        with traced(
+                TURN_SPAN_NAME,
+                attributes={"a2a.task.id": context.task_id, "gen_ai.conversation.id": context.context_id},
+        ):
+            previous = await AionRuntimeContextRegistry.aget_current_context()
+            try:
+                await self._execute(context, event_queue)
+            finally:
+                await AionRuntimeContextRegistry.aset_current_context(previous)
 
     async def _execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         """Run one turn, holding its context when its message took it; execute() owns restoration on every exit path.

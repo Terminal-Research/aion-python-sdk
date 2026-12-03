@@ -27,20 +27,30 @@ Focus areas:
 
   init_tracing():
     - Sets a TracerProvider on global trace module
+
+  traced():
+    - The block runs in a new current span, OK when it ends
+    - An exception is recorded and makes the span ERROR
+    - A cancel is recorded but is not an error
+    - Attributes whose value is None are left off
 """
 
+import asyncio
 from unittest.mock import MagicMock, patch, call
 
 import pytest
 from opentelemetry import trace as otel_trace
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
-from opentelemetry.trace import INVALID_SPAN_ID, NonRecordingSpan, SpanContext, TraceFlags
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import INVALID_SPAN_ID, NonRecordingSpan, SpanContext, SpanKind, StatusCode, TraceFlags
 
 from aion.server.opentelemetry.tracing import (
     SpanInfo,
     generate_request_span_context,
     get_span_info,
     init_tracing,
+    traced,
 )
 
 class TestSpanInfoHexConversion:
@@ -298,3 +308,51 @@ class TestInitTracing:
             init_tracing()
             init_tracing()
             install.assert_not_called()
+
+
+@pytest.fixture
+def spans(monkeypatch):
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(otel_trace, "get_tracer_provider", lambda: provider)
+    yield exporter
+    provider.shutdown()
+
+
+class TestTraced:
+    def test_the_block_runs_in_its_span_which_ends_ok(self, spans):
+        with traced("unit.block", kind=SpanKind.SERVER, attributes={"a2a.task.id": "t-1", "gen_ai.conversation.id": None}):
+            inside = get_span_info().span_name
+
+        (span,) = spans.get_finished_spans()
+        assert inside == "unit.block"
+        assert span.name == "unit.block"
+        assert span.kind == SpanKind.SERVER
+        assert span.status.status_code == StatusCode.OK
+        assert dict(span.attributes) == {"a2a.task.id": "t-1"}
+
+    def test_an_exception_is_recorded_and_makes_the_span_an_error(self, spans):
+        with pytest.raises(ValueError):
+            with traced("unit.block"):
+                raise ValueError("broken")
+
+        (span,) = spans.get_finished_spans()
+        assert span.status.status_code == StatusCode.ERROR
+        assert span.status.description == "broken"
+        assert [event.name for event in span.events] == ["exception"]
+
+    async def test_a_cancel_is_recorded_but_is_not_an_error(self, spans):
+        async def turn():
+            with traced("unit.turn"):
+                await asyncio.Event().wait()
+
+        running = asyncio.create_task(turn())
+        await asyncio.sleep(0)
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+        (span,) = spans.get_finished_spans()
+        assert span.status.status_code == StatusCode.UNSET
+        assert [event.name for event in span.events] == ["exception"]

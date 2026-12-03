@@ -6,10 +6,9 @@ import logging
 from typing import TYPE_CHECKING, Optional
 
 from a2a.utils import DEFAULT_RPC_URL
-from a2a.utils.telemetry import trace_function
 from aion.server.constants import HEALTH_CHECK_URL
 from aion.server.agent.execution.scope import get_execution_scope
-from aion.server.opentelemetry import generate_request_span_context
+from aion.server.opentelemetry import generate_request_span_context, traced
 from fastapi import Request, Response
 from opentelemetry import context
 from opentelemetry.trace import SpanKind
@@ -19,7 +18,14 @@ if TYPE_CHECKING:
     from aion.server.agent.execution.scope import AgentExecutionScope
 
 
-__all__ = ["TracingMiddleware"]
+__all__ = ["REQUEST_SPAN_NAME", "TracingMiddleware"]
+
+REQUEST_SPAN_NAME = "aion.server.core.middlewares.tracing.dispatch_request"
+"""Name of each HTTP request's span: the parent of every span opened while serving it.
+
+Log lines written while serving a request outside an A2A method's span carry
+this name in ``span.name``, so it stays fixed when the code around it moves.
+"""
 
 
 class TracingMiddleware(BaseHTTPMiddleware):
@@ -69,12 +75,19 @@ class TracingMiddleware(BaseHTTPMiddleware):
             if token is not None:
                 context.detach(token)
 
-    @trace_function(kind=SpanKind.SERVER)
     async def dispatch_request(self, request, scope, call_next):
-        self._log_request_received(request, scope)
-        response = await call_next(request)
-        self._log_request_response(request, response, scope)
-        return response
+        """Serve the request inside its span, ``REQUEST_SPAN_NAME``.
+
+        The span continues the platform's trace when the request carries one
+        (``dispatch`` attaches it first). a2a-sdk's ``OpenTelemetryPlugin``
+        opens the span of an A2A method inside this one
+        (``AionRequestHandler``).
+        """
+        with traced(REQUEST_SPAN_NAME, kind=SpanKind.SERVER):
+            self._log_request_received(request, scope)
+            response = await call_next(request)
+            self._log_request_response(request, response, scope)
+            return response
 
     def _log_request_received(self, request: Request, scope: Optional['AgentExecutionScope']):
         """Log incoming request.
