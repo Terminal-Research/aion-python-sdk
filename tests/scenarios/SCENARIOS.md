@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-305 scenarios in 56 files, 683 runs across 2 frameworks: 622 run, 60 skipped, 1 independent of the framework.
+310 scenarios in 57 files, 693 runs across 2 frameworks: 632 run, 60 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -92,7 +92,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 82 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 87 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -528,6 +528,18 @@ Who answers after one agent handed the conversation to another.
 | [A sub agent hands the conversation on and it stays there](native/test_agent_transfer.py#L48 "test_a_sub_agent_hands_the_conversation_on_and_it_stays_there") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [``disallow_transfer_to_parent``: the agent answers its turn, and the root agent gets the next one.](native/test_agent_transfer.py#L58 "test_an_agent_that_may_not_hand_back_leaves_the_next_message_to_the_root") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [Another context starts at the root agent](native/test_agent_transfer.py#L68 "test_another_context_starts_at_the_root_agent") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+
+### `tests/scenarios/native/test_answer_after_the_model.py`
+
+The answer an agent keeps after its model, through `aion serve`.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [The answer the agent keeps replaces the streamed one](native/test_answer_after_the_model.py#L60 "test_the_answer_the_agent_keeps_replaces_the_streamed_one") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream says so on its card](native/test_answer_after_the_model.py#L75 "test_an_agent_that_does_not_stream_says_so_on_its_card") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A client that does not read the card asks for a stream anyway, and is refused in the stream it opened.](native/test_answer_after_the_model.py#L81 "test_an_agent_that_does_not_stream_refuses_a_streaming_request") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream answers whole](native/test_answer_after_the_model.py#L91 "test_an_agent_that_does_not_stream_answers_whole") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream keeps only the answer after its model](native/test_answer_after_the_model.py#L102 "test_an_agent_that_does_not_stream_keeps_only_the_answer_after_its_model") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_app.py`
 

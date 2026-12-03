@@ -10,7 +10,9 @@ The graph is returned uncompiled, so the server compiles it with its
 checkpointer - which is what gives the agent memory between turns.
 
 The model is ``native_script`` behind ``BaseChatModel``; see there for
-what it answers.
+what it answers. The model node passes the answer through the agent's own
+step after the model (``_after_model``), which keeps it as it is unless the
+script says to mask it.
 """
 
 from __future__ import annotations
@@ -53,6 +55,8 @@ from tests.scenarios.agents.native_script import (
     broken_tool,
     count_call,
     get_weather,
+    masked,
+    masks,
     model_turn,
     refuse_files,
     refuse_unanswered_calls,
@@ -130,6 +134,19 @@ def _turn(messages: Sequence[BaseMessage]) -> ModelTurn:
             message.text for message in messages[:latest] if isinstance(message, HumanMessage)
         ],
     )
+
+
+def _after_model(messages: Sequence[BaseMessage], answer: AIMessage) -> AIMessage:
+    """The agent's own step after the model: for ``mask``, the whole answer with its digits masked.
+
+    The answer keeps the model's message id, as an ``after_model`` middleware
+    keeps it when it rewrites a message: the state holds the masked text
+    under the id LangGraph streamed the unmasked chunks under.
+    """
+    latest = next(message for message in reversed(messages) if isinstance(message, HumanMessage))
+    if not masks(latest.text) or not isinstance(answer.content, str):
+        return answer
+    return answer.model_copy(update={"content": masked(answer.content)})
 
 
 def _file_block(turn: ModelTurn) -> dict[str, Any]:
@@ -367,7 +384,7 @@ def _build_graph(*, inline: bool, model: Optional[BaseChatModel] = None) -> Stat
 
     async def call_model(state: MessagesState) -> dict:
         messages = await inline_files(state["messages"]) if inline else state["messages"]
-        return {"messages": [await model.ainvoke(messages)]}
+        return {"messages": [_after_model(state["messages"], await model.ainvoke(messages))]}
 
     builder = StateGraph(MessagesState)
     builder.add_node("model", call_model)

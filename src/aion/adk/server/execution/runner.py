@@ -21,7 +21,8 @@ What stays the server's is everything the Runner is given:
 - the invocation context is ``AionInvocationContext``, carrying the Aion
   runtime context of the request;
 - the run configuration and resumability are fixed by ``build_runner`` and
-  ``RUN_CONFIG``, not left to ADK's defaults.
+  ``run_config``, not left to ADK's defaults: the model streams its answer
+  unless the agent's ``capabilities.streaming`` is false.
 """
 
 from __future__ import annotations
@@ -49,12 +50,14 @@ from google.adk.sessions import BaseSessionService, Session
 __all__ = [
     "APP_NAME",
     "RUN_CONFIG",
+    "WHOLE_RUN_CONFIG",
     "AionRunner",
     "MemoryOwnerUnavailableError",
     "Turn",
     "TurnMemoryService",
     "TurnSessionService",
     "build_runner",
+    "run_config",
     "running_turn",
     "server_app",
 ]
@@ -69,7 +72,19 @@ RUN_CONFIG = RunConfig(
     response_modalities=["TEXT"],
     streaming_mode=StreamingMode.SSE,
 )
-"""How every invocation runs: text out, streamed as the model produces it."""
+"""How every invocation of a streaming agent runs: text out, streamed as the model produces it."""
+
+WHOLE_RUN_CONFIG = RunConfig(
+    response_modalities=["TEXT"],
+    streaming_mode=StreamingMode.NONE,
+)
+"""How every invocation of an agent that does not stream runs
+(``capabilities.streaming: false``): text out, each model response whole."""
+
+
+def run_config(*, streaming: bool) -> RunConfig:
+    """The run configuration of an agent that streams its answer, or does not."""
+    return RUN_CONFIG if streaming else WHOLE_RUN_CONFIG
 
 
 class Turn(Protocol):

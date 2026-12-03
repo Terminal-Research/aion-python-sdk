@@ -363,6 +363,16 @@ class TestStreamRouting:
         assert (_contents(end), _routed(end)) == ([""], False)
         assert (end.append, end.last_chunk) == (True, True)
 
+    async def test_a_section_the_whole_response_replaces_keeps_its_target(self):
+        converter = make_converter()
+        routing = make_routing()
+
+        await converter.convert(make_routed_partial_event("one ", routing))
+        [replaced] = await converter.convert(make_text_event("one [redacted]", routing))
+
+        assert (_contents(replaced), _routed(replaced)) == (["one [redacted]"], True)
+        assert (replaced.append, replaced.last_chunk) == (False, True)
+
     async def test_a_routed_section_the_run_left_open_ends_with_the_end_mark(self):
         converter = make_converter()
         await converter.convert(make_routed_partial_event("one", make_routing()))

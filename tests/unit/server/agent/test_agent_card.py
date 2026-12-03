@@ -116,6 +116,11 @@ class TestCapabilities:
         card = AionAgentCard.from_config(_make_config(), "http://localhost:8000")
         assert card.capabilities.streaming is True
 
+    def test_an_agent_that_does_not_stream_says_so(self):
+        card = AionAgentCard.from_config(_make_config(capabilities={"streaming": False}), "http://localhost:8000")
+        assert card.capabilities.streaming is False
+        assert card.capabilities.push_notifications is True
+
     def test_push_notifications_enabled(self):
         """from_config produces a card with push_notifications capability enabled."""
         card = AionAgentCard.from_config(_make_config(), "http://localhost:8000")

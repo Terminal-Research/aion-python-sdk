@@ -510,6 +510,12 @@ this section says otherwise.
 - **`SubscribeToTask`** on a task that already has an outcome answers
   `UnsupportedOperationError` (`-32004`), as in a2a-sdk; the result is read
   with `GetTask`.
+- **An agent whose `capabilities.streaming` in `aion.yaml` is false** says
+  so on its card, and `SendStreamingMessage` and `SubscribeToTask` are
+  refused with `UnsupportedOperationError` (`-32004`), as in a2a-sdk; a
+  `SendStreamingMessage` receives the refusal as the error event of the
+  stream it opened. Push notifications, `SendMessage` and `GetTask` work as
+  for any agent.
 - **`message/send`** always answers with a `Task`, never a bare `Message`,
   and every stream - `SendStreamingMessage` and `SubscribeToTask` alike -
   closes with the stored `Task`, where a2a-sdk may close one with the last
@@ -715,6 +721,15 @@ and push subscribers all get them:
   one. The streamed text never becomes a message. A section `Thread.reply`
   streams to a distribution carries its routing target as one more part on
   its first chunk, and the target stays beside the joined text.
+
+  When the agent's own step after the model changes the answer it has
+  already streamed - an ADK `after_model_callback`, a LangGraph node or
+  middleware that rewrites the model's message - the adapter sends the text
+  the agent keeps as a new section: one chunk with `append` unset and
+  `lastChunk` set, so the task's answer is the kept text and not the
+  streamed one. An agent whose `capabilities.streaming` in `aion.yaml` is
+  false does not stream: each section reaches the task and push
+  subscribers as one chunk once it has ended (`whole_sections`).
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code
   sends (`emit_thinking`, `Thread.thinking`): one text part per thought, for
   the whole task. The pipeline makes the task's first thought create the

@@ -9,6 +9,7 @@ from typing import Any, Optional
 from a2a.server.owner_resolver import resolve_user_scope
 from a2a.utils.errors import UnsupportedOperationError
 
+from aion.core.config import AgentConfig
 from aion.server.agent.adapters import AgentFrameworkExecutor, ExecutionConfig
 from aion.server.agent.execution import AionAgentRequestExecutor
 from aion.server.agent.execution.extensions import ExtensionExecutor
@@ -65,9 +66,23 @@ class FakeFrameworkExecutor(AgentFrameworkExecutor):
         await self._cancel(config, within)
 
 
-def agent_of(executor: Any, *, agent_id: str = "agent", owner_resolver=resolve_user_scope) -> SimpleNamespace:
-    """A built agent, as the request executor reads one: its framework executor, id and owner resolver."""
-    return SimpleNamespace(get_executor=lambda: executor, id=agent_id, owner_resolver=owner_resolver)
+def agent_of(
+        executor: Any,
+        *,
+        agent_id: str = "agent",
+        owner_resolver=resolve_user_scope,
+        streaming: bool = True,
+) -> SimpleNamespace:
+    """A built agent, as the request executor reads one: its framework executor, id, owner resolver and configuration.
+
+    ``streaming`` is the configuration's ``capabilities.streaming``.
+    """
+    return SimpleNamespace(
+        get_executor=lambda: executor,
+        id=agent_id,
+        owner_resolver=owner_resolver,
+        config=AgentConfig(path="tests:agent", capabilities={"streaming": streaming}),
+    )
 
 
 def request_executor(

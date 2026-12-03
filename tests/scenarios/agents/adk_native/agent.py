@@ -19,7 +19,9 @@ agent's ``before_tool_callback``, judges its answer before ADK checks it;
 
 The model is ``native_script`` behind ``BaseLlm``, streaming the way
 ``BaseLlm.generate_content_async`` describes SSE: partial chunks, then one
-aggregated response. See ``native_script`` for what it answers.
+aggregated response. See ``native_script`` for what it answers. The agent's
+``after_model_callback``, ``mask_after_model``, leaves the response as it is
+unless the script says to mask it.
 """
 
 from __future__ import annotations
@@ -53,6 +55,8 @@ from tests.scenarios.agents.native_script import (
     REJECT,
     YES_WORDS,
     FAILURE_TEXT,
+    masked,
+    masks,
     REPORT_FILENAME,
     SNAPSHOT,
     ModelFailure,
@@ -420,6 +424,23 @@ async def recall_memory(query: str, tool_context: ToolContext) -> str:
     return " | ".join(sorted(texts))
 
 
+def mask_after_model(callback_context: CallbackContext, llm_response: LlmResponse) -> Optional[LlmResponse]:
+    """The agent's own step after the model: for ``mask``, the whole response with its digits masked.
+
+    ADK calls it with each chunk of a streamed response and again with the
+    whole one; a filter that judges the whole answer, as a PII filter does,
+    leaves the chunks as they are.
+    """
+    user = callback_context.user_content
+    if llm_response.partial or llm_response.content is None or user is None or not masks(_text(user)):
+        return None
+    parts = [
+        types.Part(text=masked(part.text)) if part.text and not part.thought else part
+        for part in llm_response.content.parts or []
+    ]
+    return llm_response.model_copy(update={"content": types.Content(role="model", parts=parts)})
+
+
 async def keep_in_memory(callback_context: CallbackContext) -> None:
     """Keep the conversation in memory after every turn, the way ADK has an agent do it."""
     await callback_context.add_session_to_memory()
@@ -468,6 +489,7 @@ def _build_agent(*, model: Optional[BaseLlm] = None, **kwargs: Any) -> LlmAgent:
         ],
         output_key=LAST_ANSWER_KEY,
         before_tool_callback=judge_confirmation,
+        after_model_callback=mask_after_model,
         after_agent_callback=keep_in_memory,
         **kwargs,
     )
