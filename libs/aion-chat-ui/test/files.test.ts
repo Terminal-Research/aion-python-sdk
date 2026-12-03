@@ -10,11 +10,16 @@ const second = "aa000000-0000-4000-8000-000000000002";
 const owner = "aa000000-0000-4000-8000-000000000003";
 const id = "aa000000-0000-4000-8000-000000000004";
 const versionId = "aa000000-0000-4000-8000-000000000005";
+const nextVersionId = "aa000000-0000-4000-8000-000000000006";
 const origin = "http://localhost:8080";
 let folder: string;
 let file: string;
 let active: string | null;
 let posts: Request[];
+const candidate = { id, versionId, revision: 3, ownerName: "NFL Stats", byteSize: 10, createdAt: "2026-12-01T10:00:00Z" };
+const empty = { candidates: [], retry: null, nextPageToken: null };
+let lookups: Record<string, string>[];
+let onLookup: (query: Record<string, string>) => Response;
 let onPost: (request: Request) => Promise<Response>;
 
 describe("files upload", () => {
@@ -27,10 +32,15 @@ describe("files upload", () => {
 		vi.stubEnv("XDG_CONFIG_HOME", folder);
 		active = workspace;
 		posts = [];
+		lookups = [];
+		onLookup = () => Response.json(empty);
 		vi.spyOn(auth, "getStoredAccessToken").mockImplementation(async () => "login-" + active);
-		onPost = async request => Response.json({ id, versionId, revision: 1, metadata: {
-			retentionExpiresAt: new URL(request.url).searchParams.get("retentionExpiresAt")
-		} });
+		onPost = async request => {
+			const params = new URL(request.url).searchParams;
+			return Response.json({ id, versionId: request.method === "PUT" ? nextVersionId : versionId,
+				revision: Number(params.get("expectedRevision") ?? 0) + 1,
+				metadata: { retentionExpiresAt: params.get("retentionExpiresAt") } });
+		};
 		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
 			const request = new Request(input, init);
 			expect(request.redirect).toBe("error");
@@ -39,7 +49,15 @@ describe("files upload", () => {
 				expect((await request.json()).variables.token).toBe("login-" + active);
 				return Response.json({ data: { login: { activeOrganizationId: active } } });
 			}
-			expect(new URL(request.url).pathname).toBe("/files");
+			const url = new URL(request.url);
+			if (url.pathname === "/files/upload-options") {
+				expect(request.method).toBe("POST");
+				expect(request.headers.get("content-type")).toBe("application/json");
+				const query = await request.json();
+				lookups.push(query);
+				return onLookup(query);
+			}
+			expect(url.pathname).toBe(request.method === "PUT" ? "/files/" + id : "/files");
 			posts.push(request);
 			return onPost(request);
 		});
@@ -105,12 +123,92 @@ describe("files upload", () => {
 		}
 	});
 
+	it("reports an active upload with its original retry parameters", async () => {
+		onPost = async () => Response.json({ error: { code: "file_in_progress" } }, { status: 409 });
+		const error = await runFiles(["upload", file, "--ttl", "7d"]).catch((cause: Error) => cause.message);
+		const original = new URL(posts[0].url).searchParams;
+		expect(error).toContain("still in progress");
+		expect(error).toContain("--operation-id " + original.get("operationId"));
+		expect(error).toContain("--expires-at " + original.get("retentionExpiresAt"));
+	});
+
 	it("distinguishes changed file contents from other upload conflicts", async () => {
 		const retry = ["upload", file, "--operation-id", id, "--json"];
 		onPost = async () => Response.json({ error: { code: "file_replay_content_mismatch" } }, { status: 409 });
 		await expect(runFiles(retry)).rejects.toThrow("already used to upload different file contents");
 		onPost = async () => new Response("Conflict", { status: 409 });
 		await expect(runFiles(retry)).rejects.toThrow("Upload conflict (HTTP 409)");
+	});
+
+	it("offers every writable copy before transferring bytes, then replaces the selected revision", async () => {
+		onLookup = query => Response.json(query.pageToken
+			? { ...empty, candidates: [candidate] }
+			: { ...empty, candidates: [{ ...candidate, id: second }], nextPageToken: "page2" });
+		const pick = vi.fn(async (title: string, choices: string[]) => {
+			expect(posts).toHaveLength(0);
+			expect(title).toContain("reports/nfl/local.csv");
+			expect(choices).toEqual([expect.stringContaining(second), expect.stringContaining(id), "Keep both"]);
+			expect(choices[1]).toContain("NFL Stats · Agent Artifact");
+			return 1;
+		});
+		const result = await runFiles(["upload", file, "--file-name", "reports/nfl/local.csv", "--agent-identity-id", owner], pick);
+		expect(pick).toHaveBeenCalledOnce();
+		expect(lookups[0]).toEqual({ organizationId: workspace, fileName: "reports/nfl/local.csv", agentIdentityId: owner });
+		expect(lookups[1].pageToken).toBe("page2");
+		expect(posts[0].method).toBe("PUT");
+		const url = new URL(posts[0].url);
+		expect(url.searchParams.get("expectedRevision")).toBe("3");
+		expect(url.searchParams.get("expectedVersionId")).toBe(versionId);
+		expect(url.searchParams.has("retentionExpiresAt")).toBe(false);
+		expect(result).toContain("Replaced reports/nfl/local.csv");
+	});
+
+	it("requires a choice in scripts and JSON mode and checks explicit replacement eligibility", async () => {
+		onLookup = () => Response.json({ ...empty, candidates: [candidate] });
+		const pick = vi.fn(async () => 0);
+		await expect(runFiles(["upload", file, "--json"], pick)).rejects.toThrow("--keep-both");
+		expect(pick).not.toHaveBeenCalled();
+		await expect(runFiles(["upload", file, "--replace", owner])).rejects.toThrow("same path, purpose and owner");
+		await expect(runFiles(["upload", file, "--ttl", "1w", "--replace", id])).rejects.toThrow("keeps the existing expiry");
+		await expect(runFiles(["upload", file], async () => { throw new Error("Upload cancelled."); })).rejects.toThrow("cancelled");
+		expect(posts).toHaveLength(0);
+		await runFiles(["upload", file, "--keep-both", "--json"]);
+		await runFiles(["upload", file, "--replace", id, "--json"]);
+		await runFiles(["upload", file], async () => 1);
+		expect(posts.map(p => p.method)).toEqual(["POST", "PUT", "POST"]);
+	});
+
+	it("requires the next revision and a new version to confirm a replacement", async () => {
+		onLookup = () => Response.json({ ...empty, candidates: [candidate] });
+		for (const receipt of [{ versionId, revision: 4 }, { versionId: nextVersionId, revision: 3 }]) {
+			onPost = async () => Response.json({ id, ...receipt, metadata: {} });
+			await expect(runFiles(["upload", file, "--replace", id])).rejects.toThrow("could not be confirmed");
+		}
+	});
+
+	it("recovers the original create or replacement after a lost reply without asking again", async () => {
+		const args = ["upload", file, "--operation-id", second, "--json"];
+		onLookup = () => Response.json({ ...empty, retry: { replacement: null } });
+		await runFiles(args);
+		await expect(runFiles([...args, "--replace", id])).rejects.toThrow("different upload choice");
+		onLookup = () => Response.json({ ...empty, retry: { replacement: { fileId: id, expectedVersionId: versionId, expectedRevision: 2 } } });
+		await expect(runFiles([...args, "--keep-both"])).rejects.toThrow("different upload choice");
+		await runFiles(args);
+		expect(lookups.every(query => query.operationId === second)).toBe(true);
+		expect(posts.map(p => p.method)).toEqual(["POST", "PUT"]);
+		expect(new URL(posts[1].url).searchParams.get("expectedRevision")).toBe("2");
+		onPost = async () => new Response(null, { status: 409 });
+		await expect(runFiles(args)).rejects.toThrow("Replacement conflict");
+		expect(posts.at(-1)?.method).toBe("PUT");
+	});
+
+	it("stops when the lookup fails or returns invalid or looping results", async () => {
+		for (const response of [() => new Response(null, { status: 503 }), () => Response.json({}),
+			() => Response.json({ ...empty, candidates: [candidate], nextPageToken: "loop" })]) {
+			onLookup = response;
+			await expect(runFiles(["upload", file])).rejects.toThrow();
+		}
+		expect(posts).toHaveLength(0);
 	});
 
 	it("requires a confirmed workspace and reports a rejected upload", async () => {
@@ -128,7 +226,7 @@ describe("files upload", () => {
 		for (const args of [["--ttl", "0h"], ["--ttl", "7d", "--expires-at", "2099-01-01T00:00Z"],
 			["--expires-at", "2099-02-30T00:00Z"], ["--expires-at", "2099-01-01"], ["--expires-at", "2000-01-01T00:00Z"],
 			["--file-name", "../outside"], ["--file-name", "C:\\outside"], ["--operation-id", "invalid"],
-			["--workspace", workspace], ["--purpose", "agent"]]) {
+			["--replace", "bad"], ["--replace", id, "--keep-both"], ["--workspace", workspace], ["--purpose", "agent"]]) {
 			await expect(runFiles(["upload", file, ...args])).rejects.toThrow();
 		}
 		await expect(runFiles(["upload", folder])).rejects.toThrow("regular file");

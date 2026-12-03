@@ -11,12 +11,13 @@
 ### Features
 
 * **cli:** upload a file to the active workspace or an agent identity with `aion files upload` and `aio files upload`
+* **cli:** choose a writable same-name file to replace, or keep both copies, when uploading
 * **files:** accept workspace-relative filenames for direct and prepared artifact uploads
 * **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ### Bug Fixes
 
-* **cli:** report when a file upload reuses an operation ID with different contents
+* **cli:** distinguish an upload still in progress from a retry with different contents
 * **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file
 
 * **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal

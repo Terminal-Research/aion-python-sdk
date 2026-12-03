@@ -58083,10 +58083,10 @@ function formatWorkspaces(workspaces) {
 function resolveWorkspace(account, options2 = {}) {
   if (options2.selector !== void 0) {
     const selector = options2.selector.trim();
-    const isUuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selector);
-    const exactId = account.workspaces.find((item) => isUuid ? item.id.toLowerCase() === selector.toLowerCase() : item.id === selector);
+    const isUuid2 = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selector);
+    const exactId = account.workspaces.find((item) => isUuid2 ? item.id.toLowerCase() === selector.toLowerCase() : item.id === selector);
     if (exactId) return exactId;
-    const matches = isUuid ? [] : account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
+    const matches = isUuid2 ? [] : account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
     if (selector && matches.length === 1) return matches[0];
     if (matches.length > 1) {
       throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is ambiguous. Use an ID: ${formatWorkspaces(matches)}.`, account);
@@ -66691,8 +66691,143 @@ var Mime_default = Mime;
 // node_modules/mime/dist/src/index.js
 var src_default2 = new Mime_default(standard_default, other_default)._freeze();
 
+// src/fileUploadChoice.ts
+import { emitKeypressEvents } from "readline";
+var uuidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+function isUploadRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isUuid(value) {
+  return typeof value === "string" && uuidPattern.test(value);
+}
+function isPositiveInteger(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+function isUploadCandidate(value) {
+  return isUploadRecord(value) && isUuid(value.id) && isUuid(value.versionId) && isPositiveInteger(value.revision) && (value.ownerName === null || typeof value.ownerName === "string") && typeof value.byteSize === "number" && Number.isSafeInteger(value.byteSize) && value.byteSize >= 0 && typeof value.createdAt === "string" && Number.isFinite(Date.parse(value.createdAt));
+}
+function isReplacementTarget(value) {
+  return isUploadRecord(value) && isUuid(value.fileId) && isUuid(value.expectedVersionId) && isPositiveInteger(value.expectedRevision);
+}
+function isUploadOptions(value) {
+  if (!isUploadRecord(value) || !Array.isArray(value.candidates) || !value.candidates.every(isUploadCandidate)) return false;
+  if (value.nextPageToken !== null && (typeof value.nextPageToken !== "string" || !value.nextPageToken)) return false;
+  return value.retry === null || isUploadRecord(value.retry) && (value.retry.replacement === null || isReplacementTarget(value.retry.replacement)) && value.candidates.length === 0 && value.nextPageToken === null;
+}
+async function loadOptions(origin, token, query) {
+  const url = new URL("/files/upload-options", origin);
+  const all = /* @__PURE__ */ new Map();
+  const seen = /* @__PURE__ */ new Set();
+  for (; ; ) {
+    const response = await fetch(url, {
+      method: "POST",
+      body: JSON.stringify(query),
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(3e4)
+    });
+    if (!response.ok) throw new Error(`Could not check this upload destination (HTTP ${response.status}).`);
+    const page = await response.json();
+    if (!isUploadOptions(page)) throw new Error("Invalid response while checking the upload destination.");
+    if (page.retry) return page;
+    for (const copy of page.candidates) all.set(copy.id, copy);
+    if (!page.nextPageToken) return { candidates: [...all.values()], retry: null, nextPageToken: null };
+    if (seen.has(page.nextPageToken)) throw new Error("The server repeated a file search page.");
+    seen.add(page.nextPageToken);
+    query.pageToken = page.nextPageToken;
+  }
+}
+var printable = (value) => value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
+function pickUploadChoice(title, choices) {
+  const input = process.stdin;
+  const output = process.stderr;
+  const wasRaw = input.isRaw;
+  const wasFlowing = input.readableFlowing === true;
+  let selected = choices.length - 1;
+  let digits = "";
+  output.write(`${title}
+${choices.map((label, index) => `${index + 1}. ${label}`).join("\n")}
+`);
+  const draw = () => {
+    output.clearLine(0);
+    output.cursorTo(0);
+    const number = digits || String(selected + 1);
+    const index = Number(number) - 1;
+    const action = index === choices.length - 1 ? "Keep both" : choices[index] ? "Replace" : "";
+    output.write(`\u2191/\u2193 or number, Enter to confirm, Esc to cancel [${number}] ${action}`);
+  };
+  return new Promise((resolve3, reject) => {
+    const finish = (index) => {
+      input.off("keypress", keypress);
+      input.off("end", cancel);
+      input.off("close", cancel);
+      input.setRawMode(Boolean(wasRaw));
+      if (!wasFlowing) input.pause();
+      output.write("\n");
+      if (index === void 0) reject(new Error("Upload cancelled."));
+      else resolve3(index);
+    };
+    const cancel = () => finish();
+    const keypress = (text, key) => {
+      if (key.name === "escape" || key.ctrl && (key.name === "c" || key.name === "d")) return cancel();
+      if (key.name === "return" || key.name === "enter") {
+        const index = digits ? Number(digits) - 1 : selected;
+        if (index >= 0 && index < choices.length) return finish(index);
+        digits = "";
+      } else if (key.name === "up" || key.name === "down") {
+        selected = (selected + (key.name === "up" ? -1 : 1) + choices.length) % choices.length;
+        digits = "";
+      } else if (text && /^\d$/.test(text)) {
+        digits = digits.length < String(choices.length).length ? digits + text : text;
+      } else if (key.name === "backspace") digits = digits.slice(0, -1);
+      draw();
+    };
+    emitKeypressEvents(input);
+    input.setRawMode(true);
+    input.on("keypress", keypress);
+    input.once("end", cancel);
+    input.once("close", cancel);
+    input.resume();
+    draw();
+  });
+}
+async function chooseUploadDestination(input, pick) {
+  const { origin, token, organizationId, fileName, agentIdentityId, operationId, keepBoth, replaceId } = input;
+  if (keepBoth && !operationId) return null;
+  const query = { organizationId, fileName };
+  if (agentIdentityId) query.agentIdentityId = agentIdentityId;
+  if (operationId) query.operationId = operationId;
+  const { candidates, retry } = await loadOptions(origin, token, query);
+  if (retry) {
+    const target = retry.replacement;
+    if (keepBoth && target || replaceId && target?.fileId !== replaceId) {
+      throw new Error("This operation ID was already used for a different upload choice.");
+    }
+    return target;
+  }
+  if (keepBoth) return null;
+  let selected;
+  if (replaceId) {
+    selected = candidates.find((copy) => copy.id === replaceId);
+    if (!selected) throw new Error("--replace requires a writable file with the same path, purpose and owner in this workspace.");
+  } else if (candidates.length) {
+    const purpose = agentIdentityId ? "Agent Artifact" : "Organization Artifact";
+    const labels = candidates.map((copy) => {
+      const owner = printable(copy.ownerName || agentIdentityId || organizationId);
+      const created = new Date(copy.createdAt).toISOString().slice(0, 19).replace("T", " ");
+      return `Replace ${owner} \xB7 ${purpose} \xB7 revision ${copy.revision} \xB7 ${copy.byteSize} bytes \xB7 ${created} UTC \xB7 ${copy.id}`;
+    });
+    const title = `A file already exists at ${printable(fileName)}.`;
+    if (!pick) throw new Error([title, ...labels, "Use --replace FILE_ID to replace a copy or --keep-both to create another."].join("\n"));
+    const index = await pick(title, [...labels, "Keep both"]);
+    if (index === candidates.length) return null;
+    selected = candidates[index];
+    if (!selected) throw new Error("Invalid upload selection.");
+  }
+  return selected ? { fileId: selected.id, expectedVersionId: selected.versionId, expectedRevision: selected.revision } : null;
+}
+
 // src/files.ts
-var uuid2 = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 var units = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5 };
 function uploadHelp(command) {
   return `Usage: ${command} files upload PATH [options]
@@ -66700,6 +66835,8 @@ function uploadHelp(command) {
 Upload one local file to the active workspace.
 
   --file-name NAME         Destination name or folder/name (default: local filename)
+  --keep-both              Create another file when the destination already exists
+  --replace FILE_ID        Replace this matching file and retain its expiry
   --tag TAG                Add a tag (repeatable)
   --agent-identity-id ID   Assign ownership to this agent identity (default: workspace)
   --ttl DURATION           Retain for a positive number of seconds, minutes, hours, days or weeks (e.g. 7d)
@@ -66736,17 +66873,19 @@ function destinationName(path8, override) {
   return name;
 }
 function isUploadReceipt(result, timed) {
-  if (!result || typeof result.id !== "string" || !uuid2.test(result.id) || typeof result.versionId !== "string" || !uuid2.test(result.versionId) || typeof result.revision !== "number" || !Number.isSafeInteger(result.revision) || result.revision < 1 || typeof result.metadata !== "object" || !result.metadata || Array.isArray(result.metadata)) return false;
+  if (!result || typeof result.id !== "string" || !uuidPattern.test(result.id) || typeof result.versionId !== "string" || !uuidPattern.test(result.versionId) || typeof result.revision !== "number" || !Number.isSafeInteger(result.revision) || result.revision < 1 || typeof result.metadata !== "object" || !result.metadata || Array.isArray(result.metadata)) return false;
   const expiry = result.metadata.retentionExpiresAt;
   return expiry == null ? !timed : typeof expiry === "string" && Number.isFinite(Date.parse(expiry));
 }
-async function runFiles(argv) {
+async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY ? pickUploadChoice : void 0) {
   const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
   const [action, ...rest] = argv;
   if (!action || action === "--help" || action === "-h") return uploadHelp(command);
   if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
   const { values, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
     "file-name": { type: "string" },
+    "keep-both": { type: "boolean" },
+    replace: { type: "string" },
     tag: { type: "string", multiple: true },
     "agent-identity-id": { type: "string" },
     ttl: { type: "string" },
@@ -66760,8 +66899,10 @@ async function runFiles(argv) {
   const [path8] = positionals;
   const agentId = values["agent-identity-id"];
   const operationId = values["operation-id"] ?? randomUUID8();
-  if (agentId !== void 0 && !uuid2.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
-  if (!uuid2.test(operationId)) throw new Error("--operation-id requires a UUID.");
+  if (values["keep-both"] && values.replace !== void 0) throw new Error("Choose either --keep-both or --replace FILE_ID.");
+  if (values.replace !== void 0 && !uuidPattern.test(values.replace)) throw new Error("--replace requires a file UUID.");
+  if (agentId !== void 0 && !uuidPattern.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
+  if (!uuidPattern.test(operationId)) throw new Error("--operation-id requires a UUID.");
   const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
   const name = destinationName(path8, values["file-name"]);
   if (!(await stat2(path8)).isFile()) throw new Error("PATH must be a regular file.");
@@ -66778,9 +66919,25 @@ async function runFiles(argv) {
     graphQLUrl: getGraphQLHttpUrl(environmentId, controlPlaneOrigin),
     fetchImpl: (url2, init) => fetch(url2, { ...init, redirect: "error" })
   });
-  if (!workspace || !uuid2.test(workspace)) throw new Error(`Select an active workspace with ${command} workspace before uploading.`);
-  const url = new URL("/files", origin);
-  url.search = new URLSearchParams({
+  if (!workspace || !uuidPattern.test(workspace)) throw new Error(`Select an active workspace with ${command} workspace before uploading.`);
+  const target = await chooseUploadDestination({
+    origin,
+    token,
+    organizationId: workspace,
+    fileName: name,
+    agentIdentityId: agentId,
+    operationId: values["operation-id"],
+    replaceId: values.replace?.toLowerCase(),
+    keepBoth: values["keep-both"]
+  }, values.json ? void 0 : pick);
+  if (target && expiresAt) throw new Error("Replacement keeps the existing expiry. Omit --ttl or --expires-at to replace, or use --keep-both to create a new file.");
+  const url = new URL(target ? `/files/${target.fileId}` : "/files", origin);
+  url.search = new URLSearchParams(target ? {
+    operationId,
+    byteSize: String(file.size),
+    expectedVersionId: target.expectedVersionId,
+    expectedRevision: String(target.expectedRevision)
+  } : {
     organizationId: workspace,
     purpose: agentId ? "AgentArtifact" : "OrganizationArtifact",
     operationId,
@@ -66791,12 +66948,12 @@ async function runFiles(argv) {
   const body = new FormData();
   body.append("metadata", new Blob([JSON.stringify({ fileName: name, tags: values.tag })], { type: "application/json" }), "");
   body.append("file", file, name.split("/").at(-1));
-  const retry = `Retry the same upload in workspace ${workspace} with --operation-id ${operationId}` + (expiresAt ? ` and --expires-at ${expiresAt} in place of any --ttl.` : ".");
+  const retry = `Retry under the same login in workspace ${workspace} with --operation-id ${operationId}` + (expiresAt ? ` and --expires-at ${expiresAt} in place of any --ttl.` : ".");
   const uncertain = `The upload could not be confirmed. ${retry}`;
   let response;
   try {
     response = await fetch(url, {
-      method: "POST",
+      method: target ? "PUT" : "POST",
       headers: { Authorization: `Bearer ${token}` },
       body,
       redirect: "error",
@@ -66811,16 +66968,20 @@ async function runFiles(argv) {
     if (response.status === 413) throw new Error("The file exceeds the server's upload size limit (HTTP 413).");
     if (response.status === 409) {
       const failure = await response.json().catch(() => null);
+      if (failure?.error?.code === "file_in_progress") {
+        throw new Error(`The upload is still in progress (HTTP 409). Wait for it to finish. ${retry}`);
+      }
       if (failure?.error?.code === "file_replay_content_mismatch") {
         throw new Error("This operation ID was already used to upload different file contents (HTTP 409).");
       }
+      if (target) throw new Error("Replacement conflict (HTTP 409). Check the file\u2019s current revision and your original upload parameters before retrying.");
       throw new Error("Upload conflict (HTTP 409). Check the original file, owner, metadata and absolute expiry before retrying this operation ID.");
     }
     if (response.status === 400) throw new Error("File upload rejected (HTTP 400). Check the destination name, tags and expiry.");
     throw new Error(`File upload rejected (HTTP ${response.status}).`);
   }
   const result = await response.json().catch(() => null);
-  if (!isUploadReceipt(result, expiresAt !== void 0)) {
+  if (!isUploadReceipt(result, expiresAt !== void 0) || target && (result.id !== target.fileId || result.revision !== target.expectedRevision + 1 || result.versionId === target.expectedVersionId)) {
     throw new Error(uncertain);
   }
   const receipt = {
@@ -66832,7 +66993,7 @@ async function runFiles(argv) {
   };
   if (values.json) return JSON.stringify(receipt);
   return [
-    `Uploaded ${name} to workspace ${workspace}.`,
+    `${target ? "Replaced" : "Uploaded"} ${name} to workspace ${workspace}.`,
     `Owner: ${agentId ?? "Workspace"}`,
     receipt.versionUrl,
     `Expires: ${receipt.retentionExpiresAt ?? "Until deleted"}`

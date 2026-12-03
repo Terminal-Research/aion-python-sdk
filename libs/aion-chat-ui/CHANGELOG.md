@@ -12,11 +12,12 @@
 ### Features
 
 * upload a local file to the active workspace or an agent identity with `aio files upload`
+* choose a writable same-name file to replace, or keep both copies, when uploading
 * list workspaces and switch the active login by name or UUID with `aio workspace` or `/workspace` in chat
 
 ### Bug Fixes
 
-* report when a file upload reuses an operation ID with different contents
+* distinguish an upload still in progress from a retry with different contents
 * check the active login before sending to a hosted agent after a workspace switch in another terminal
 * preserve a skill's release pin when another host uses the same installation directory
 
