@@ -86,6 +86,7 @@ describe("sessionLogger", () => {
 			}),
 			nested: {
 				refreshToken: "refresh-token-value",
+				usageAttribution: "signed-carrier",
 				url: "https://example.test/path?access_token=secret"
 			},
 			message: "Authorization: Bearer inline-token",
@@ -99,6 +100,7 @@ describe("sessionLogger", () => {
 		});
 		expect(sanitized.nested).toEqual({
 			refreshToken: "[REDACTED]",
+			usageAttribution: "[REDACTED]",
 			url: "https://example.test/path?access_token=[REDACTED]"
 		});
 		expect(sanitized.message).toBe("Authorization: Bearer [REDACTED]");

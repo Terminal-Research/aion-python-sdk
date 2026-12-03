@@ -59146,7 +59146,7 @@ function logLevelForEnvironment(environmentId) {
   return environmentId === "production" ? "warn" : "debug";
 }
 function isSensitiveKey(key) {
-  return /authorization|cookie|token|secret|password|keyring/iu.test(key);
+  return /authorization|cookie|token|secret|password|keyring|usage[-_]?attribution/iu.test(key);
 }
 function redactString(value) {
   const redacted = value.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/giu, `Bearer ${REDACTED}`).replace(/([?&](?:access|refresh)?_?token=)[^&\s]+/giu, `$1${REDACTED}`).replace(/((?:access|refresh)_token=)[^&\s]+/giu, `$1${REDACTED}`);
@@ -64958,8 +64958,8 @@ function unzipSync(data, opts) {
 var installableSkillMatches = (
   /* GraphQL */
   `
-	query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
-		installableSkillMatches(name: $name, offset: $offset, limit: $limit) {
+	query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!, $usageAttribution: String) {
+		installableSkillMatches(name: $name, offset: $offset, limit: $limit, usageAttribution: $usageAttribution) {
 			items { id organizationId organizationName publisherId publisher { name handle }
 				canonicalName displayName releaseId sourcePath }
 			hasMore
@@ -64970,8 +64970,8 @@ var installableSkillMatches = (
 var installableSkill = (
   /* GraphQL */
   `
-	query InstallableSkill($skillId: ID!) {
-		installableSkill(skillId: $skillId) {
+	query InstallableSkill($skillId: ID!, $usageAttribution: String) {
+		installableSkill(skillId: $skillId, usageAttribution: $usageAttribution) {
 			id organizationId organizationName publisherId publisher { name handle }
 			canonicalName displayName releaseId sourcePath
 		}
@@ -64981,8 +64981,8 @@ var installableSkill = (
 var installableSkillRelease = (
   /* GraphQL */
   `
-	query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
-		installableSkillRelease(skillId: $skillId, releaseId: $releaseId) {
+	query InstallableSkillRelease($skillId: ID!, $releaseId: ID!, $usageAttribution: String) {
+		installableSkillRelease(skillId: $skillId, releaseId: $releaseId, usageAttribution: $usageAttribution) {
 			id skillId name
 			archive { byteSize sha256 }
 			members { path byteSize sha256 executable }
@@ -64993,17 +64993,23 @@ var installableSkillRelease = (
 var reportSkillInstallation = (
   /* GraphQL */
   `
-	mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!) {
-		reportSkillInstallation(skillId: $skillId, releaseId: $releaseId, operationId: $operationId, occurredAt: $occurredAt)
+	mutation ReportSkillInstallation(
+		$skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!, $usageAttribution: String
+	) {
+		reportSkillInstallation(skillId: $skillId, releaseId: $releaseId,
+			operationId: $operationId, occurredAt: $occurredAt, usageAttribution: $usageAttribution)
 	}
 `
 );
 var fileUploadOptions = (
   /* GraphQL */
   `
-	query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String) {
+	query FileUploadOptions(
+		$organizationId: ID!, $fileName: String!, $agentIdentityId: ID,
+		$operationId: ID, $pageToken: String, $usageAttribution: String
+	) {
 		fileUploadOptions(organizationId: $organizationId, fileName: $fileName, agentIdentityId: $agentIdentityId,
-			operationId: $operationId, pageToken: $pageToken) {
+			operationId: $operationId, pageToken: $pageToken, usageAttribution: $usageAttribution) {
 			candidates { id versionId revision ownerName byteSize createdAt }
 			nextPageToken
 			retry { replacement { fileId expectedVersionId expectedRevision } }

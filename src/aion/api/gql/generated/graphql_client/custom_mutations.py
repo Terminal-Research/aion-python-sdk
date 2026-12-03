@@ -28,7 +28,13 @@ class Mutation:
 
     @classmethod
     def report_skill_installation(
-        cls, skill_id: str, release_id: str, operation_id: str, occurred_at: Any
+        cls,
+        skill_id: str,
+        release_id: str,
+        operation_id: str,
+        occurred_at: Any,
+        *,
+        usage_attribution: Optional[str] = None,
     ) -> GraphQLField:
         """Record a completed skill installation, including an idempotent retry."""
         arguments: dict[str, dict[str, Any]] = {
@@ -36,6 +42,7 @@ class Mutation:
             "releaseId": {"type": "ID!", "value": release_id},
             "operationId": {"type": "ID!", "value": operation_id},
             "occurredAt": {"type": "OffsetDateTime!", "value": occurred_at},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
         }
         cleared_arguments = {
             key: value for key, value in arguments.items() if value["value"] is not None

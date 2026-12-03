@@ -3,8 +3,8 @@ import { getGraphQLHttpUrlForBaseUrl } from "../environment.js";
 import { executeGraphQL } from "./client.js";
 
 export const installableSkillMatches = /* GraphQL */ `
-	query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
-		installableSkillMatches(name: $name, offset: $offset, limit: $limit) {
+	query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!, $usageAttribution: String) {
+		installableSkillMatches(name: $name, offset: $offset, limit: $limit, usageAttribution: $usageAttribution) {
 			items { id organizationId organizationName publisherId publisher { name handle }
 				canonicalName displayName releaseId sourcePath }
 			hasMore
@@ -13,8 +13,8 @@ export const installableSkillMatches = /* GraphQL */ `
 `;
 
 export const installableSkill = /* GraphQL */ `
-	query InstallableSkill($skillId: ID!) {
-		installableSkill(skillId: $skillId) {
+	query InstallableSkill($skillId: ID!, $usageAttribution: String) {
+		installableSkill(skillId: $skillId, usageAttribution: $usageAttribution) {
 			id organizationId organizationName publisherId publisher { name handle }
 			canonicalName displayName releaseId sourcePath
 		}
@@ -22,8 +22,8 @@ export const installableSkill = /* GraphQL */ `
 `;
 
 export const installableSkillRelease = /* GraphQL */ `
-	query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
-		installableSkillRelease(skillId: $skillId, releaseId: $releaseId) {
+	query InstallableSkillRelease($skillId: ID!, $releaseId: ID!, $usageAttribution: String) {
+		installableSkillRelease(skillId: $skillId, releaseId: $releaseId, usageAttribution: $usageAttribution) {
 			id skillId name
 			archive { byteSize sha256 }
 			members { path byteSize sha256 executable }
@@ -32,15 +32,21 @@ export const installableSkillRelease = /* GraphQL */ `
 `;
 
 export const reportSkillInstallation = /* GraphQL */ `
-	mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!) {
-		reportSkillInstallation(skillId: $skillId, releaseId: $releaseId, operationId: $operationId, occurredAt: $occurredAt)
+	mutation ReportSkillInstallation(
+		$skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!, $usageAttribution: String
+	) {
+		reportSkillInstallation(skillId: $skillId, releaseId: $releaseId,
+			operationId: $operationId, occurredAt: $occurredAt, usageAttribution: $usageAttribution)
 	}
 `;
 
 export const fileUploadOptions = /* GraphQL */ `
-	query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String) {
+	query FileUploadOptions(
+		$organizationId: ID!, $fileName: String!, $agentIdentityId: ID,
+		$operationId: ID, $pageToken: String, $usageAttribution: String
+	) {
 		fileUploadOptions(organizationId: $organizationId, fileName: $fileName, agentIdentityId: $agentIdentityId,
-			operationId: $operationId, pageToken: $pageToken) {
+			operationId: $operationId, pageToken: $pageToken, usageAttribution: $usageAttribution) {
 			candidates { id versionId revision ownerName byteSize createdAt }
 			nextPageToken
 			retry { replacement { fileId expectedVersionId expectedRevision } }

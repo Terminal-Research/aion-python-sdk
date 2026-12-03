@@ -4,6 +4,7 @@
 from collections.abc import AsyncIterator
 from typing import Any, Optional, Union
 
+from aion.api.gql.transport import AionGraphQLTransport
 from graphql import (
     DocumentNode,
     NamedTypeNode,
@@ -18,7 +19,6 @@ from graphql import (
 )
 
 from .a_2_a_stream import A2AStream
-from .async_base_client_open_telemetry import AsyncBaseClientOpenTelemetry
 from .base_model import UNSET, UnsetType
 from .base_operation import GraphQLField
 from .chat_completion_stream import ChatCompletionStream
@@ -50,7 +50,7 @@ def gql(q: str) -> str:
     return q
 
 
-class GqlClient(AsyncBaseClientOpenTelemetry):
+class GqlClient(AionGraphQLTransport):
     async def chat_completion_stream(
         self,
         request: ChatCompletionRequestInput,
@@ -103,9 +103,19 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
             yield VersionLogs.model_validate(data)
 
     async def installable_skill_matches(
-        self, name: str, offset: int, limit: int, **kwargs: Any
+        self,
+        name: str,
+        offset: int,
+        limit: int,
+        usage_attribution: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
     ) -> InstallableSkillMatches:
-        variables: dict[str, object] = {"name": name, "offset": offset, "limit": limit}
+        variables: dict[str, object] = {
+            "name": name,
+            "offset": offset,
+            "limit": limit,
+            "usageAttribution": usage_attribution,
+        }
         response = await self.execute(
             query=INSTALLABLE_SKILL_MATCHES_GQL,
             operation_name="InstallableSkillMatches",
@@ -115,8 +125,16 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
         data = self.get_data(response)
         return InstallableSkillMatches.model_validate(data)
 
-    async def installable_skill(self, skill_id: str, **kwargs: Any) -> InstallableSkill:
-        variables: dict[str, object] = {"skillId": skill_id}
+    async def installable_skill(
+        self,
+        skill_id: str,
+        usage_attribution: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> InstallableSkill:
+        variables: dict[str, object] = {
+            "skillId": skill_id,
+            "usageAttribution": usage_attribution,
+        }
         response = await self.execute(
             query=INSTALLABLE_SKILL_GQL,
             operation_name="InstallableSkill",
@@ -127,9 +145,17 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
         return InstallableSkill.model_validate(data)
 
     async def installable_skill_release(
-        self, skill_id: str, release_id: str, **kwargs: Any
+        self,
+        skill_id: str,
+        release_id: str,
+        usage_attribution: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
     ) -> InstallableSkillRelease:
-        variables: dict[str, object] = {"skillId": skill_id, "releaseId": release_id}
+        variables: dict[str, object] = {
+            "skillId": skill_id,
+            "releaseId": release_id,
+            "usageAttribution": usage_attribution,
+        }
         response = await self.execute(
             query=INSTALLABLE_SKILL_RELEASE_GQL,
             operation_name="InstallableSkillRelease",
@@ -145,6 +171,7 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
         release_id: str,
         operation_id: str,
         occurred_at: Any,
+        usage_attribution: Union[Optional[str], UnsetType] = UNSET,
         **kwargs: Any,
     ) -> ReportSkillInstallation:
         variables: dict[str, object] = {
@@ -152,6 +179,7 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
             "releaseId": release_id,
             "operationId": operation_id,
             "occurredAt": occurred_at,
+            "usageAttribution": usage_attribution,
         }
         response = await self.execute(
             query=REPORT_SKILL_INSTALLATION_GQL,
@@ -169,6 +197,7 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
         agent_identity_id: Union[Optional[str], UnsetType] = UNSET,
         operation_id: Union[Optional[str], UnsetType] = UNSET,
         page_token: Union[Optional[str], UnsetType] = UNSET,
+        usage_attribution: Union[Optional[str], UnsetType] = UNSET,
         **kwargs: Any,
     ) -> FileUploadOptions:
         variables: dict[str, object] = {
@@ -177,6 +206,7 @@ class GqlClient(AsyncBaseClientOpenTelemetry):
             "agentIdentityId": agent_identity_id,
             "operationId": operation_id,
             "pageToken": page_token,
+            "usageAttribution": usage_attribution,
         }
         response = await self.execute(
             query=FILE_UPLOAD_OPTIONS_GQL,

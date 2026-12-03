@@ -25,13 +25,13 @@ from aion.api import AionFileClient, CapabilitySubject
 from aion.api.gql.client import AionGqlClient
 from aion.api.gql.generated.graphql_client import (
     A2AJsonRpcRequestGQLInput, A2AServiceParameterGQLInput,
-    A2AServiceParametersGQLInput,
+    A2AServiceParametersGQLInput, GqlClient, REPORT_SKILL_INSTALLATION_GQL,
 )
 from aion.api.model_service_client import _aion_model_async_http_client
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, USAGE_ATTRIBUTION_EXTENSION_URI_V1
-from aion.core.exceptions import AionDaemonIdentityRequired
+from aion.core.exceptions import AionAuthenticationError, AionDaemonIdentityRequired
 from aion.core.principal import Principal
-from aion.core.runtime.context import AionRuntimeContext, AionRuntimeContextRegistry
+from aion.core.runtime.context import AionRuntimeContext, AionRuntimeContextRegistry, ForwardedAttribution
 from aion.mcp import aion_mcp_endpoint
 from aion.server.agent.execution.context.providers import RequestScopeRuntimeContextProvider
 from aion.server.agent.execution.scope import init_execution_scope, clear_execution_scope
@@ -49,7 +49,7 @@ class VersionToken:
 @pytest.fixture
 def api():
     app = FastAPI()
-    state = SimpleNamespace(requests=[], subscriptions=[], failure=False,
+    state = SimpleNamespace(requests=[], subscriptions=[], catalog=[], failure=False,
                             stream_error=False, grant_number=0, content=b"")
     details = {"code": "daemon_identity_required", "resourceType": "Deployment",
                "resourceId": "deployment-1", "retryable": False}
@@ -58,6 +58,11 @@ def api():
     async def callback(request: Request, path: str):
         await request.body()
         state.requests.append((path, dict(request.headers)))
+        if path == "graphql":
+            payload = await request.json()
+            assert payload["operationName"] == "ReportSkillInstallation"
+            state.catalog.append(("http", request.headers.get(AION_USAGE_ATTRIBUTION_HEADER), payload["variables"]))
+            return {"data": {"reportSkillInstallation": True}}
         if state.stream_error:
             async def events():
                 error = {"message": "Select a daemon", "type": "configuration_error",
@@ -99,6 +104,13 @@ def api():
         state.subscriptions.append(
             (ws.query_params.get("token"), subscribe["payload"]["variables"])
         )
+        if subscribe["payload"]["operationName"] == "ReportSkillInstallation":
+            state.catalog.append(("ws", ws.headers.get(AION_USAGE_ATTRIBUTION_HEADER), subscribe["payload"]["variables"]))
+            await ws.send_json({"type": "next", "id": subscribe["id"],
+                                "payload": {"data": {"reportSkillInstallation": True}}})
+            await ws.send_json({"type": "complete", "id": subscribe["id"]})
+            await ws.close()
+            return
         result = (
             {"__typename": "A2AJsonRpcErrorResponseGQL", "errorId": "test",
              "error": {"code": 1100, "message": "Assign a daemon", "data": details}}
@@ -155,6 +167,77 @@ async def gql_client(api):
     )
     await client.initialize()
     return client
+
+
+async def test_catalog_attribution_is_operation_scoped_on_http_and_websocket(api):
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    provider = TracerProvider()
+    exporter = InMemorySpanExporter()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    client = (await gql_client(api)).client
+    client.tracer = provider.get_tracer("catalog-test")
+    occurred = "2026-12-03T00:00:00Z"
+
+    async def send(operation, carrier):
+        AionRuntimeContextRegistry.set_current_context(AionRuntimeContext(
+            callback_attribution=ForwardedAttribution(carrier) if carrier else None))
+        result = await client.report_skill_installation("skill", "release", operation, occurred)
+        assert result.report_skill_installation
+        variables = {"skillId": "skill", "releaseId": "release",
+                     "operationId": operation, "occurredAt": occurred}
+        received = [item async for item in client.execute_ws(
+            REPORT_SKILL_INSTALLATION_GQL, "ReportSkillInstallation", variables)]
+        assert received == [{"reportSkillInstallation": True}]
+
+    try:
+        await asyncio.gather(send("one", "signed-one"), send("two", "signed-two"), send("self", None))
+        for transport in ("http", "ws"):
+            calls = [(header, variables) for kind, header, variables in api.catalog if kind == transport]
+            assert len(calls) == 3 and all(header is None for header, _ in calls)
+            assert {v["operationId"]: v.get("usageAttribution") for _, v in calls} == {
+                "one": "signed-one", "two": "signed-two", "self": None,
+            }
+        spans = exporter.get_finished_spans()
+        assert spans
+        assert all("signed-one" not in span.to_json() and "signed-two" not in span.to_json() for span in spans)
+    finally:
+        await client.http_client.aclose()
+        provider.shutdown()
+
+
+async def test_catalog_preserves_explicit_http_headers_and_rejects_conflicts(api):
+    client = (await gql_client(api)).client
+    AionRuntimeContextRegistry.set_current_context(AionRuntimeContext(
+        callback_attribution=ForwardedAttribution("signed-one")))
+    args = ("skill", "release", "op", "2026-12-03T00:00:00Z")
+    headers = {AION_USAGE_ATTRIBUTION_HEADER: "signed-one"}
+    try:
+        await client.report_skill_installation(*args, headers=headers)
+        with pytest.raises(AionAuthenticationError):
+            await client.report_skill_installation(*args, headers=headers, usage_attribution="signed-one")
+        with pytest.raises(AionAuthenticationError):
+            await client.report_skill_installation(*args, usage_attribution="signed-other")
+        with pytest.raises(AionAuthenticationError):
+            await client.report_skill_installation(*args, usage_attribution="  ")
+        with pytest.raises(AionAuthenticationError):
+            await anext(client.execute_ws(REPORT_SKILL_INSTALLATION_GQL, additional_headers=headers))
+        client.ws_connection_init_payload = {"headers": headers}
+        with pytest.raises(AionAuthenticationError):
+            await anext(client.execute_ws(REPORT_SKILL_INSTALLATION_GQL))
+        assert not api.subscriptions
+        assert len(api.catalog) == 1
+        assert api.catalog[0][1] == "signed-one" and "usageAttribution" not in api.catalog[0][2]
+        # A separately constructed client can talk to another server during a turn.
+        async with GqlClient(url=api.url + "/graphql") as raw:
+            await raw.report_skill_installation(*args)
+            await raw.report_skill_installation(*args, usage_attribution="explicit")
+        assert "usageAttribution" not in api.catalog[1][2]
+        assert api.catalog[2][2]["usageAttribution"] == "explicit"
+    finally:
+        await client.http_client.aclose()
 
 
 async def test_artifact_delivery_and_explicit_fresh_grant_over_real_http(api):

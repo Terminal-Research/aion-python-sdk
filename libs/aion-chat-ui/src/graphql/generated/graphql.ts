@@ -77,6 +77,7 @@ export type InstallableSkillMatchesQueryVariables = Exact<{
   name: string;
   offset: number;
   limit: number;
+  usageAttribution?: string | null | undefined;
 }>;
 
 
@@ -84,6 +85,7 @@ export type InstallableSkillMatchesQuery = { installableSkillMatches: { hasMore:
 
 export type InstallableSkillQueryVariables = Exact<{
   skillId: string | number;
+  usageAttribution?: string | null | undefined;
 }>;
 
 
@@ -92,6 +94,7 @@ export type InstallableSkillQuery = { installableSkill: { id: string, organizati
 export type InstallableSkillReleaseQueryVariables = Exact<{
   skillId: string | number;
   releaseId: string | number;
+  usageAttribution?: string | null | undefined;
 }>;
 
 
@@ -102,6 +105,7 @@ export type ReportSkillInstallationMutationVariables = Exact<{
   releaseId: string | number;
   operationId: string | number;
   occurredAt: string;
+  usageAttribution?: string | null | undefined;
 }>;
 
 
@@ -113,6 +117,7 @@ export type FileUploadOptionsQueryVariables = Exact<{
   agentIdentityId?: string | number | null | undefined;
   operationId?: string | number | null | undefined;
   pageToken?: string | null | undefined;
+  usageAttribution?: string | null | undefined;
 }>;
 
 

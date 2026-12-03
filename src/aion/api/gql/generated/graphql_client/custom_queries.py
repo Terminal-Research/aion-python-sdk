@@ -34,6 +34,7 @@ class Query:
         agent_identity_id: Optional[str] = None,
         operation_id: Optional[str] = None,
         page_token: Optional[str] = None,
+        usage_attribution: Optional[str] = None,
     ) -> FileUploadOptionsFields:
         """Find writable file replacements or the destination of an upload retry."""
         arguments: dict[str, dict[str, Any]] = {
@@ -42,6 +43,7 @@ class Query:
             "agentIdentityId": {"type": "ID", "value": agent_identity_id},
             "operationId": {"type": "ID", "value": operation_id},
             "pageToken": {"type": "String", "value": page_token},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
         }
         cleared_arguments = {
             key: value for key, value in arguments.items() if value["value"] is not None
@@ -52,13 +54,19 @@ class Query:
 
     @classmethod
     def installable_skill_matches(
-        cls, name: str, *, offset: Optional[int] = None, limit: Optional[int] = None
+        cls,
+        name: str,
+        *,
+        offset: Optional[int] = None,
+        limit: Optional[int] = None,
+        usage_attribution: Optional[str] = None,
     ) -> SkillCatalogPageGQLFields:
         """Resolve an exact skill name for installation in the authenticated workspace."""
         arguments: dict[str, dict[str, Any]] = {
             "name": {"type": "String!", "value": name},
             "offset": {"type": "Int", "value": offset},
             "limit": {"type": "Int", "value": limit},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
         }
         cleared_arguments = {
             key: value for key, value in arguments.items() if value["value"] is not None
@@ -68,10 +76,13 @@ class Query:
         )
 
     @classmethod
-    def installable_skill(cls, skill_id: str) -> SkillCatalogEntryGQLFields:
+    def installable_skill(
+        cls, skill_id: str, *, usage_attribution: Optional[str] = None
+    ) -> SkillCatalogEntryGQLFields:
         """Read the installable head of a skill by ID."""
         arguments: dict[str, dict[str, Any]] = {
-            "skillId": {"type": "ID!", "value": skill_id}
+            "skillId": {"type": "ID!", "value": skill_id},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
         }
         cleared_arguments = {
             key: value for key, value in arguments.items() if value["value"] is not None
@@ -82,12 +93,13 @@ class Query:
 
     @classmethod
     def installable_skill_release(
-        cls, skill_id: str, release_id: str
+        cls, skill_id: str, release_id: str, *, usage_attribution: Optional[str] = None
     ) -> SkillReleaseGQLFields:
         """Read the pinned manifest for an eligible skill installation."""
         arguments: dict[str, dict[str, Any]] = {
             "skillId": {"type": "ID!", "value": skill_id},
             "releaseId": {"type": "ID!", "value": release_id},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
         }
         cleared_arguments = {
             key: value for key, value in arguments.items() if value["value"] is not None

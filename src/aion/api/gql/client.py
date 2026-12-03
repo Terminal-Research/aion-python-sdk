@@ -209,6 +209,7 @@ class AionGqlClient:
             # authentication call that precedes it already allows.
             http_client=httpx.AsyncClient(timeout=DEFAULT_HTTP_TIMEOUT_SECONDS),
         )
+        self.client._forward_request_attribution = True
 
     async def chat_completion_stream(
         self,

@@ -84,7 +84,7 @@ export function logLevelForEnvironment(
 }
 
 function isSensitiveKey(key: string): boolean {
-	return /authorization|cookie|token|secret|password|keyring/iu.test(key);
+	return /authorization|cookie|token|secret|password|keyring|usage[-_]?attribution/iu.test(key);
 }
 
 function redactString(value: string): string {

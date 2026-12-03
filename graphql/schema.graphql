@@ -308,7 +308,7 @@ type Mutations {
   "Registers behavior metadata for a deployment version. Runtime metadata is resolved according to the deployment type."
   registerVersion("Identifier of the version being registered. This is required when authenticating as a User. When authenticating as a Version, this query will only register the Version connected to your credentials." versionId: ID, "Startup attempt claimed by a hosted runtime. This identifies the caller attempt; the control plane independently verifies runtime responses before accepting strict lifecycle registration." runtimeAttemptId: ID): [AgentBehavior!]
   "Record a completed skill installation, including an idempotent retry."
-  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!): Boolean
+  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean
 }
 
 type PromptTokensDetails {
@@ -320,13 +320,13 @@ type Queries {
   "Resolves the authenticated Version identifier when the supplied client id belongs to it."
   versionIdByClientId("Client identifier to resolve" clientId: ID!): ID @auth(subjectType: "Version")
   "Find writable file replacements or the destination of an upload retry."
-  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String): FileUploadOptions
+  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
   "Resolve an exact skill name for installation in the authenticated workspace."
-  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int): SkillCatalogPageGQL
+  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL
   "Read the installable head of a skill by ID."
-  installableSkill("Stable skill ID." skillId: ID!): SkillCatalogEntryGQL
+  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL
   "Read the pinned manifest for an eligible skill installation."
-  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!): SkillReleaseGQL
+  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL
 }
 
 "Catalog metadata visible in the selected workspace."

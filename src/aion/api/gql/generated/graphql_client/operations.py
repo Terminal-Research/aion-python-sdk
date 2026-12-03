@@ -79,8 +79,13 @@ subscription VersionLogs($startTime: OffsetDateTime!) {
 """
 
 INSTALLABLE_SKILL_MATCHES_GQL = """
-query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
-  installableSkillMatches(name: $name, offset: $offset, limit: $limit) {
+query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!, $usageAttribution: String) {
+  installableSkillMatches(
+    name: $name
+    offset: $offset
+    limit: $limit
+    usageAttribution: $usageAttribution
+  ) {
     items {
       id
       organizationId
@@ -101,8 +106,8 @@ query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!) {
 """
 
 INSTALLABLE_SKILL_GQL = """
-query InstallableSkill($skillId: ID!) {
-  installableSkill(skillId: $skillId) {
+query InstallableSkill($skillId: ID!, $usageAttribution: String) {
+  installableSkill(skillId: $skillId, usageAttribution: $usageAttribution) {
     id
     organizationId
     organizationName
@@ -120,8 +125,12 @@ query InstallableSkill($skillId: ID!) {
 """
 
 INSTALLABLE_SKILL_RELEASE_GQL = """
-query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
-  installableSkillRelease(skillId: $skillId, releaseId: $releaseId) {
+query InstallableSkillRelease($skillId: ID!, $releaseId: ID!, $usageAttribution: String) {
+  installableSkillRelease(
+    skillId: $skillId
+    releaseId: $releaseId
+    usageAttribution: $usageAttribution
+  ) {
     id
     skillId
     name
@@ -140,24 +149,26 @@ query InstallableSkillRelease($skillId: ID!, $releaseId: ID!) {
 """
 
 REPORT_SKILL_INSTALLATION_GQL = """
-mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!) {
+mutation ReportSkillInstallation($skillId: ID!, $releaseId: ID!, $operationId: ID!, $occurredAt: OffsetDateTime!, $usageAttribution: String) {
   reportSkillInstallation(
     skillId: $skillId
     releaseId: $releaseId
     operationId: $operationId
     occurredAt: $occurredAt
+    usageAttribution: $usageAttribution
   )
 }
 """
 
 FILE_UPLOAD_OPTIONS_GQL = """
-query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String) {
+query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentityId: ID, $operationId: ID, $pageToken: String, $usageAttribution: String) {
   fileUploadOptions(
     organizationId: $organizationId
     fileName: $fileName
     agentIdentityId: $agentIdentityId
     operationId: $operationId
     pageToken: $pageToken
+    usageAttribution: $usageAttribution
   ) {
     candidates {
       id

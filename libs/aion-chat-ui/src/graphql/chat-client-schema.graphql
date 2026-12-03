@@ -489,7 +489,7 @@ type Mutations {
   "Prepares the authenticated user's active workspace membership for WorkOS AuthKit organization switching."
   prepareWorkspaceAuthentication("Target Aion organization selected by the user" organizationId: ID!): WorkspaceAuthenticationPreparationGQL @auth(subjectType: "User")
   "Record a completed skill installation, including an idempotent retry."
-  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!): Boolean
+  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean
 }
 
 "Notification and organization choices from one submission."
@@ -596,13 +596,13 @@ type Queries {
   "Returns post-login routing. The optional intendedRoute is a one-time frontend route hint. A canonical bare invitation route or its exact ?accept=1 form is returned before onboarding, preserving its mode. Otherwise onboarding overrides the intended route. When no backend detour is needed, the intended route is echoed unchanged. Routing priority does not authorize acceptance; the frontend owns destination sanitization."
   login("Authentication bearer token" token: String!, "Optional route the client tried to reach before login. The frontend owns sanitization and interpretation; the backend gives a canonical bare invitation route or its exact ?accept=1 form priority before onboarding, preserving its mode without authorizing acceptance." intendedRoute: String): LoginResponse @auth(subjectType: "User")
   "Find writable file replacements or the destination of an upload retry."
-  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String): FileUploadOptions
+  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
   "Resolve an exact skill name for installation in the authenticated workspace."
-  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int): SkillCatalogPageGQL
+  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL
   "Read the installable head of a skill by ID."
-  installableSkill("Stable skill ID." skillId: ID!): SkillCatalogEntryGQL
+  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL
   "Read the pinned manifest for an eligible skill installation."
-  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!): SkillReleaseGQL
+  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL
 }
 
 "Catalog metadata visible in the selected workspace."

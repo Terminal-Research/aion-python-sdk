@@ -18,6 +18,7 @@
 
 ### Bug Fixes
 
+* **core:** preserve the active request's executor for GraphQL skill installs and file upload lookups
 * **cli:** renew a rejected sign-in and retry the request once in the same workspace
 * **langgraph:** group the assistant messages in one node write into one ordered multipart A2A reply
 * **langgraph:** keep streamed replies that nodes write to `messages` in task history

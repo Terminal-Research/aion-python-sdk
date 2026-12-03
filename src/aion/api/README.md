@@ -187,6 +187,10 @@ poetry run ariadne-codegen client
 ```
 
 SDK callbacks keep the Version bearer and forward `Aion-Usage-Attribution`.
+For skill installation and file upload lookups, the authenticated GraphQL
+client sends the current request's carrier in the `usageAttribution` argument.
+Direct GraphQL callers can supply that argument on HTTP or WebSocket.
+On HTTP, supply either the argument or the attribution header.
 Use deployment credentials for callbacks; the API resolves their authority.
 Capability subjects still address the destination; they do not select authority.
 
