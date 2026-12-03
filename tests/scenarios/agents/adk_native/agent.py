@@ -305,6 +305,11 @@ async def save_report(title: str, tool_context: ToolContext) -> str:
     return f"saved version {version}"
 
 
+async def artifact_names(tool_context: ToolContext) -> str:
+    """List the names of the artifacts of the conversation, as JSON."""
+    return json.dumps(await tool_context.list_artifacts())
+
+
 def state_files(tool_context: ToolContext) -> str:
     """Describe every file the session holds, a tool's media included: its address, and whether its content is inline."""
     files = []
@@ -494,8 +499,8 @@ def _build_agent(*, model: Optional[BaseLlm] = None, **kwargs: Any) -> LlmAgent:
         model=model or ScriptedLlm(),
         instruction=INSTRUCTION,
         tools=[
-            get_weather, ticker, broken_tool, save_report, remember, count_call, confirm_action, confirm_with_card,
-            state_files, snapshot, recall_memory,
+            get_weather, ticker, broken_tool, save_report, artifact_names, remember, count_call, confirm_action,
+            confirm_with_card, state_files, snapshot, recall_memory,
             FunctionTool(delete_cache, require_confirmation=True),
             FunctionTool(drop_table, require_confirmation=True),
             sign_in,

@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-312 scenarios in 57 files, 701 runs across 2 frameworks: 639 run, 61 skipped, 1 independent of the framework.
+313 scenarios in 57 files, 703 runs across 2 frameworks: 640 run, 62 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -93,7 +93,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 89 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 90 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -592,11 +592,12 @@ Features only one framework has, used the way that framework documents them.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [``interrupt()`` inside a tool: INPUT_REQUIRED with the question, then resume.](native/test_framework_features.py#L26 "test_a_tool_asking_the_user_pauses_the_task_for_input") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [``tool_context.request_credential``: the server cannot take credentials yet, so the task fails and says why.](native/test_framework_features.py#L40 "test_a_tool_asking_for_credentials_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [The request for credentials a failed task left in the context does not stop the next turn.](native/test_framework_features.py#L49 "test_the_next_turn_after_a_credential_request_is_answered") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer.](native/test_framework_features.py#L61 "test_an_artifact_a_tool_saves_reaches_the_client") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
-| [What ``output_key`` and a tool wrote is there when the next turn runs.](native/test_framework_features.py#L75 "test_output_key_and_tool_state_are_in_the_next_turns_state") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [``interrupt()`` inside a tool: INPUT_REQUIRED with the question, then resume.](native/test_framework_features.py#L28 "test_a_tool_asking_the_user_pauses_the_task_for_input") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [``tool_context.request_credential``: the server cannot take credentials yet, so the task fails and says why.](native/test_framework_features.py#L42 "test_a_tool_asking_for_credentials_fails_the_task_with_the_reason") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The request for credentials a failed task left in the context does not stop the next turn.](native/test_framework_features.py#L51 "test_the_next_turn_after_a_credential_request_is_answered") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer.](native/test_framework_features.py#L63 "test_an_artifact_a_tool_saves_reaches_the_client") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [``tool_context.list_artifacts`` names what the agent saved, not the artifacts the SDK fills with its answers.](native/test_framework_features.py#L77 "test_the_artifacts_the_agent_lists_are_the_ones_it_kept") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [What ``output_key`` and a tool wrote is there when the next turn runs.](native/test_framework_features.py#L87 "test_output_key_and_tool_state_are_in_the_next_turns_state") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_memory.py`
 
