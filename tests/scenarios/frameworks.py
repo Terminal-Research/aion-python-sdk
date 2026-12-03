@@ -134,6 +134,18 @@ PREBUILT_AGENTS: dict[str, Framework] = {
 }
 
 
+SUMMARIZING_AGENTS: dict[str, Framework] = {
+    # The prebuilt agent with langchain's SummarizationMiddleware, which calls
+    # the model for itself: `native/test_prebuilt_agent.py`.
+    "langgraph": Framework(
+        name="langgraph",
+        agent_package="tests.scenarios.agents.langgraph_native",
+        agent_entry="graph.py:create_summarizing_agent",
+        sdk_extras=("langgraph-server",),
+    ),
+}
+
+
 STRUCTURED_RESPONSE_AGENTS: dict[str, dict[str, Framework]] = {
     # An agent that answers with an object of a schema, one per way it gets
     # the model to answer in the schema: `native/test_structured_response.py`.

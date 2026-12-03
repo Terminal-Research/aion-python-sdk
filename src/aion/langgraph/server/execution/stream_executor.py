@@ -31,6 +31,35 @@ INTERRUPT_KEY = "__interrupt__"
 """Where ``langchain.agents.create_agent`` puts the answer its ``response_format`` asks for."""
 
 
+def _internal_call_marker() -> Optional[tuple[str, Any]]:
+    """The metadata entry langchain puts on a model call a middleware makes for itself, or None.
+
+    ``SummarizationMiddleware``, ``LLMToolSelectorMiddleware`` and
+    ``LLMToolEmulator`` call the model with it, and so may any middleware
+    through ``internal_call_metadata()``; its value is a token of the process,
+    so the user cannot set it. langchain before 1.3.15 marks no call.
+    """
+    try:
+        from langchain.agents.middleware.internal_call_transformer import (
+            INTERNAL_CALL_METADATA_KEY,
+            internal_call_metadata,
+        )
+    except ImportError:
+        return None
+    return INTERNAL_CALL_METADATA_KEY, internal_call_metadata()[INTERNAL_CALL_METADATA_KEY]
+
+
+_INTERNAL_CALL = _internal_call_marker()
+
+
+def is_internal_call(metadata: Any) -> bool:
+    """Whether a "messages" event comes from a model call a middleware made for itself, not from the agent's answer."""
+    if _INTERNAL_CALL is None or not isinstance(metadata, dict):
+        return False
+    key, token = _INTERNAL_CALL
+    return metadata.get(key) == token
+
+
 @dataclass(frozen=True)
 class StreamResult:
     """Accumulated state after one stream cycle.
@@ -134,7 +163,13 @@ class StreamExecutor:
             inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs
         ):
             if event_type == "messages":
-                event_data, _ = event_data
+                event_data, metadata = event_data
+                # A summary of the history, the tools picked for the model, a
+                # tool's emulated result: langchain keeps these calls out of
+                # its own stream of the run's messages, and the server keeps
+                # them out of the answer.
+                if is_internal_call(metadata):
+                    continue
 
             # An empty namespace is the graph itself; a subgraph's names the
             # nodes that lead to it.
