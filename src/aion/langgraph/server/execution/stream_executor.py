@@ -15,6 +15,12 @@ logger = logging.getLogger(__name__)
 AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
 
 STREAM_MODES = ["values", "messages", "custom", "updates"]
+"""What the graph of an agent that streams its answer is streamed with."""
+
+WHOLE_STREAM_MODES = ["values", "custom", "updates"]
+"""What the graph of an agent that does not stream its answer is streamed with
+(``capabilities.streaming: false``): without LangGraph's "messages" stream,
+whose handler is what makes a model stream its answer."""
 
 OUTBOX_KEY = "a2a_outbox"
 
@@ -63,6 +69,11 @@ class StreamExecutor:
     they come from. The outbox is the parent graph's: a subgraph's state
     reaches the parent as the update of the node that runs it, and so is
     the structured response.
+
+    An agent that does not stream its answer runs without the "messages"
+    stream (``WHOLE_STREAM_MODES``): its model calls answer whole, and what
+    they answered reaches the task from the graph's state when the turn
+    ends (``LangGraphA2AConverter.convert_turn_messages``).
     """
 
     def __init__(
@@ -70,10 +81,19 @@ class StreamExecutor:
         compiled_graph: Any,
         converter: LangGraphA2AConverter,
         preprocessor: Optional[LangGraphEventPreprocessor] = None,
+        streaming: bool = True,
     ):
+        """
+        Args:
+            compiled_graph: The graph to run.
+            converter: Reads the graph's events as A2A events.
+            preprocessor: Sees each event before it is converted.
+            streaming: Whether the agent streams its answer.
+        """
         self._graph = compiled_graph
         self._converter = converter
         self._preprocessor = preprocessor
+        self._stream_modes = STREAM_MODES if streaming else WHOLE_STREAM_MODES
         self._outbox: Any = None
         self._structured_response: Any = None
         self._breakpoint = False
@@ -111,7 +131,7 @@ class StreamExecutor:
             kwargs["context"] = runtime_context
 
         async for namespace, event_type, event_data in self._graph.astream(
-            inputs, config, stream_mode=STREAM_MODES, subgraphs=True, **kwargs
+            inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs
         ):
             if event_type == "messages":
                 event_data, _ = event_data

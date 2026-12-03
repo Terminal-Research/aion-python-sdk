@@ -13,7 +13,9 @@ Two artifacts carry what happens while a task runs, one of each per task:
     The streamed text never becomes a message. A section the agent sends
     somewhere in particular (``Thread.reply`` to a distribution) carries its
     routing target as one more part on its first chunk, and the target stays
-    beside the joined text.
+    beside the joined text. An answer the agent changes after the model has
+    streamed it goes out as a section of its own, in one chunk, which
+    replaces the streamed text.
 
 ``aion:thinking-delta``
     The agent's thoughts, which only the agent's own code sends. Every thought

@@ -49,6 +49,7 @@ from .context.attribution import callback_attribution
 from .event_pipeline import AionEventPipeline, OutboundFileNotStoredError
 from .extensions import ExtensionExecutor
 from .pool import EXTENSION_ROUTE_STATE_KEY, TaskExecutorPool, task_busy
+from .whole_sections import whole_sections
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +237,10 @@ class AionAgentRequestExecutor(AgentExecutor):
       releases it as it ends. A turn that finds another task's turn holding
       the context as it starts is not run. While it runs, every write of the
       context's framework state checks that the turn still holds it.
+
+    An agent whose ``capabilities.streaming`` is false gets each section of
+    ``aion:stream-delta`` its executor streams as one chunk, once the section
+    has ended (``whole_sections``).
 
     If an A2AFileTransformer is provided, inline (base64) file parts in
     everything the agent sends out - status and artifact updates, and the
@@ -582,6 +587,8 @@ class AionAgentRequestExecutor(AgentExecutor):
         try:
             try:
                 events = executor.stream(context, config) if is_new_task else executor.resume(context, config)
+                if not self.agent.config.capabilities.streaming:
+                    events = whole_sections(events)
                 async for agent_event in events:
                     if turn.ended_elsewhere:
                         # The task already has its outcome: what the stopping

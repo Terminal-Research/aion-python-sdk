@@ -93,14 +93,16 @@ class LangGraphExecutor(AgentFrameworkExecutor):
 
             lg_inputs = LangGraphTransformer.generate_langgraph_inputs(context)
             lg_config = LangGraphTransformer.generate_langgraph_config(config)
+            before: frozenset[str] = frozenset()
             if lg_config:
                 snapshot = await self.compiled_graph.aget_state(lg_config)
                 if not snapshot.values and not snapshot.next:
                     await self._refuse_legacy_state(config)
                 lg_inputs = self._close_unfinished_calls(lg_inputs, snapshot, context_id)
+                before = _message_ids(snapshot)
 
             runtime_context = await AionRuntimeContextRegistry.aget_current_context()
-            stream_exec = StreamExecutor(self.compiled_graph, converter, self._preprocessor)
+            stream_exec = self._stream_executor(converter)
             events_generator = stream_exec.execute(
                 lg_inputs, lg_config,
                 runtime_context=runtime_context
@@ -108,7 +110,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
             async for a2a_event in events_generator:
                 yield a2a_event
 
-            async for a2a_event in self._finalize(stream_exec.result, config, context, converter):
+            async for a2a_event in self._finalize(stream_exec.result, config, context, converter, before=before):
                 yield a2a_event
 
             logger.info(f"LangGraph stream completed: context_id={context_id}, duration={time.monotonic() - start:.3f}s")
@@ -196,7 +198,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
             logger.debug(f"Resuming task")
 
             runtime_context = await AionRuntimeContextRegistry.aget_current_context()
-            stream_exec = StreamExecutor(self.compiled_graph, converter, self._preprocessor)
+            stream_exec = self._stream_executor(converter)
             events_generator = stream_exec.execute(
                 graph_input, lg_config,
                 runtime_context=runtime_context
@@ -214,7 +216,9 @@ class LangGraphExecutor(AgentFrameworkExecutor):
                 yield converter.convert_interrupt([answered, *(i for i in pending if i.id != answered.id)])
                 return
 
-            async for a2a_event in self._finalize(stream_exec.result, config, context, converter):
+            async for a2a_event in self._finalize(
+                    stream_exec.result, config, context, converter, before=_message_ids(snapshot)
+            ):
                 yield a2a_event
 
         except Exception as e:
@@ -318,18 +322,45 @@ class LangGraphExecutor(AgentFrameworkExecutor):
                 "left untouched until it is migrated or removed"
             )
 
+    def _stream_executor(self, converter: LangGraphA2AConverter) -> StreamExecutor:
+        """One run of the graph, streamed as the agent's ``capabilities.streaming`` says."""
+        return StreamExecutor(
+            self.compiled_graph,
+            converter,
+            self._preprocessor,
+            streaming=self.config.capabilities.streaming,
+        )
+
     async def _finalize(
             self,
             stream_result: StreamResult,
             config: Optional[ExecutionConfig],
             context: "RequestContext",
             converter: LangGraphA2AConverter,
+            *,
+            before: frozenset[str] = frozenset(),
     ) -> AsyncIterator[AgentEvent]:
-        """Close a streaming section the run left open, then emit result events and the terminal complete or interrupt event."""
-        for a2a_event in converter.close_stream():
+        """Give the answer the graph's state keeps, then emit result events and the terminal complete or interrupt event.
+
+        A section the run left open is closed, and the last one is replaced
+        by the text the state keeps for it when that differs
+        (``LangGraphA2AConverter.close_stream``). An agent that does not
+        stream its answer sends the messages the turn added to the state
+        (``LangGraphA2AConverter.convert_turn_messages``).
+
+        Args:
+            before: Ids of the messages the graph's state held when the
+                turn started.
+        """
+        snapshot = await self._graph_state(config)
+        messages = _state_messages(snapshot)
+
+        for a2a_event in converter.close_stream(messages):
             yield a2a_event
 
-        snapshot = await self._graph_state(config)
+        if not self.config.capabilities.streaming:
+            for a2a_event in converter.convert_turn_messages(messages, before=before):
+                yield a2a_event
 
         for a2a_event in self._result_handler.handle(
                 stream_result, snapshot, context,
@@ -347,6 +378,18 @@ class LangGraphExecutor(AgentFrameworkExecutor):
             yield converter.convert_breakpoint(snapshot.next)
         else:
             yield converter.convert_complete()
+
+
+def _state_messages(snapshot: StateSnapshot) -> list[Any]:
+    """The ``messages`` of the graph's state, or none when the state has no such list."""
+    values = snapshot.values if isinstance(snapshot.values, dict) else {}
+    messages = values.get("messages")
+    return list(messages) if isinstance(messages, list) else []
+
+
+def _message_ids(snapshot: StateSnapshot) -> frozenset[str]:
+    """Ids of the messages the graph's state holds."""
+    return frozenset(message.id for message in _state_messages(snapshot) if getattr(message, "id", None))
 
 
 def resume_value(message: Optional[Message]) -> Any:

@@ -4,7 +4,9 @@ Under ``StreamingMode.SSE`` a model call yields partial events, one per
 chunk, and then one non-partial event with the whole answer. The partial
 ones are the chunks of a section of ``aion:stream-delta`` the client renders
 as they come; the non-partial one ends the section with the end mark - one
-empty part with ``lastChunk`` - and its text is not sent again. The next
+empty part with ``lastChunk`` - and its text is not sent again, unless an
+``after_model_callback`` made it another text, which then replaces the
+streamed one. The next
 model call opens a section of its own. The streamed text is the
 artifact, never a message. A thought goes to ``aion:thinking-delta`` and
 leaves the section open.
@@ -104,11 +106,19 @@ async def test_the_end_mark_is_one_empty_part_without_metadata() -> None:
     assert end.artifact.name == "Stream Delta"
 
 
-async def test_the_aggregate_text_is_not_sent_again() -> None:
-    """What the chunks said is the section; the framework's aggregate only ends it."""
-    events = await _convert(_text("It "), _text("It is sunny.", partial=False))
+async def test_an_aggregate_with_other_text_replaces_the_streamed_text() -> None:
+    """An after_model_callback changed the whole response: the text the session keeps is the answer."""
+    events = await _convert(_text("Call "), _text("555-0100."), _text("Call [redacted].", partial=False))
 
-    assert _deltas(events) == [("It ", False, False), ("", True, True)]
+    assert _deltas(events) == [("Call ", False, False), ("555-0100.", True, False), ("Call [redacted].", False, True)]
+    assert _messages(events) == []
+
+
+async def test_an_aggregate_without_text_leaves_the_streamed_text() -> None:
+    call = types.Part(function_call=types.FunctionCall(name="lookup", args={}))
+    events = await _convert(_text("Looking it up."), _event(call, partial=False))
+
+    assert _deltas(events) == [("Looking it up.", False, False), ("", True, True)]
 
 
 async def test_every_chunk_carries_the_agents_metadata() -> None:

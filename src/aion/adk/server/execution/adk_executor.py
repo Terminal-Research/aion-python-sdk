@@ -35,7 +35,7 @@ from aion.core.exceptions import TaskFailedError
 from .event_converter import ADKToA2AEventConverter
 from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, reply_content, task_waiting_calls
 from .result_handler import ADKExecutionResultHandler
-from .runner import AionRunner, build_runner
+from .runner import AionRunner, build_runner, run_config
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
 from .unfinished_calls import closing_events
 
@@ -192,7 +192,11 @@ class ADKExecutor(AgentFrameworkExecutor):
                 invocation_id = None
                 await self._close_unfinished_calls(session, context_id)
 
-            stream_exec = ADKStreamExecutor(self._runner(scope.agent_id), converter)
+            stream_exec = ADKStreamExecutor(
+                self._runner(scope.agent_id),
+                converter,
+                run_config(streaming=self.config.capabilities.streaming),
+            )
             async for a2a_event in stream_exec.execute(
                     user_id=scope.state_owner,
                     session_id=session.id,

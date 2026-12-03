@@ -303,6 +303,110 @@ class TestRouting:
         assert not self._routed(final)
 
 
+def _deltas(events) -> list[tuple[str, bool, bool]]:
+    """Each aion:stream-delta event as (text, append, last_chunk)."""
+    return [
+        ("".join(part.text for part in event.artifact.parts), event.append, event.last_chunk)
+        for event in events
+        if isinstance(event, TaskArtifactUpdateEvent) and event.artifact.artifact_id == ArtifactId.STREAM_DELTA.value
+    ]
+
+
+def _messages(events) -> list[str]:
+    return [
+        "".join(part.text for part in event.status.message.parts)
+        for event in events
+        if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message")
+    ]
+
+
+class TestTheAnswerTheGraphKeeps:
+    """close_stream(state_messages) replaces the last section's text with the one the graph's state keeps."""
+
+    def test_a_message_kept_under_the_calls_id_with_other_text_replaces_it(self, converter):
+        converter.convert("messages", AIMessageChunk(content="Call ", id="run-1"))
+        converter.convert("messages", AIMessageChunk(content="555-0100.", id="run-1"))
+
+        events = converter.close_stream([HumanMessage(content="hi", id="h-1"), AIMessage(content="Call [redacted].", id="run-1")])
+
+        assert _deltas(events) == [("", True, True), ("Call [redacted].", False, True)]
+
+    def test_the_same_text_changes_nothing(self, converter):
+        converter.convert("messages", AIMessageChunk(content="It is ", id="run-1"))
+        converter.convert("messages", AIMessageChunk(content="sunny.", id="run-1"))
+
+        events = converter.close_stream([AIMessage(content="It is sunny.", id="run-1")])
+
+        assert _deltas(events) == [("", True, True)]
+
+    def test_only_the_section_that_ended_last_is_replaced(self, converter):
+        converter.convert("messages", AIMessageChunk(content="Looking.", id="run-1", chunk_position="last"))
+        converter.convert("messages", AIMessageChunk(content="It is sunny.", id="run-2", chunk_position="last"))
+
+        events = converter.close_stream([
+            AIMessage(content="[redacted]", id="run-1"),
+            AIMessage(content="It is sunny.", id="run-2"),
+        ])
+
+        assert _deltas(events) == []
+
+    def test_a_message_under_another_id_changes_nothing(self, converter):
+        converter.convert("messages", AIMessageChunk(content="Call 555-0100.", id="run-1"))
+
+        events = converter.close_stream([AIMessage(content="Call [redacted].", id="run-9")])
+
+        assert _deltas(events) == [("", True, True)]
+
+    def test_a_message_without_text_changes_nothing(self, converter):
+        converter.convert("messages", AIMessageChunk(content="Looking it up.", id="run-1"))
+
+        events = converter.close_stream([
+            AIMessage(content="", id="run-1", tool_calls=[{"name": "lookup", "args": {}, "id": "call-1"}])
+        ])
+
+        assert _deltas(events) == [("", True, True)]
+
+    def test_the_threads_own_stream_is_not_replaced(self, converter):
+        converter.convert("custom", MessageCustomEvent(message=AIMessageChunk(content="one", id="m-1")))
+
+        events = converter.close_stream([AIMessage(content="other", id="m-1")])
+
+        assert _deltas(events) == [("", True, True)]
+
+
+class TestTurnMessages:
+    """convert_turn_messages() sends the AI messages a turn added to the graph's state."""
+
+    def test_the_ai_messages_the_turn_added_go_out(self, converter):
+        state = [
+            HumanMessage(content="Earlier", id="h-0"),
+            AIMessage(content="Earlier answer", id="a-0"),
+            HumanMessage(content="Weather?", id="h-1"),
+            AIMessage(content="", id="a-1", tool_calls=[{"name": "weather", "args": {}, "id": "call-1"}]),
+            AIMessage(content="It is sunny.", id="a-2"),
+        ]
+
+        events = converter.convert_turn_messages(state, before={"h-0", "a-0"})
+
+        assert _messages(events) == ["It is sunny."]
+        assert [event.status.message.message_id for event in events] == ["a-2"]
+
+    def test_a_message_that_went_out_during_the_turn_is_not_sent_again(self, converter):
+        converter.convert("custom", MessageCustomEvent(message=AIMessage(content="Posted.", id="a-1")))
+
+        events = converter.convert_turn_messages([AIMessage(content="Posted.", id="a-1")], before=set())
+
+        assert events == []
+
+    def test_a_message_that_ended_a_section_is_not_sent_again(self, converter):
+        converter.convert("custom", MessageCustomEvent(message=AIMessageChunk(content="one", id="a-1")))
+        converter.convert("custom", MessageCustomEvent(message=AIMessage(content="one", id="a-1")))
+
+        events = converter.convert_turn_messages([AIMessage(content="one", id="a-1")], before=set())
+
+        assert events == []
+
+
 class TestCloseStream:
     """close_stream() ends a section the run left open, with the text of its chunks."""
 

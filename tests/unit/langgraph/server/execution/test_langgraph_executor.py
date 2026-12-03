@@ -3,7 +3,8 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from a2a.types import Message, Part, Role, TaskState, TaskStatusUpdateEvent
 from aion.core.a2a import A2AOutbox, ArtifactId
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from aion.core.config import AgentConfig
 from aion.server.agent.adapters import LegacyStateError
 from aion.server.agent.exceptions import ExecutionError, StateRetrievalError
 
@@ -244,6 +245,85 @@ class TestGraphStateAndFinalize:
         assert final.last_chunk is True
         assert terminal.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
         assert terminal.status.message.parts[0].text == "Need input"
+
+    async def test_finalize_replaces_the_streamed_text_with_the_one_the_state_keeps(self):
+        """A node after the model call kept the call's message with other text: the task's answer is that text."""
+        executor = LangGraphExecutor(compiled_graph=Mock(), config=AgentConfig(path="m:graph"))
+        converter = LangGraphA2AConverter(task_id="task-1", context_id="ctx-1")
+        converter.convert("messages", AIMessageChunk(content="Call 555-0100.", id="run-1"))
+        snapshot = make_graph_snapshot(values={"messages": [AIMessage(content="Call [redacted].", id="run-1")]})
+
+        with patch.object(executor, "_graph_state", new=AsyncMock(return_value=snapshot)):
+            events = [
+                event
+                async for event in executor._finalize(StreamResult(), make_config(), make_context(), converter=converter)
+            ]
+
+        end, replaced, terminal = events
+        assert [part.text for part in end.artifact.parts] == [""]
+        assert [part.text for part in replaced.artifact.parts] == ["Call [redacted]."]
+        assert (replaced.append, replaced.last_chunk) == (False, True)
+        assert terminal.status.state == TaskState.TASK_STATE_COMPLETED
+
+    async def test_finalize_of_an_agent_that_does_not_stream_sends_the_turns_messages(self):
+        """The model's answer comes from the state the turn left, before the completion."""
+        executor = LangGraphExecutor(
+            compiled_graph=Mock(), config=AgentConfig(path="m:graph", capabilities={"streaming": False})
+        )
+        converter = LangGraphA2AConverter(task_id="task-1", context_id="ctx-1")
+        snapshot = make_graph_snapshot(values={"messages": [
+            HumanMessage(content="Earlier", id="h-0"),
+            AIMessage(content="Earlier answer", id="a-0"),
+            HumanMessage(content="Weather?", id="h-1"),
+            AIMessage(content="It is sunny.", id="a-1"),
+        ]})
+
+        with patch.object(executor, "_graph_state", new=AsyncMock(return_value=snapshot)):
+            events = [
+                event
+                async for event in executor._finalize(
+                    StreamResult(), make_config(), make_context(), converter=converter, before=frozenset({"h-0", "a-0"})
+                )
+            ]
+
+        answer, terminal = events
+        assert answer.status.message.parts[0].text == "It is sunny."
+        assert terminal.status.state == TaskState.TASK_STATE_COMPLETED
+
+    async def test_finalize_of_an_agent_that_does_not_stream_sends_the_messages_before_its_question(self):
+        executor = LangGraphExecutor(
+            compiled_graph=Mock(), config=AgentConfig(path="m:graph", capabilities={"streaming": False})
+        )
+        converter = LangGraphA2AConverter(task_id="task-1", context_id="ctx-1")
+        snapshot = make_graph_snapshot(
+            values={"messages": [AIMessage(content="I will book it once you confirm.", id="a-1")]},
+            interrupts=[make_interrupt(id="i-1", value="Book it?")],
+            next=("ask",),
+        )
+
+        with patch.object(executor, "_graph_state", new=AsyncMock(return_value=snapshot)):
+            events = [
+                event
+                async for event in executor._finalize(StreamResult(), make_config(), make_context(), converter=converter)
+            ]
+
+        answer, question = events
+        assert answer.status.message.parts[0].text == "I will book it once you confirm."
+        assert question.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+
+    async def test_finalize_of_an_agent_that_streams_sends_no_messages_from_the_state(self):
+        executor = LangGraphExecutor(compiled_graph=Mock(), config=AgentConfig(path="m:graph"))
+        converter = LangGraphA2AConverter(task_id="task-1", context_id="ctx-1")
+        snapshot = make_graph_snapshot(values={"messages": [AIMessage(content="It is sunny.", id="a-1")]})
+
+        with patch.object(executor, "_graph_state", new=AsyncMock(return_value=snapshot)):
+            events = [
+                event
+                async for event in executor._finalize(StreamResult(), make_config(), make_context(), converter=converter)
+            ]
+
+        [terminal] = events
+        assert terminal.status.state == TaskState.TASK_STATE_COMPLETED
 
     async def test_finalize_without_an_open_section_adds_no_stream_delta(self):
         executor = LangGraphExecutor(compiled_graph=Mock(), config=Mock())

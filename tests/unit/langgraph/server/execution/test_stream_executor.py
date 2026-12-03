@@ -5,7 +5,7 @@ from a2a.types import Artifact, Part, TaskArtifactUpdateEvent
 from aion.core.a2a import ArtifactId
 
 from aion.langgraph.server.execution.event_converter import LangGraphA2AConverter
-from aion.langgraph.server.execution.stream_executor import StreamExecutor
+from aion.langgraph.server.execution.stream_executor import STREAM_MODES, WHOLE_STREAM_MODES, StreamExecutor
 
 TASK_ID = "task-1"
 CONTEXT_ID = "ctx-1"
@@ -112,6 +112,27 @@ class TestExecute:
         [e async for e in executor.execute({}, {}, runtime_context=runtime_ctx)]
         _, kwargs = graph.astream.call_args
         assert kwargs.get("context") is runtime_ctx
+
+    async def test_an_agent_that_streams_its_answer_runs_with_the_messages_stream(self):
+        graph = Mock()
+        graph.astream.return_value = make_astream()
+        executor = StreamExecutor(compiled_graph=graph, converter=Mock(spec=LangGraphA2AConverter))
+
+        [e async for e in executor.execute({}, {})]
+
+        assert graph.astream.call_args.kwargs["stream_mode"] == STREAM_MODES
+        assert "messages" in STREAM_MODES
+
+    async def test_an_agent_that_does_not_stream_its_answer_runs_without_the_messages_stream(self):
+        graph = Mock()
+        graph.astream.return_value = make_astream()
+        executor = StreamExecutor(compiled_graph=graph, converter=Mock(spec=LangGraphA2AConverter), streaming=False)
+
+        [e async for e in executor.execute({}, {})]
+
+        assert graph.astream.call_args.kwargs["stream_mode"] == WHOLE_STREAM_MODES
+        assert "messages" not in WHOLE_STREAM_MODES
+        assert set(WHOLE_STREAM_MODES) == set(STREAM_MODES) - {"messages"}
 
     async def test_no_runtime_context_omits_context_kwarg(self):
         """Without runtime_context, 'context' kwarg is not passed to astream."""

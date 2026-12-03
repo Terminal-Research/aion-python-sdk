@@ -247,6 +247,25 @@ class AgentSkill(BaseModel):
     examples: List[str] = Field(default_factory=list, description="Example usage patterns")
 
 
+class AgentCapabilitiesConfig(BaseModel):
+    """What the agent offers its clients, as its A2A card announces it.
+
+    The server owns the rest of the card's capabilities: push notifications,
+    the extensions it advertises and the extended card are the same for every
+    agent it serves.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    streaming: bool = Field(
+        default=True,
+        description="Whether the agent streams its answer. With false the card "
+                    "says so, the server refuses SendStreamingMessage and "
+                    "SubscribeToTask, and the model's answer reaches the task "
+                    "whole instead of in chunks.",
+    )
+
+
 class AgentConfig(BaseModel):
     """Configuration for an agent."""
 
@@ -285,6 +304,10 @@ class AgentConfig(BaseModel):
     output_modes: List[str] = Field(
         default_factory=lambda: ["text/plain"],
         description="Media types the agent answers with")
+
+    capabilities: AgentCapabilitiesConfig = Field(
+        default_factory=AgentCapabilitiesConfig,
+        description="What the agent offers its clients, as its A2A card announces it")
 
     # Additional configuration
     configuration: Dict[str, ConfigurationField] = Field(
@@ -432,9 +455,7 @@ class AionConfig(BaseModel):
 
     Unknown keys are rejected rather than ignored. A key that is silently
     dropped reads as supported for as long as nobody checks what the server
-    did with it, which is how `capabilities` stayed in a published quickstart
-    and `http` stayed in a published settings table while neither did
-    anything. Every key this model declares is a key the SDK acts on.
+    did with it. Every key this model declares is a key the SDK acts on.
     """
 
     model_config = ConfigDict(

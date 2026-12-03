@@ -95,6 +95,21 @@ class TestValidateAndParseConfig:
             })
 
 
+    @pytest.mark.parametrize(
+        ("agent", "known"),
+        [
+            ({"path": "x:Y", "capabilties": {"streaming": False}}, "capabilities, configuration, description"),
+            ({"path": "x:Y", "capabilities": {"stream": False}}, "Known keys at this level: streaming"),
+        ],
+    )
+    def test_an_unknown_key_names_the_keys_known_beside_it(self, tmp_path, agent, known):
+        """An unknown key of an agent, or of its capabilities, is refused with the keys that may stand there."""
+        reader = _reader(tmp_path, VALID_YAML)
+        with pytest.raises(ConfigurationError) as refused:
+            reader.validate_and_parse_config({"aion": {"agents": {"bad": agent}}})
+        assert known in refused.value.details
+
+
 class TestLoadAndValidateConfig:
     def test_full_pipeline_returns_aion_config(self, tmp_path):
         """load_and_validate_config runs the full pipeline and returns an AionConfig with agents."""

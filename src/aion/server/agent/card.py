@@ -36,7 +36,7 @@ class AionAgentCard:
             for ext in aion_a2a_extension_registry.get_advertised()
         ]
         capabilities = AgentCapabilities(
-            streaming=True,
+            streaming=config.capabilities.streaming,
             push_notifications=True,
             extensions=extensions,
         )

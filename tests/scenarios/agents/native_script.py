@@ -11,6 +11,10 @@ The script reads what a model reads - the conversation - and decides from the
 latest user message, the way a scenario decides what to send:
 
     say <text>          answer with <text>, streamed a word at a time
+    mask <text>         answer with <text>, streamed a word at a time; the
+                        agent's own step after the model masks every digit
+                        of the whole answer (``masked``), as a PII filter
+                        does, and leaves the streamed chunks as they were
     weather <city>      say what it is about to do, call ``get_weather``,
                         then answer with the result: two model calls
     tool-only <city>    call ``get_weather`` without a word first, then answer
@@ -97,6 +101,9 @@ from pydantic import BaseModel
 
 __all__ = [
     "FORECAST_DEGREES",
+    "MASK_COMMAND",
+    "masked",
+    "masks",
     "Forecast",
     "forecast_for",
     "RECALL_PREFIX",
@@ -365,6 +372,19 @@ class ModelTurn:
     file: Optional[tuple[str, str, bytes]] = None
 
 
+MASK_COMMAND = "mask"
+
+
+def masked(text: str) -> str:
+    """``text`` with every digit masked: what the agents' step after the model makes of an answer to ``mask``."""
+    return re.sub(r"\d", "#", text)
+
+
+def masks(user_text: str) -> bool:
+    """Whether the agents' step after the model masks the answer to this user message: ``mask <text>``."""
+    return user_text.strip().partition(" ")[0] == MASK_COMMAND
+
+
 def tokens(text: str) -> list[str]:
     """The pieces a text streams in: one word each, with its trailing space."""
     return re.findall(r"\S+\s*", text)
@@ -396,7 +416,7 @@ def model_turn(
     command, _, argument = first_text.strip().partition(" ")
     argument = argument.strip()
 
-    if command == "say":
+    if command in ("say", MASK_COMMAND):
         return ModelTurn(text=argument)
     if command in ("weather", "tool-only"):
         if tool_results:
