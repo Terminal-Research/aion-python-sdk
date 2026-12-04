@@ -23,6 +23,8 @@ from a2a.types import (
     ListTaskPushNotificationConfigsResponse,
     ListTasksRequest,
     ListTasksResponse,
+    Message,
+    Role,
     SendMessageRequest,
     SubscribeToTaskRequest,
     Task,
@@ -160,6 +162,38 @@ def _require_reply(message, task: Task) -> None:
     mismatch = reply_mismatch(reply.value, schema) if schema is not None else None
     if mismatch is not None:
         raise InvalidParamsError(message=mismatch, data=refusal_data(codes.INVALID_PAYLOAD))
+
+
+def _require_new_task_message(message: Message) -> None:
+    """Refuse a message that would start a task but is not the user's, or carries nothing.
+
+    A task starts from a user's message. A message carries nothing when
+    every part of it is an empty text, or a part with no content at all: it
+    is as empty as a message without parts, which a2a-sdk refuses as it
+    reads the request. An empty text part beside anything else is kept - A2A
+    allows it, and the adapters read no text from it, so a file sent with
+    an empty caption reaches the agent as the file.
+
+    Raises:
+        InvalidParamsError: ``invalid_payload``: the message's role is not
+            ``ROLE_USER``, or it carries nothing.
+    """
+    if message.role != Role.ROLE_USER:
+        raise InvalidParamsError(
+            message="A message that starts a task must come from the user (ROLE_USER)",
+            data=refusal_data(codes.INVALID_PAYLOAD),
+        )
+    if all(_carries_nothing(part) for part in message.parts):
+        raise InvalidParamsError(
+            message="The message carries nothing: each of its parts is an empty text",
+            data=refusal_data(codes.INVALID_PAYLOAD),
+        )
+
+
+def _carries_nothing(part) -> bool:
+    """Whether a part holds no content: an empty text, or no content set."""
+    kind = part.WhichOneof("content")
+    return kind is None or (kind == "text" and not part.text)
 
 
 def _require_individual_access(context: ServerCallContext | None, task_id: str) -> None:
@@ -410,7 +444,9 @@ class AionRequestHandler(DefaultRequestHandlerV2):
           own or does not match the question's ``responseSchema``
           (``_require_reply``);
         * any other message starts a task, and the extension it is routed
-          to, if any, is kept on the call context for the request executor.
+          to, if any, is kept on the call context for the request executor;
+          one that is not the user's, or carries nothing, is refused with
+          ``invalid_payload`` (``_require_new_task_message``).
 
         A message to the framework executor - a new task without an
         extension, or a continued task routed to none - is marked on the call
@@ -440,6 +476,7 @@ class AionRequestHandler(DefaultRequestHandlerV2):
             if routed_extension_of(task) is None:
                 call_context.state[TAKES_TURN_STATE_KEY] = True
             return
+        _require_new_task_message(params.message)
         if uri is not None:
             call_context.state[EXTENSION_ROUTE_STATE_KEY] = uri
         else:

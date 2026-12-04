@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from a2a.server.request_handlers import DefaultRequestHandlerV2
-from a2a.types import Message, Role, SendMessageRequest, Task
+from a2a.types import Message, Part, Role, SendMessageRequest, Task
 from a2a.utils.errors import InvalidParamsError, TaskNotFoundError
 from aion.core.constants.a2a import DAEMON_EXTENSION_URI_V1
 from aion.core.runtime import aion_a2a_extension_registry
@@ -84,7 +84,7 @@ def handler(*preprocessors, executor: RouteRecorder | None = None) -> AionReques
 
 
 def params() -> SendMessageRequest:
-    return SendMessageRequest(message=Message(message_id="m-1", role=Role.ROLE_USER))
+    return SendMessageRequest(message=Message(message_id="m-1", role=Role.ROLE_USER, parts=[Part(text="hello")]))
 
 
 def call_context() -> SimpleNamespace:
