@@ -48,10 +48,6 @@ describe("parseArgs", () => {
 
 	it("opens chat with default or explicit options", () => {
 		expect(parseCliArgs(["chat"])).toEqual({ kind: "chat", options: parseArgs([]) });
-		expect(parseCliArgs(["chat", "--workspace=Team"])).toEqual({
-			kind: "chat",
-			options: parseArgs(["--workspace", "Team"])
-		});
 		const endpoint = ["--url", "http://localhost:8000"];
 		expect(parseCliArgs(["chat", ...endpoint])).toEqual(parseCliArgs(endpoint));
 	});
@@ -143,15 +139,21 @@ describe("parseArgs", () => {
 });
 
 describe("workspace CLI arguments", () => {
-	it("preserves names with spaces and messages after the terminator", () => {
-		expect(parseArgs(["--workspace", "Terminal Research"]).workspace).toBe("Terminal Research");
-		expect(parseRunArgs(["--env", "development", "https://dev.test", "--workspace", "Terminal Research", "--", "--env hello"])).toMatchObject({
-			workspace: "Terminal Research", controlPlaneOrigin: "https://dev.test", message: "--env hello"
-		});
-		expect(parseCliArgs(["run", "--workspace=team-id", "hello"])).toMatchObject({ kind: "run", options: { workspace: "team-id" } });
+	it("lists or switches the signed-in workspace by one name or UUID", () => {
+		expect(parseCliArgs(["workspace"])).toEqual({ kind: "workspace" });
+		for (const selector of ["Personal Workspace", "019ea602-925f-7d7d-b319-2f257e59b0fb"]) {
+			expect(parseCliArgs(["workspace", selector])).toEqual({ kind: "workspace", selector });
+		}
+		expect(() => parseCliArgs(["workspace", " ", "extra"])).toThrow("Usage");
+		expect(() => parseCliArgs(["workspace", "--bad"])).toThrow("Usage");
 	});
-	it.each([parseArgs, parseRunArgs])("rejects empty names and direct endpoint conflicts", (parse) => {
-		expect(() => parse(["--workspace", " "])).toThrow("name or ID");
-		expect(() => parse(["--workspace", "Team", "--url", "http://localhost:8000"])).toThrow("cannot be combined");
+	it("treats option-like text after the run terminator as a message", () => {
+		expect(parseCliArgs(["run", "--", "--workspace", "Team"])).toMatchObject({
+			kind: "run", options: { message: "--workspace Team" }
+		});
+	});
+	it.each(["chat", "run"])("rejects per-command workspace overrides on %s", (command) => {
+		expect(() => parseCliArgs([command, "--workspace", "Team"])).toThrow("Unknown argument");
+		expect(() => parseCliArgs([command, "--workspace=Team"])).toThrow("Unknown argument");
 	});
 });

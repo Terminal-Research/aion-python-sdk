@@ -239,6 +239,7 @@ describe("discoverAgentSources", () => {
 						JSON.stringify({
 							data: {
 								login: {
+									activeOrganizationId: "org-1",
 									nextRoute: null,
 									email: null,
 									name: null
@@ -383,7 +384,7 @@ describe("discoverAgentSources", () => {
 		const network = vi.fn<typeof fetch>(async (_input, init) => {
 			const { query } = JSON.parse(String(init?.body)) as { query: string };
 			if (query.includes("query LoginBootstrap")) {
-				return Response.json({ data: { login: { nextRoute: null } } });
+				return Response.json({ data: { login: { activeOrganizationId: "org-1", nextRoute: null } } });
 			}
 			if (query.includes("query CurrentUser")) {
 				return Response.json({ data: { user: {
@@ -464,19 +465,21 @@ describe("discoverAgentSources", () => {
 
 	it("force refreshes the control-plane token and retries registry auth failures", async () => {
 		const source = createDefaultRegistryAgentSource("development");
+		const claims = Buffer.from(JSON.stringify({ iss: "issuer", sub: "user", org_id: "org-1" })).toString("base64url");
+		const stale = "header." + claims + ".old", fresh = "header." + claims + ".new";
 		const accessTokenProvider = vi.fn(async (request?: { forceRefresh?: boolean }) =>
-			request?.forceRefresh ? "fresh-token" : "stale-token"
+			request?.forceRefresh ? fresh : stale
 		);
 		const graphQLFetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
 			const headers = init?.headers as Headers;
-			if (headers.get("Authorization") === "Bearer stale-token") {
+			if (headers.get("Authorization") === "Bearer " + stale) {
 				return new Response("", { status: 401, statusText: "Unauthorized" });
 			}
 
 			const body = JSON.parse(String(init?.body)) as { query: string };
 			if (body.query.includes("query LoginBootstrap")) {
 				return new Response(
-					JSON.stringify({ data: { login: { nextRoute: null, email: null, name: null } } }),
+					JSON.stringify({ data: { login: { activeOrganizationId: "org-1", nextRoute: null, email: null, name: null } } }),
 					{ status: 200 }
 				);
 			}
@@ -551,7 +554,7 @@ describe("discoverAgentSources", () => {
 		expect(result.agents[0]).toMatchObject({ id: "team-agent" });
 		expect(accessTokenProvider.mock.calls[0]).toEqual([]);
 		expect(accessTokenProvider).toHaveBeenNthCalledWith(2, {
-			forceRefresh: true
+			forceRefresh: true, rejectedAccessToken: stale
 		});
 	});
 
@@ -599,7 +602,7 @@ describe("discoverAgentSources", () => {
 		expect(result.agents).toEqual([]);
 		expect(result.errors[0]?.error).toBe("Authentication failed. Run /login to sign in again.");
 		expect(accessTokenProvider).toHaveBeenCalledTimes(2);
-		expect(accessTokenProvider).toHaveBeenNthCalledWith(2, { forceRefresh: true });
+		expect(accessTokenProvider).toHaveBeenNthCalledWith(2, { forceRefresh: true, rejectedAccessToken: "expired-access-token" });
 		expect(graphQLFetchImpl).toHaveBeenCalledTimes(1);
 		expect(agentFetchImpl).not.toHaveBeenCalled();
 	});
@@ -643,7 +646,7 @@ describe("discoverAgentSources", () => {
 			const body = JSON.parse(String(init?.body)) as { query: string };
 			if (body.query.includes("query LoginBootstrap")) {
 				return new Response(
-					JSON.stringify({ data: { login: { nextRoute: null, email: null, name: null } } }),
+					JSON.stringify({ data: { login: { activeOrganizationId: "org-1", nextRoute: null, email: null, name: null } } }),
 					{ status: 200 }
 				);
 			}

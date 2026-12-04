@@ -8,9 +8,9 @@ import copy
 from datetime import datetime, timezone
 from typing import Any, List, Dict, Optional, TYPE_CHECKING
 
-from a2a.types import Message, Artifact, Task, TaskState, TaskStatus
+from a2a.types import Message, Task, TaskState
 from google.protobuf.json_format import MessageToDict
-from pydantic import ConfigDict, RootModel, Field, field_serializer, model_serializer, model_validator
+from pydantic import ConfigDict, RootModel, Field, field_serializer, model_validator
 
 from aion.core.a2a import A2ABaseModel
 from aion.core.utils.pydantic import Protobuf
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 __all__ = [
     "A2AInbox",
     "A2AOutbox",
-    "ContextArtifact",
     "ContextSummary",
     "ContextSummaryList",
     "ContextView",
@@ -122,84 +121,46 @@ class ContextSummaryList(RootModel[List[ContextSummary]]):
     root: List[ContextSummary] = Field(default_factory=list)
 
 
-class ContextArtifact(A2ABaseModel):
-    """An artifact of a context, qualified by the task that produced it.
-
-    Serialized as the A2A artifact's own fields plus ``taskId``: artifact
-    identity within a context is the pair ``(taskId, artifactId)``, since two
-    tasks can each produce an artifact with the same ID.
-    """
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    task_id: str
-    """
-    Caller-facing identifier of the task that produced the artifact.
-    """
-    artifact: Protobuf[Artifact]
-    """
-    The A2A artifact.
-    """
-
-    @model_validator(mode="before")
-    @classmethod
-    def _split_flat_payload(cls, data: Any) -> Any:
-        """Accept the flat wire shape: artifact fields next to ``taskId``."""
-        if isinstance(data, dict) and "artifact" not in data:
-            fields = dict(data)
-            task_id = fields.pop("taskId", fields.pop("task_id", None))
-            return {"task_id": task_id, "artifact": fields}
-        return data
-
-    @model_serializer(mode="plain")
-    def _serialize_flat(self) -> dict[str, Any]:
-        return {"taskId": self.task_id, **MessageToDict(self.artifact)}
-
-
 class ContextView(A2ABaseModel):
-    """The ``GetContext`` result: one context's messages, recent artifacts and latest status.
-
-    History combines the messages of every task in the context in
-    chronological order; it is not a list of tasks.
-    """
+    """One caller-visible context and a chronological page of its A2A tasks."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     context_id: str
-    """
-    Caller-visible context identifier.
-    """
     title: Optional[str] = None
-    """
-    Generated current subject. The SDK server generates none, so it is ``None``.
-    """
     summary: Optional[str] = None
-    """
-    Generated conversation summary. The SDK server generates none, so it is ``None``.
-    """
-    history: List[Protobuf[Message]] = Field(default_factory=list)
-    """
-    Chronological messages of the selected history page.
-    """
-    artifacts: List[ContextArtifact] = Field(default_factory=list)
-    """
-    Up to 50 latest durable artifacts, newest first.
-    """
-    status: Protobuf[TaskStatus]
-    """
-    Status of the context's most recently active task.
-    """
+    summary_updated_at: Optional[datetime] = None
+    tasks: List[Protobuf[Task]]
+    next_page_token: str
     last_activity_at: datetime
-    """
-    Latest task activity in the context, in UTC.
-    """
+    include_artifacts: bool = Field(default=False, exclude=True)
 
-    @field_serializer("status")
-    def serialize_status(self, value: TaskStatus) -> dict[str, Any]:
-        """Serialize the status with its ``state`` always present."""
-        serialized = MessageToDict(value)
-        serialized.setdefault("state", TaskState.Name(value.state))
-        return serialized
+    @model_validator(mode="before")
+    @classmethod
+    def _read_artifact_presence(cls, value: Any) -> Any:
+        """Preserve an explicitly included empty artifact list across protobuf decoding."""
+        if isinstance(value, dict) and "include_artifacts" not in value and "includeArtifacts" not in value:
+            tasks = value.get("tasks")
+            if isinstance(tasks, list):
+                included = any("artifacts" in t if isinstance(t, dict) else bool(t.artifacts)
+                               for t in tasks if isinstance(t, (dict, Task)))
+                return {**value, "include_artifacts": included}
+        return value
+
+    @field_serializer("tasks")
+    def serialize_tasks(self, tasks: List[Task]) -> list[dict[str, Any]]:
+        """Encode A2A tasks with complete history and the requested artifact presence."""
+        result = []
+        for task in tasks:
+            wire = MessageToDict(task)
+            wire.setdefault("history", [])
+            wire.setdefault("status", {}).setdefault("state", TaskState.Name(task.status.state))
+            if self.include_artifacts:
+                wire.setdefault("artifacts", [])
+            else:
+                wire.pop("artifacts", None)
+            result.append(wire)
+        return result
 
     @field_serializer("last_activity_at")
     def serialize_last_activity_at(self, value: datetime) -> str:

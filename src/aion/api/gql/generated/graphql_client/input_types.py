@@ -46,6 +46,8 @@ class CapabilitySubjectGQLInput(BaseModel):
 
     distribution_id: Optional[str] = Field(alias="distributionId", default=None)
     "Direct distribution identifier. Addresses the external ingress path for a distribution-backed agent sequence."
+    deployment_id: Optional[str] = Field(alias="deploymentId", default=None)
+    "Direct deployment identifier. Addresses the deployment's control capability surface, not an agent running on the deployment."
     agent_environment_id: Optional[str] = Field(
         alias="agentEnvironmentId", default=None
     )

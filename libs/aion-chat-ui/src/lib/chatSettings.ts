@@ -477,6 +477,27 @@ export function updateChatSettings(
 	return saveChatSettings(update(settings), settingsPath);
 }
 
+/** Set the default for this account and API origin, preserving its per-workspace agent selections. */
+export function selectLoginWorkspace(
+	settings: ChatSettings, environmentId: AionEnvironmentId, workspace: { accountScope: string; id: string }
+): ChatSettings {
+	const environment = settings.environments[environmentId];
+	const accounts = environment.registryAccounts;
+	return {
+		...settings,
+		environments: {
+			...settings.environments,
+			[environmentId]: {
+				...environment,
+				registryAccounts: {
+					...accounts,
+					[workspace.accountScope]: { ...accounts?.[workspace.accountScope], workspaceId: workspace.id }
+				}
+			}
+		}
+	};
+}
+
 export function loadChatModeSettings(
 	settingsPath = resolveChatSettingsPath()
 ): ChatModeSettingsLoadResult {

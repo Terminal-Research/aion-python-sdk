@@ -30,7 +30,9 @@ def cli() -> None:
 
 cli.add_command(commands.serve)
 cli.add_command(commands.chat)
+cli.add_command(commands.workspace)
 cli.add_command(commands.skills)
+cli.add_command(commands.files)
 cli.add_command(commands.logs)
 cli.add_command(commands.db)
 

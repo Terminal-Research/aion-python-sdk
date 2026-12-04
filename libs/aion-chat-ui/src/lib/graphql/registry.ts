@@ -1,8 +1,11 @@
+import { withAccountToken, type AccountCredential } from "../accountRequests.js";
 import type {
 	AgentCatalogIdentitiesQuery,
 	AgentCatalogIdentitiesQueryVariables,
 	CurrentUserQuery,
-	CurrentUserQueryVariables
+	CurrentUserQueryVariables,
+	PrepareWorkspaceAuthenticationMutation,
+	PrepareWorkspaceAuthenticationMutationVariables
 } from "../../graphql/generated/graphql.js";
 import {
 	type AionEnvironmentId,
@@ -26,16 +29,44 @@ export type RegistryWorkspace = NonNullable<
 
 export interface RegistryAccount {
 	userId: string;
+	activeWorkspaceId?: string;
 	homeWorkspaceId?: string;
 	workspaces: RegistryWorkspace[];
 }
 
 export interface RegistryRequestOptions {
 	environmentId: AionEnvironmentId;
-	accessToken: string;
+	accessToken: AccountCredential;
 	fetchImpl?: typeof fetch;
 	graphQLUrl?: string;
 	logger?: ChatSessionLogger;
+}
+
+export const PREPARE_WORKSPACE_AUTHENTICATION_MUTATION = `
+mutation PrepareWorkspaceAuthentication($organizationId: ID!) {
+	prepareWorkspaceAuthentication(organizationId: $organizationId) {
+		status
+		organizationId
+		workOSOrganizationId
+		message
+	}
+}
+`;
+
+/** Prepare the selected Aion membership and return the provider's organization ID. */
+export async function prepareWorkspaceAuthentication(options: RegistryRequestOptions, organizationId: string): Promise<string> {
+	const { data } = await withAccountToken(options.accessToken, accessToken => executeGraphQL<PrepareWorkspaceAuthenticationMutation, PrepareWorkspaceAuthenticationMutationVariables>({
+		...options, accessToken, url: options.graphQLUrl, operationName: "PrepareWorkspaceAuthentication",
+		query: PREPARE_WORKSPACE_AUTHENTICATION_MUTATION, variables: { organizationId }
+	}));
+	const preparation = data?.prepareWorkspaceAuthentication;
+	if (!preparation || preparation.organizationId !== organizationId) {
+		throw new Error("Aion could not confirm the requested workspace.");
+	}
+	if (preparation.status !== "Ready" || !preparation.workOSOrganizationId?.trim()) {
+		throw new Error(preparation.message || "The requested workspace is not ready for sign-in.");
+	}
+	return preparation.workOSOrganizationId;
 }
 
 export const CURRENT_USER_QUERY = `
@@ -200,33 +231,33 @@ function logSkippedIdentity(
 export async function fetchRegistryAccount(
 	options: RegistryRequestOptions
 ): Promise<RegistryAccount> {
-	const graphQLUrl = options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId);
-	const bootstrap = await runLoginBootstrap({
-		environmentId: options.environmentId,
-		accessToken: options.accessToken,
-		fetchImpl: options.fetchImpl,
-		graphQLUrl,
-		logger: options.logger
-	});
+	const bootstrap = await runLoginBootstrap(options);
 	options.logger?.debug("registry.login_bootstrap.loaded", {
 		nextRoutePath: bootstrap.nextRoutePath,
 		hasLoginEmail: Boolean(bootstrap.loginEmail),
 		hasLoginName: Boolean(bootstrap.loginName)
 	});
+	const account = await fetchCurrentRegistryAccount(options);
+	return { ...account, activeWorkspaceId: bootstrap.activeOrganizationId ?? undefined };
+}
 
-	const currentUser = await executeGraphQL<
+/** Load current memberships after login has finished provisioning the user. */
+export async function fetchCurrentRegistryAccount(
+	options: RegistryRequestOptions
+): Promise<RegistryAccount> {
+	const currentUser = await withAccountToken(options.accessToken, accessToken => executeGraphQL<
 		CurrentUserQuery,
 		CurrentUserQueryVariables
 	>({
 		environmentId: options.environmentId,
-		url: graphQLUrl,
+		url: options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId),
 		operationName: "CurrentUser",
 		query: CURRENT_USER_QUERY,
 		variables: {} as CurrentUserQueryVariables,
-		accessToken: options.accessToken,
+		accessToken,
 		fetchImpl: options.fetchImpl,
 		logger: options.logger
-	});
+	}));
 
 	const user = currentUser.data?.user;
 	if (!user) {
@@ -258,7 +289,7 @@ export async function fetchRegistryAgentIdentities(
 ): Promise<RegistryAgentIdentity[]> {
 	const graphQLUrl = options.graphQLUrl ?? getGraphQLHttpUrl(options.environmentId);
 	const { organizationId } = options;
-	const catalog = await executeGraphQL<
+	const catalog = await withAccountToken(options.accessToken, accessToken => executeGraphQL<
 		AgentCatalogIdentitiesQuery,
 		AgentCatalogIdentitiesQueryVariables
 	>({
@@ -270,10 +301,10 @@ export async function fetchRegistryAgentIdentities(
 			organizationId,
 			networkTypes: ["A2A", "AionChat"]
 		},
-		accessToken: options.accessToken,
+		accessToken,
 		fetchImpl: options.fetchImpl,
 		logger: options.logger
-	});
+	}));
 
 	const identities = new Map<string, RegistryAgentIdentity>();
 

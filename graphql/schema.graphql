@@ -40,11 +40,24 @@ enum AgentBehaviorKind {
   System
 }
 
+"Principal kinds that can receive authorization role assignments."
+enum AuthorizationPrincipalTypeGQL {
+  AgentIdentity
+  User
+}
+
 "Kind of behavior-owned service surface."
 enum CapabilityKind {
   A2AEndpoint
+  A2ASequence
   EventEmitter
   McpServer
+}
+
+"Audience for all retained releases of a published skill."
+enum SkillSharingScope {
+  Aion
+  Organization
 }
 
 "JSON-RPC request envelope for agent-to-agent workflows"
@@ -81,6 +94,8 @@ input A2AServiceParametersGQLInput {
 input CapabilitySubjectGQLInput {
   "Direct distribution identifier. Addresses the external ingress path for a distribution-backed agent sequence."
   distributionId: ID
+  "Direct deployment identifier. Addresses the deployment's control capability surface, not an agent running on the deployment."
+  deploymentId: ID
   "Direct agent environment identifier. Addresses the daemon for the specific project node instance represented by that environment."
   agentEnvironmentId: ID
   "Agent identity identifier for identity-addressed ingress. Personal or principal identities resolve to a distribution endpoint, while daemon identities resolve directly to the component daemon."
@@ -166,7 +181,7 @@ type Capability {
   categories: [String!]!
   "Optional configuration schema for this capability."
   configurationSchema: Json
-  "Optional internal MCP profile metadata."
+  "Optional compatibility-safe MCP profile metadata."
   mcpProfile: Json
 }
 
@@ -176,7 +191,11 @@ type ChatCompletionStreamChoice {
   finishReason: String
 }
 
+"A model stream failure with structured error details."
 type ChatCompletionStreamError {
+  "The error classification and actionable code."
+  error: ErrorDetails!
+  "The human-readable error message."
   message: String!
 }
 
@@ -211,6 +230,60 @@ type Delta {
   content: String
 }
 
+"OpenAI-compatible model error details."
+type ErrorDetails {
+  "The human-readable error message."
+  message: String!
+  "The error category, such as configuration_error."
+  type: String!
+  "The request parameter implicated in the error, if any."
+  param: String
+  "The stable machine-readable error code, if available."
+  code: String
+}
+
+"The file and exact head observed for a replacement."
+type FileReplacementTarget {
+  "Stable file ID."
+  fileId: ID!
+  "Version the replacement must supersede."
+  expectedVersionId: ID!
+  "Recording revision the replacement must supersede."
+  expectedRevision: Long!
+}
+
+"A writable file with the requested path, purpose and owner."
+type FileUploadCandidate {
+  "Stable file ID."
+  id: ID!
+  "Current immutable version."
+  versionId: ID!
+  "Current recording revision."
+  revision: Long!
+  "Visible owner name."
+  ownerName: String
+  "Size of the current version in bytes."
+  byteSize: Long!
+  "Time the file was created."
+  createdAt: OffsetDateTime!
+}
+
+"Writable copies or the destination reserved for a retry."
+type FileUploadOptions {
+  "Current page of writable replacement targets."
+  candidates: [FileUploadCandidate!]!
+  "Continuation when more matching copies exist."
+  nextPageToken: String
+  "Original destination if the caller already started this operation."
+  retry: FileUploadRetry
+}
+
+"The destination reserved by an earlier upload attempt."
+type FileUploadRetry {
+  "Original replacement target. Null means create a new file."
+  replacement: FileReplacementTarget
+}
+
 "A key-value pair of String and String"
 type KVStringString {
   "Key"
@@ -221,6 +294,8 @@ type KVStringString {
 
 "A log event"
 type LogEvent {
+  "Stable identity of the indexed log document."
+  id: String
   level: String!
   level_value: Int!
   "Event timestamp serialized as RFC 3339 (ISO-8601) with offset, in UTC."
@@ -231,7 +306,9 @@ type LogEvent {
 
 type Mutations {
   "Registers behavior metadata for a deployment version. Runtime metadata is resolved according to the deployment type."
-  registerVersion("Identifier of the version being registered. This is required when authenticating as a User. When authenticating as a Version, this query will only register the Version connected to your credentials." versionId: ID, "Identity of the exact hosted runtime input, captured at startup. Omitted for runtimes without attempt identity." runtimeAttemptId: ID): [AgentBehavior!]
+  registerVersion("Identifier of the version being registered. This is required when authenticating as a User. When authenticating as a Version, this query will only register the Version connected to your credentials." versionId: ID, "Startup attempt claimed by a hosted runtime. This identifies the caller attempt; the control plane independently verifies runtime responses before accepting strict lifecycle registration." runtimeAttemptId: ID): [AgentBehavior!]
+  "Record a completed skill installation, including an idempotent retry."
+  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean
 }
 
 type PromptTokensDetails {
@@ -240,8 +317,126 @@ type PromptTokensDetails {
 }
 
 type Queries {
-  "Resolves a version identifier for the supplied client id."
-  versionIdByClientId("Client identifier to resolve" clientId: ID!): ID
+  "Resolves the authenticated Version identifier when the supplied client id belongs to it."
+  versionIdByClientId("Client identifier to resolve" clientId: ID!): ID @auth(subjectType: "Version")
+  "Find writable file replacements or the destination of an upload retry."
+  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
+  "Resolve an exact skill name for installation in the authenticated workspace."
+  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL
+  "Read the installable head of a skill by ID."
+  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL
+  "Read the pinned manifest for an eligible skill installation."
+  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL
+}
+
+"Catalog metadata visible in the selected workspace."
+type SkillCatalogEntryGQL {
+  "Stable skill identifier."
+  id: ID!
+  "Publishing workspace."
+  organizationId: ID!
+  "Publishing workspace label."
+  organizationName: String
+  "Identifier of the first credited publisher."
+  publisherId: ID!
+  "Kind of principal credited for the first release."
+  publisherType: AuthorizationPrincipalTypeGQL!
+  "Public publisher profile."
+  publisher: SkillPublisherGQL
+  "Name used for installation directories."
+  canonicalName: String!
+  "Publisher-managed name."
+  displayName: String!
+  "Description of the current release."
+  description: String!
+  "Publisher-managed tags."
+  tags: [String!]!
+  "Workspace or signed-in Aion audience."
+  sharingScope: SkillSharingScope!
+  "Package path relative to its configured source root."
+  sourcePath: String
+  "Native or GitHub publication."
+  sourceType: String!
+  "Accepted catalog revision."
+  revision: Long!
+  "Selected immutable release."
+  releaseId: ID!
+  "Delivery preference in the consuming workspace."
+  enabled: Boolean!
+  "Withdrawal retained during grace."
+  withdrawal: SkillWithdrawalGQL
+}
+
+"An ordered page of visible catalog entries."
+type SkillCatalogPageGQL {
+  "Ranked catalog entries."
+  items: [SkillCatalogEntryGQL!]!
+  "At least one more eligible entry exists."
+  hasMore: Boolean!
+}
+
+"File metadata retained for an immutable release."
+type SkillMemberGQL {
+  "Relative package path."
+  path: String!
+  "Stable File identifier."
+  fileId: ID!
+  "Exact File version."
+  versionId: ID!
+  "Uncompressed length."
+  byteSize: Long!
+  "SHA-256 of exact bytes."
+  sha256: String!
+  "Install with executable mode."
+  executable: Boolean!
+  "Media type of this package file."
+  mediaType: String!
+  "Creation time of the pinned file version, retained across unchanged releases."
+  updatedAt: OffsetDateTime!
+}
+
+"Public identity of the first publisher."
+type SkillPublisherGQL {
+  "Public Aion handle."
+  handle: String
+  "Public profile name."
+  name: String
+  "Public profile picture."
+  avatarUrl: String
+}
+
+"Immutable package contents and published metadata."
+type SkillReleaseGQL {
+  "Exact release ID."
+  id: ID!
+  "Stable skill ID owning this release."
+  skillId: ID!
+  "Canonical package name."
+  name: String!
+  "Published frontmatter description."
+  description: String!
+  "Declared package license."
+  license: String
+  "Declared runtime requirements."
+  compatibility: String
+  "Publication time."
+  createdAt: OffsetDateTime!
+  "Pinned ZIP metadata."
+  archive: SkillMemberGQL!
+  "Pinned members sorted by path."
+  members: [SkillMemberGQL!]!
+}
+
+"Owner-visible withdrawal and purge deadline."
+type SkillWithdrawalGQL {
+  "Withdrawn catalog revision."
+  revision: Long!
+  "Reason delivery stopped."
+  reason: String!
+  "First withdrawal time."
+  withdrawnAt: OffsetDateTime!
+  "End of the recovery period."
+  purgeAt: OffsetDateTime!
 }
 
 type Subscriptions {

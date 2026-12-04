@@ -13,10 +13,9 @@ stored once, and the task and the checkpoint name the same stored file.
 The saved block keeps its kind, media type and name, and holds the stored
 file's address in ``url`` - it works only with authorization, so the
 checkpoint holds no credential - and the reference to the stored file under
-``aion:file`` in ``extras``, by which the SDK's models read it through a link
-issued for the turn's sender (``aion.langgraph.authoring.files``). The graph's own objects are not
-changed: what is saved is a copy, and the run goes on with the content it
-has.
+``aion:file`` in ``extras``. The SDK's models use the reference to read the
+file through the turn's conversation (``aion.langgraph.authoring.files``).
+The checkpointer saves a copy and the run continues with its original objects.
 
 A message is found wherever LangGraph saves it: in a list, a tuple or a
 dict, subclasses and named tuples included, in a Pydantic model or a

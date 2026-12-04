@@ -11,7 +11,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -28,6 +28,7 @@ class Catalog:
         self.cwd = directory
         self.aio_launcher = aio_launcher
         self.workspace, self.skill = str(uuid4()), str(uuid4())
+        self.key_workspaces = {"local-fixture": self.workspace, "other-workspace-key": str(uuid4())}
         self.publisher = str(uuid4())
         self.skills, self.releases, self.requests = {}, {}, []
         self.withdrawn = set()
@@ -38,44 +39,66 @@ class Catalog:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
+            def workspace(self):
+                scheme, _, key = self.headers.get("Authorization", "").partition(" ")
+                return owner.key_workspaces.get(key) if scheme == "Bearer" else None
+
             def do_GET(self):
                 parts = urlsplit(self.path).path.strip("/").split("/")
-                owner.requests.append(tuple(parts))
-                if self.headers.get("Authorization") != "Bearer local-fixture":
+                if self.workspace() is None:
                     return self.send_error(401)
-                if parts[:1] != ["skills"]:
+                owner.requests.append(tuple(parts))
+                if len(parts) != 5 or parts[::2] != ["skills", "releases", "archive"]:
                     return self.send_error(404)
-                if parts[2] == "search":
-                    items = [s for s in owner.skills.values() if s["id"] not in owner.withdrawn]
-                    return self.reply({"items": items, "hasMore": False})
-                if parts[2] == "resolve":
-                    name = parse_qs(urlsplit(self.path).query)["name"][0].lower()
-                    matches = [s for s in owner.skills.values()
-                               if name in (s["canonicalName"].lower(), s["displayName"].lower())]
-                    return self.reply({"items": matches, "hasMore": False})
-                item = owner.skills.get(parts[2])
-                if not item:
+                release = owner.releases.get(parts[3])
+                if not release or release[0]["skillId"] != parts[1]:
                     return self.send_error(404)
-                if len(parts) == 3:
-                    return self.reply(item)
-                release = owner.releases.get(parts[4])
-                if not release or release[0]["skillId"] != item["id"]:
-                    return self.send_error(404)
-                if len(parts) == 5:
-                    return self.reply(release[0])
                 return self.reply(b"corrupt" if owner.corrupt else release[1])
 
             def do_POST(self):
-                parts = urlsplit(self.path).path.strip("/").split("/")
-                if self.headers.get("Authorization") != "Bearer local-fixture":
+                workspace = self.workspace()
+                if workspace is None:
                     return self.send_error(401)
-                if parts[-1] != "install-reports" or parts[4] not in owner.releases:
+                if self.path != "/api/graphql":
                     return self.send_error(404)
-                event = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                owner.reports.append((parts[1], parts[2], parts[4], event))
-                self.send_response(404 if parts[4] in owner.denied_reports else 503 if owner.fail_report else 202)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+                envelope = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                variables = envelope["variables"]
+                document = envelope["query"]
+                def error(code):
+                    return self.reply({"errors": [{"message": code, "extensions": {"code": code}}]})
+
+                if "query InstallableSkillMatches(" in document:
+                    owner.requests.append(("graphql", "resolve"))
+                    name = variables["name"].lower()
+                    matches = [s for s in owner.skills.values()
+                               if name in (s["canonicalName"].lower(), s["displayName"].lower())]
+                    matches.sort(key=lambda skill: skill["organizationId"] != workspace)
+                    offset, limit = variables["offset"], variables["limit"]
+                    return self.reply({"data": {"installableSkillMatches": {
+                        "items": matches[offset:offset + limit], "hasMore": offset + limit < len(matches)}}})
+                skill = variables["skillId"]
+                owner.requests.append(("graphql", skill))
+                if "query InstallableSkill(" in document:
+                    if skill not in owner.skills:
+                        return error("NOT_FOUND")
+                    return self.reply({"data": {"installableSkill": owner.skills[skill]}})
+                release_id = variables["releaseId"]
+                release = owner.releases.get(release_id)
+                if not release or release[0]["skillId"] != skill:
+                    return error("NOT_FOUND")
+                if "query InstallableSkillRelease(" in document:
+                    manifest = release[0]
+                    members = [{"path": path, **pin} for path, pin in manifest["members"].items()]
+                    return self.reply({"data": {"installableSkillRelease": {**manifest, "members": members}}})
+                if "mutation ReportSkillInstallation(" in document:
+                    event = {key: variables[key] for key in ("operationId", "occurredAt")}
+                    owner.reports.append((workspace, skill, release_id, event))
+                    if release_id in owner.denied_reports:
+                        return error("NOT_FOUND")
+                    if owner.fail_report:
+                        return error("SERVICE_UNAVAILABLE")
+                    return self.reply({"data": {"reportSkillInstallation": True}})
+                return self.send_error(400)
 
             def reply(self, value):
                 data = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -134,7 +157,7 @@ class Catalog:
         return result.stdout + result.stderr
 
     def skills_command(self, client, *args, **kwargs):
-        return self.run(client, "skills", *args, "--workspace", self.workspace, **kwargs)
+        return self.run(client, "skills", *args, **kwargs)
 
     @property
     def data(self):
@@ -174,8 +197,8 @@ def test_addressed_install_during_withdrawal(catalog, first, other):
     c.skills_command(first, "install", "Example", "-a", "codex", "-y")
     c.skills_command(other, "install", c.skill, "--release", c.release, "-a", "claude-code", "-y")
     assert {r["releaseId"] for r in c.data["locations"]} == {c.release}
-    assert any(req[2] == "resolve" for req in c.requests)
-    assert not any(req[2] == "search" for req in c.requests)
+    assert any(req[1] == "resolve" for req in c.requests)
+    assert not any(req[1] == "search" for req in c.requests)
     assert c.reports[0][2] == c.release
 
 
@@ -185,15 +208,15 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
     namesake_id = str(uuid4())
     namesake_release = c.publish("namesake", namesake_id, canonical_name=c.skill)
     c.skills_command(first, "install", f" {c.skill.upper()} ", "-a", "codex", "-y")
-    assert c.requests[0] == ("skills", c.workspace, c.skill)
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert c.requests[0] == ("graphql", c.skill)
+    assert {req[1] for req in c.requests} == {c.skill}
 
     c.skills_command(other, "install", namesake_id, "--release", namesake_release.upper(),
                      "-a", "claude-code", "-y")
     updated_release = c.publish("updated original")
     c.requests.clear()
     c.skills_command(other, "update", c.skill)
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert {req[1] for req in c.requests} == {c.skill}
     records = {r["skillId"]: r for r in c.data["locations"]}
     assert records[c.skill]["releaseId"] == updated_release
     assert records[namesake_id]["releaseId"] == records[namesake_id]["pin"] == namesake_release
@@ -202,13 +225,24 @@ def test_uuid_selects_only_the_id_even_when_another_skill_has_that_name(catalog,
 
     c.requests.clear()
     c.skills_command(first, "update", "  EXAMPLE  ")
-    assert {req[2] for req in c.requests} == {c.skill}
+    assert {req[1] for req in c.requests} == {c.skill}
 
     missing_id = str(uuid4())
     c.skills[namesake_id]["displayName"] = missing_id
     c.requests.clear()
     c.skills_command(first, "install", missing_id, "-a", "codex", "-y", ok=False)
-    assert c.requests == [("skills", c.workspace, missing_id)]
+    assert c.requests == [("graphql", missing_id)]
+
+
+@pytest.mark.parametrize("client", ["aio", "aion"])
+def test_workspace_override_and_invalid_api_key_fail_before_catalog_access(catalog, client):
+    for command in ("install", "update"):
+        error = catalog.skills_command(client, command, catalog.skill, "--workspace", str(uuid4()), ok=False)
+        assert "--workspace" in error
+    error = catalog.skills_command(client, "install", catalog.skill, "-a", "codex",
+                                   env={"AION_USER_API_KEY": "invalid-key"}, ok=False)
+    assert "HTTP 401" in error
+    assert not catalog.requests
 
 
 def test_blank_selector_cannot_advance_pinned_installations(catalog):
@@ -239,7 +273,8 @@ def test_pin_update_across_clients(catalog, first, other):
     c.skills_command(first, "install", "example", "-a", "codex", "-a", "deepagents", "-a", "claude-code", "-y")
     records = c.data["locations"]
     assert {r["archiveSha256"] for r in records} == {c.releases[c.release][0]["archive"]["sha256"]}
-    assert len(records) == 3 and len({r["directory"] for r in records}) == 2
+    assert len(records) == 2
+    assert {frozenset(r["hosts"]) for r in records} == {frozenset(("codex", "deepagents")), frozenset(("claude-code",))}
     roots = [c.cwd / p / "skills/example" for p in (".agents", ".claude")]
     assert roots[0].resolve() == roots[1].resolve()
     assert os.stat(roots[1] / "scripts/example.sh").st_mode & 0o111
@@ -247,7 +282,7 @@ def test_pin_update_across_clients(catalog, first, other):
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
     old = (roots[0] / "SKILL.md").read_bytes()
     newer = c.publish("second")
-    c.workspace = str(uuid4())
+    c.env["AION_USER_API_KEY"] = "other-workspace-key"
     assert "Skipped" in c.skills_command(other, "update")
     assert (roots[0] / "SKILL.md").read_bytes() == old
     c.corrupt = True
@@ -264,6 +299,127 @@ def test_pin_update_across_clients(catalog, first, other):
     before = sum(p[-1] == "archive" for p in c.requests)
     c.skills_command(first, "update", c.skill)
     assert sum(p[-1] == "archive" for p in c.requests) == before
+
+
+@pytest.mark.parametrize("global_scope", [False, True], ids=["project", "global"])
+def test_adding_a_host_inherits_only_its_destinations_pin(catalog, global_scope):
+    c = catalog
+    scope = ["--global"] if global_scope else []
+    shared = c.cwd / ("user-agents" if global_scope else ".agents/skills")
+    independent = c.cwd / ("user-claude" if global_scope else ".claude/skills")
+    registry_path = c.cwd / ("state/aion/skills/installations.json" if global_scope else ".aion/skills/installations.json")
+    if global_scope:
+        c.env.update(AION_CODEX_SKILLS_DIR=str(shared), AION_DEEPAGENTS_SKILLS_DIR=str(shared),
+                     AION_CLAUDE_CODE_SKILLS_DIR=str(independent))
+
+    def locations():
+        return {Path(row["directory"]): row for row in json.loads(registry_path.read_text())["locations"]}
+
+    c.skills_command("aio", "install", c.skill, "-a", "codex", "--release", c.release, *scope)
+    entry = locations()[shared]["entryId"]
+    c.requests.clear()
+    c.skills_command("aion", "install", c.skill, "-a", "deepagents", *scope)
+    attached = locations()[shared]
+    assert attached.get("pin") == attached["releaseId"] == c.release
+    assert set(attached["hosts"]) == {"codex", "deepagents"}
+    assert attached["entryId"] == entry and not any(req[-1] == "archive" for req in c.requests)
+    assert [r[2] for r in c.reports] == [c.release]
+
+    newer = c.publish("second")
+    assert "Skipped" in c.skills_command("aio", "update", c.skill, "-a", "deepagents", *scope)
+    c.skills_command("aion", "install", c.skill, "-a", "deepagents", "-a", "claude-code", *scope)
+    assert locations()[shared]["releaseId"] == c.release
+    assert locations()[independent]["releaseId"] == newer and "pin" not in locations()[independent]
+    assert "first" in (shared / "example/SKILL.md").read_text()
+    assert "second" in (independent / "example/SKILL.md").read_text()
+    assert [r[2] for r in c.reports] == [c.release, newer]
+
+    latest = c.publish("third")
+    c.skills_command("aio", "update", c.skill, "-a", "deepagents", "--force", *scope)
+    assert locations()[shared]["releaseId"] == locations()[shared]["pin"] == latest
+    assert locations()[independent]["releaseId"] == newer and "pin" not in locations()[independent]
+
+
+def test_version_one_registry_preserves_a_shared_pin_and_pending_report(catalog):
+    c = catalog
+    c.fail_report = True
+    c.skills_command("aio", "install", c.skill, "-a", "codex", "--release", c.release)
+    registry = c.data
+    original_report = registry["pending"][0]
+    row = {k: v for k, v in registry["locations"][0].items() if k not in ("host", "hosts", "pin")}
+    alias = c.cwd / "skills-alias"
+    alias.symlink_to(row["directory"], target_is_directory=True)
+    registry["version"] = 1
+    registry["locations"] = [
+        {**row, "host": "deepagents", "directory": str(alias)},
+        {**row, "host": "codex", "pin": c.release},
+    ]
+    (c.cwd / ".aion/skills/installations.json").write_text(json.dumps(registry))
+    c.publish("second")
+    c.requests.clear()
+    assert "Skipped" in c.skills_command("aion", "update", c.skill, "-a", "deepagents")
+    migrated = c.data
+    assert migrated["version"] == 2 and len(migrated["locations"]) == 1
+    location = migrated["locations"][0]
+    assert set(location["hosts"]) == {"codex", "deepagents"} and "host" not in location
+    assert location["directory"] == row["directory"] and location["entryId"] == row["entryId"]
+    assert location["releaseId"] == location["pin"] == c.release
+    assert migrated["transaction"] == registry["transaction"] and migrated["pending"] == [original_report]
+    assert not any(req[-1] == "archive" for req in c.requests)
+    c.fail_report = False
+    c.skills_command("aio", "update", c.skill)
+    assert c.data["pending"] == [] and c.reports[-1][3]["operationId"] == original_report["operationId"]
+
+
+def test_legacy_pin_without_an_entry_id_can_restore_a_missing_installation(catalog):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "-a", "codex", "--release", c.release)
+    registry = c.data
+    row = {k: v for k, v in registry["locations"][0].items() if k not in ("hosts", "entryId")}
+    registry.update(version=1, locations=[{**row, "host": "codex"}])
+    (c.cwd / ".aion/skills/installations.json").write_text(json.dumps(registry))
+    c.publish("second")
+    target = c.cwd / ".agents/skills/example"
+    assert "--force" in c.skills_command("aion", "install", c.skill, "-a", "deepagents", ok=False)
+    assert "first" in (target / "SKILL.md").read_text()
+    target.unlink()
+    c.skills_command("aio", "install", c.skill, "-a", "deepagents")
+    restored = c.data["locations"][0]
+    assert restored["entryId"] and restored["pin"] == restored["releaseId"] == c.release
+    assert set(restored["hosts"]) == {"codex", "deepagents"}
+    assert "first" in (target / "SKILL.md").read_text()
+
+
+def test_reinstall_of_distinct_pins_commits_all_destinations_together(catalog):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "-a", "codex", "--release", c.release)
+    second = c.publish("second")
+    c.skills_command("aio", "install", c.skill, "-a", "claude-code", "--release", second)
+    c.publish("third")
+    before = c.data
+    roots = [c.cwd / folder / "skills/example" for folder in (".agents", ".claude")]
+    objects = [root.resolve() for root in roots]
+    archive = c.releases[second][0]["archive"]
+    digest = archive["sha256"]
+    archive["sha256"] = "0" * 64
+    options = ("-a", "deepagents", "-a", "claude-code", "--copy")
+    assert "integrity" in c.skills_command("aion", "install", c.skill, *options, ok=False)
+    assert c.data == before and [root.resolve() for root in roots] == objects
+    archive["sha256"] = digest
+    c.skills_command("aio", "install", c.skill, *options)
+    assert all(not root.is_symlink() for root in roots)
+    assert "first" in (roots[0] / "SKILL.md").read_text()
+    assert "second" in (roots[1] / "SKILL.md").read_text()
+    for row in c.data["locations"]:
+        assert row["pin"] == row["releaseId"]
+        assert row["archiveSha256"] == c.releases[row["releaseId"]][0]["archive"]["sha256"]
+    assert [r[2] for r in c.reports] == [c.release, second]
+    for root in roots:
+        shutil.rmtree(root)
+    c.skills_command("aion", "install", c.skill, *options)
+    reports = c.reports[2:]
+    assert {r[2] for r in reports} == {c.release, second}
+    assert len({r[3]["operationId"] for r in reports}) == len(reports) == 2
 
 
 def test_unmanaged_and_different_skills_require_force(catalog):
@@ -362,7 +518,16 @@ def test_reports_follow_committed_installs_and_replay_across_clients(catalog, fi
     assert len(c.reports) == 1 and len(c.data["pending"]) == 1
     assert (c.cwd / ".agents/skills/example/SKILL.md").is_file()
     original = c.reports[0]
+    assert original[0] == c.workspace
+    registry = c.data
+    assert "workspace" not in registry["pending"][0]
+    if first == "aion":
+        # Reports saved by older clients include the workspace UUID.
+        registry["pending"][0]["workspace"] = c.workspace
+        (c.cwd / ".aion/skills/installations.json").write_text(json.dumps(registry))
     c.fail_report = False
+    c.skills_command(other, "update", env={"AION_USER_API_KEY": "other-workspace-key"})
+    assert c.reports == [original] and c.data["pending"] == registry["pending"]
     c.skills_command(other, "update")
     assert c.reports == [original, original] and c.data["pending"] == []
     old = original[3]
@@ -408,12 +573,12 @@ def test_bulk_update_skips_a_purged_skill_and_retries_reports_for_other_skills(c
     c.fail_report = False
     newer = c.publish("newer", healthy, canonical_name="healthy")
     result = c.skills_command("aio", "update", ok=False)
-    assert c.skill in result and "HTTP 404" in result
+    assert c.skill in result and "NOT_FOUND" in result
     assert {r["skillId"]: r["releaseId"] for r in c.data["locations"]} == {c.skill: c.release, healthy: newer}
     assert [r["skillId"] for r in c.data["pending"]] == [c.skill]
     assert any(release == first and event["operationId"] == original_report["operationId"]
                for _, _, release, event in c.reports[2:])
-    assert "HTTP 404" in c.skills_command("aion", "update", c.skill, ok=False)
+    assert "NOT_FOUND" in c.skills_command("aion", "update", c.skill, ok=False)
 
 
 @pytest.mark.parametrize("recorded_alias", [False, True], ids=["new-record", "existing-record"])

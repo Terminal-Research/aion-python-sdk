@@ -9,7 +9,6 @@ Focus areas:
     - A2AInbox: construction, frozen immutability, from_request_context
     - A2AOutbox: optional task/message fields, JSON serialization
     - ContextSummary / ContextSummaryList: nullable title/summary, UTC timestamp, raw array
-    - ContextArtifact: flat artifact fields plus taskId
     - ContextView: history, artifacts, status with its state always present
     - A2AManifest: construction, endpoints dict, JSON serialization
 
@@ -74,7 +73,6 @@ from aion.core.a2a.models import (
     A2AInbox,
     A2AManifest,
     A2AOutbox,
-    ContextArtifact,
     ContextSummary,
     ContextSummaryList,
     ContextView,
@@ -242,42 +240,21 @@ class TestContextSummary:
         assert dumped[0]["contextId"] == "ctx-1"
 
 
-class TestContextArtifact:
-    def test_serializes_artifact_fields_next_to_task_id(self):
-        """Artifact identity is (taskId, artifactId): both appear at the top level."""
-        artifact = Artifact(artifact_id="report", name="Weather report")
-        dumped = ContextArtifact(task_id="task-1", artifact=artifact).model_dump(mode="json")
-        assert dumped == {"taskId": "task-1", "artifactId": "report", "name": "Weather report"}
-
-    def test_parses_the_flat_wire_shape(self):
-        """A client can read the flat shape back into the model."""
-        parsed = ContextArtifact.model_validate({"taskId": "task-1", "artifactId": "report"})
-        assert parsed.task_id == "task-1"
-        assert parsed.artifact.artifact_id == "report"
-
-
 class TestContextView:
-    def test_serializes_wire_shape(self):
-        """GetContext's result: history, qualified artifacts, latest status, activity."""
-        view = ContextView(
-            context_id="ctx-1",
-            history=[Message(message_id="m1", role=Role.ROLE_USER)],
-            artifacts=[ContextArtifact(task_id="t1", artifact=Artifact(artifact_id="a1"))],
-            status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED),
-            last_activity_at=_AT,
-        )
-        dumped = view.model_dump(mode="json")
-        assert dumped["contextId"] == "ctx-1"
-        assert dumped["title"] is None and dumped["summary"] is None
-        assert dumped["history"] == [{"messageId": "m1", "role": "ROLE_USER"}]
-        assert dumped["artifacts"] == [{"taskId": "t1", "artifactId": "a1"}]
-        assert dumped["status"] == {"state": "TASK_STATE_COMPLETED"}
-        assert dumped["lastActivityAt"] == "2026-09-10T18:42:11.532Z"
-
-    def test_empty_status_still_names_its_state(self):
-        """A context without tasks reports TASK_STATE_UNSPECIFIED instead of an empty object."""
-        view = ContextView(context_id="ctx-1", status=TaskStatus(), last_activity_at=_AT)
-        assert view.model_dump(mode="json")["status"] == {"state": "TASK_STATE_UNSPECIFIED"}
+    @pytest.mark.parametrize("included", [True, False])
+    def test_each_task_keeps_its_history_and_requested_artifact_presence(self, included):
+        task = Task(id="t1", context_id="ctx-1", history=[Message(message_id="m1", role=Role.ROLE_USER)],
+                    status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED))
+        view = ContextView(context_id="ctx-1", tasks=[task], next_page_token="", last_activity_at=_AT,
+                           include_artifacts=included)
+        wire = view.model_dump(mode="json")
+        assert wire["contextId"] == "ctx-1" and wire["nextPageToken"] == ""
+        assert wire["lastActivityAt"] == "2026-09-10T18:42:11.532Z"
+        assert wire["tasks"][0]["history"] == [{"messageId": "m1", "role": "ROLE_USER"}]
+        assert wire["tasks"][0]["status"] == {"state": "TASK_STATE_COMPLETED"}
+        assert wire["tasks"][0].get("artifacts") == ([] if included else None)
+        assert "artifacts" not in wire and "includeArtifacts" not in wire
+        assert ContextView.model_validate(wire).model_dump(mode="json") == wire
 
 
 class TestA2AManifest:
@@ -782,16 +759,21 @@ class TestRequestParams:
         assert (p.history_length, p.history_offset, p.metadata) == (50, 0, None)
 
     def test_get_context_defaults(self):
-        """GetContext defaults to the newest 50 messages."""
+        """GetContext defaults to the newest 50 tasks."""
         p = GetContextParams.model_validate({"contextId": "ctx-1"})
-        assert (p.context_id, p.history_length, p.history_offset) == ("ctx-1", 50, 0)
+        assert (p.context_id, p.page_size, p.page_token, p.include_artifacts) == ("ctx-1", 50, None, False)
 
-    @pytest.mark.parametrize("model", [GetContextsParams, GetContextParams])
+    @pytest.mark.parametrize("model", [GetContextsParams])
     @pytest.mark.parametrize("field,value", [("historyLength", 101), ("historyLength", -1), ("historyOffset", -1)])
     def test_pagination_bounds(self, model, field, value):
         """historyLength is 0..100 and historyOffset non-negative."""
         with pytest.raises(ValidationError):
             model.model_validate({"contextId": "ctx-1", field: value})
+
+    @pytest.mark.parametrize("params", [{"pageSize": 0}, {"pageSize": 101}, {"pageToken": "bad"}])
+    def test_invalid_task_page(self, params):
+        with pytest.raises(ValidationError):
+            GetContextParams.model_validate({"contextId": "ctx", **params})
 
     def test_page_size_maximum_is_accepted(self):
         """The maximum page size itself is valid."""
@@ -837,7 +819,7 @@ class TestResponseModels:
 
     def test_get_context_result(self):
         """GetContext's success result is the context view."""
-        view = ContextView(context_id="ctx-1", status=TaskStatus(), last_activity_at=_AT)
+        view = ContextView(context_id="ctx-1", tasks=[], next_page_token="", last_activity_at=_AT)
         data = json.loads(GetContextSuccessResponse(id="r1", result=view).model_dump_json())
         assert data["result"]["contextId"] == "ctx-1"
 

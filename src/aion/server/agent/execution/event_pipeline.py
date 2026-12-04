@@ -8,6 +8,7 @@ from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskSta
 
 from aion.core.a2a.enums import ArtifactId
 from aion.core.exceptions import AionError
+from aion.server.agent.adapters.history import StateMessage
 from aion.server.agent.execution.assistant_answer import AssistantAnswer
 from aion.server.agent.execution.scope import get_task_manager as exec_scope_get_task_manager
 from aion.server.files.a2a import A2AFileTransformer, TurnUploads
@@ -196,9 +197,15 @@ class AionEventPipeline:
                 _event_debug_info(event),
             )
             return
+        state_write = event if isinstance(event, StateMessage) else None
+        if state_write is not None:
+            event = state_write.message
+            if event.message_id in self._prior_message_ids:
+                return
         produced = event
         event = self._response_parameters.annotate(event, self._prior_message_ids)
-        event = await self._deduplicate_event(event)
+        if state_write is None:
+            event = await self._deduplicate_event(event)
         if event is None:
             return
         event, failures = await self._store_files(event)
@@ -209,10 +216,23 @@ class AionEventPipeline:
             event.status.state = TaskState.TASK_STATE_WORKING
             if isinstance(event, TaskStatusUpdateEvent):
                 event = await self._deduplicate_event(event)
-        if event is not None:
+        if event is not None and state_write is not None:
+            await self._record_state_message(state_write, event)
+        elif event is not None:
             await self._deliver(event)
         if failures:
             raise OutboundFileNotStoredError(failures, produced)
+
+    async def _record_state_message(self, state_write: StateMessage, message: Message) -> None:
+        """Store the committed reply after earlier live events have reached the task."""
+        await self._start_task(message)
+        await self._catch_up(message)
+        update = state_write.for_storage(await self._stored_task(), message, self._prior_message_ids)
+        if update is not None:
+            await self._save_silently(update)
+            if self._deduplicator is not None:
+                self._deduplicator.apply_processed_item(update)
+        self._answer.observe(message)
 
     async def _deliver(self, event) -> None:
         await self._start_task(event)

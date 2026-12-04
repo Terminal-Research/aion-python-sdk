@@ -8,12 +8,14 @@ whole answer is masked, and the chunks the model streamed keep them.
 
 What the client is owed:
 
-* the task's answer is the text the agent keeps: on a deployment that
-  streams, that text goes out after the chunks as a section of its own,
-  which starts the artifact over;
+* on a deployment that streams, the chunks went out as the model streamed
+  them. A LangGraph task keeps them in ``aion:stream-delta`` and holds the
+  text the graph keeps in its history. ADK sends the text its callback keeps
+  after the chunks as a section of its own, which starts the artifact over;
 * an agent whose ``capabilities.streaming`` is false says so on its card and
-  refuses ``SendStreamingMessage``; its model answers whole, so the text the
-  model produced before that step reaches neither the client nor the task.
+  refuses ``SendStreamingMessage``; its model answers whole, and the native
+  agents mask the answer in the step that returns it, so the text the model
+  produced before that step reaches neither the client nor the task.
 """
 
 from __future__ import annotations
@@ -57,19 +59,26 @@ def _texts_of(task) -> list[str]:
     return texts + [part.text for artifact in task.artifacts for part in artifact.parts if part.text]
 
 
-async def test_the_answer_the_agent_keeps_replaces_the_streamed_one(client: ScenarioClient) -> None:
+async def test_the_answer_the_agent_keeps_after_the_model_streamed(client: ScenarioClient, framework: Framework) -> None:
     events = await client.send(f"mask {ANSWER}")
 
     chunks = [event for event in events if is_chunk(event)]
     assert chunks[0].text == tokens(ANSWER)[0]
-    assert (chunks[-1].text, chunks[-1].append, chunks[-1].last_chunk) == (masked(ANSWER), False, True)
-    assert section_texts(events)[-1] == masked(ANSWER)
     assert reply_texts(events) == []
     closing = final_task(events)
     assert closing.state == "COMPLETED"
     stored = await client.get_task(closing.task_id)
     answer = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
-    assert answer is not None and [part.text for part in answer.parts] == [masked(ANSWER)]
+    replies = [part.text for message in stored_messages(stored) for part in message.parts if part.text]
+    if framework.commits_streamed_reply:
+        assert section_texts(events)[-1] == ANSWER
+        assert answer is not None and [part.text for part in answer.parts] == [ANSWER]
+        assert replies == [f"mask {ANSWER}", masked(ANSWER)]
+    else:
+        assert (chunks[-1].text, chunks[-1].append, chunks[-1].last_chunk) == (masked(ANSWER), False, True)
+        assert section_texts(events)[-1] == masked(ANSWER)
+        assert answer is not None and [part.text for part in answer.parts] == [masked(ANSWER)]
+        assert replies == [f"mask {ANSWER}"]
 
 
 @pytest.mark.variant("no-streaming")

@@ -13,7 +13,6 @@ import { getPackageInfo } from "./packageInfo.js";
 export interface ChatCliOptions {
 	environmentId?: AionEnvironmentId;
 	controlPlaneOrigin?: string;
-	workspace?: string;
 	newSession?: boolean;
 	url?: string;
 	agentId?: string;
@@ -33,7 +32,9 @@ export interface HeadlessRunOptions extends ChatCliOptions {
 
 export type CliCommand =
 	| { kind: "help" }
+	| { kind: "files"; args: string[] }
 	| { kind: "skills"; args: string[] }
+	| { kind: "workspace"; selector?: string }
 	| {
 			kind: "chat";
 			options: ChatCliOptions;
@@ -56,6 +57,8 @@ Usage:
   aio chat [options]
   aio run [options] [message]
   aio login
+  aio workspace [name-or-uuid]  List workspaces or switch your login
+  aio files upload PATH [options]
   aio skills install <skill> [options]
   aio skills update [skill] [options]
   aion-chat [options]
@@ -65,7 +68,6 @@ Options:
       --env <environment> [origin]  production, staging, or development; saves selection
                                    Optional HTTP(S) API origin for development only
   -u, --url, --host <endpoint>   Agent or proxy URL to connect to
-      --workspace <name-or-id>   Workspace whose registry catalog to search
       --agent-id <agent-id>      Agent identifier for proxy-aware routing
       --token <token>            Bearer token for the explicit --url endpoint
       --header <key=value>       Repeatable custom HTTP header for the explicit --url endpoint
@@ -103,7 +105,6 @@ Message input:
 
 Agent selection:
       --agent <selector>         Discovered agent handle, display id, identity id, or agent key
-      --workspace <name-or-id>   Workspace whose registry catalog to search
       --agent-id <agent-id>      Agent identifier for proxy-aware routing with --url
   -u, --url, --host <endpoint>   Explicit A2A endpoint or proxy URL
 
@@ -238,7 +239,6 @@ function readEnvironmentFlag(argv: string[], index: number): {
 export function parseArgs(argv: string[]): ChatCliOptions {
 	let environment: Pick<ChatCliOptions, "environmentId" | "controlPlaneOrigin"> = {};
 	let url: string | undefined;
-	let workspace: string | undefined;
 	let agentId: string | undefined;
 	let token: string | undefined;
 	let pushNotifications = false;
@@ -258,11 +258,6 @@ export function parseArgs(argv: string[]): ChatCliOptions {
 			case "--host":
 			case "-u":
 				url = requireValue(argv, index, arg);
-				index += 1;
-				break;
-			case "--workspace":
-				workspace = requireValue(argv, index, arg).trim();
-				if (!workspace) throw new Error("--workspace requires a name or ID.");
 				index += 1;
 				break;
 			case "--agent-id":
@@ -301,10 +296,8 @@ export function parseArgs(argv: string[]): ChatCliOptions {
 		}
 	}
 
-	if (workspace !== undefined && url !== undefined) throw new Error("--workspace cannot be combined with --url; choose a registry workspace or a direct endpoint.");
 	return {
 		...environment,
-		...(workspace !== undefined ? { workspace } : {}),
 		...(url ? { url } : {}),
 		agentId,
 		token,
@@ -318,7 +311,6 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 	let newSession = false;
 	let environment: Pick<ChatCliOptions, "environmentId" | "controlPlaneOrigin"> = {};
 	let url: string | undefined;
-	let workspace: string | undefined;
 	let agentId: string | undefined;
 	let agentSelector: string | undefined;
 	let token: string | undefined;
@@ -343,11 +335,6 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 			case "--host":
 			case "-u":
 				url = requireValue(argv, index, arg);
-				index += 1;
-				break;
-			case "--workspace":
-				workspace = requireValue(argv, index, arg).trim();
-				if (!workspace) throw new Error("--workspace requires a name or ID.");
 				index += 1;
 				break;
 			case "--agent-id":
@@ -411,10 +398,8 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 		}
 	}
 
-	if (workspace !== undefined && url !== undefined) throw new Error("--workspace cannot be combined with --url; choose a registry workspace or a direct endpoint.");
 	return {
 		...environment,
-		...(workspace !== undefined ? { workspace } : {}),
 		...(url ? { url } : {}),
 		agentId,
 		agentSelector,
@@ -431,7 +416,17 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 }
 
 export function parseCliArgs(argv: string[]): CliCommand {
+	if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
 	if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+	if (argv[0] === "workspace") {
+		if (argv.length === 1) return { kind: "workspace" };
+		if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
+		const selector = argv[1].trim();
+		if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+			throw new Error('Usage: aio workspace [name-or-uuid]. Quote workspace names containing spaces.');
+		}
+		return { kind: "workspace", selector };
+	}
 	if (argv.length === 0 || argv[0] === "--help") {
 		return { kind: "help" };
 	}
@@ -440,11 +435,10 @@ export function parseCliArgs(argv: string[]): CliCommand {
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index];
 		if (arg === "--") { normalized.push(...argv.slice(index)); break; }
-		if (arg.startsWith("--workspace=")) normalized.push("--workspace", arg.slice(12));
-		else if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
+		if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
 		else {
 			normalized.push(arg);
-			if (["--workspace", "--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
+			if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
 				normalized.push(argv[++index]);
 			}
 		}

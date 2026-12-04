@@ -199,11 +199,9 @@ def select_artifacts(
 async def fetch_file(url: str, *, label: str, max_bytes: Optional[int] = DEFAULT_MAX_FILE_BYTES) -> bytes:
     """Download a file from its address into memory.
 
-    The address is fetched as it is given, with no credentials of the
-    agent's added. For a stored file that is the link ``Conversation.file_link``
-    gives - one the server issued for the turn's sender, which carries its
-    own access - and otherwise the address a message holds. Only public
-    addresses are fetched, every redirect included
+    The GET uses the supplied address and carries no agent credentials.
+    The address can be public or carry its own download grant.
+    The file transport checks the destination and each redirect
     (``aion.core.http.file_transport``): the address may come from whoever
     sent the message, and the server does not reach into its own network for
     them. Errors name the file by ``label``, never by its address, which may
@@ -513,10 +511,10 @@ class Conversation(ABC):
 
         A stored file's part keeps the file's address, which works only with
         the storage's authorization. A conversation read from a server gives
-        a link the server issues for the same file version on behalf of the
-        turn's sender, for as long as the file is stored; the storage service
-        issues one only to the file's owner, the usage attribution it was
-        stored under. This default knows only the part and gives its address.
+        a link the server issues for the same file version using the turn's
+        attribution. Aion Files requires ``FileShare`` in the owner's scope
+        to issue the bearer link. The default implementation returns the
+        part's address.
 
         A conversation read from a server knows a file that is no longer
         stored: one past the retention deadline its part records, without
@@ -543,16 +541,12 @@ class Conversation(ABC):
     async def read_file(self, part: Part, *, max_bytes: Optional[int] = DEFAULT_MAX_FILE_BYTES) -> bytes:
         """The bytes of a file part of a message or an artifact.
 
-        An inline file is returned as it is. A stored file is downloaded
-        through :meth:`file_link`: a link issued for the turn's sender to the
-        file version the part names. A file whose link cannot be issued
-        cannot be read; one that is no longer stored, one the storage
-        service does not make available to the turn's sender, and one whose
-        link the storage service did not issue now, is not downloaded at
-        all. What was downloaded, and what this server stored
-        itself, is kept
-        for the turn (``aion.core.a2a.file_contents``), so a turn downloads
-        the file once.
+        Inline content and bytes already held for the turn are returned directly.
+        The default downloads from the address returned by :meth:`file_link`
+        without adding credentials. The agent runtime reads a protected Aion
+        content URL with its credential and the current turn's signed attribution.
+        A supplied bearer link carries its own access. Successful downloads
+        are kept for the turn.
 
         Args:
             part: A part that carries a file, ``raw`` or ``url``.
@@ -561,12 +555,11 @@ class Conversation(ABC):
         Raises:
             ConversationFileError: The part carries no file, its address
                 answered with an error or not at all, or the file is larger
-                than ``max_bytes``.
-            ConversationFileForbiddenError: The storage service refused a link
-                to the turn's sender: the file is not available to it.
-            ConversationFileRemovedError: The file is no longer stored.
-            ConversationFileUnavailableError: No link to the stored file could
-                be issued now; a later read asks again.
+                than ``max_bytes``. For an HTTP error from a bearer link, ``status_code``
+                contains the HTTP status.
+            ConversationFileForbiddenError: The reader lacks access.
+            ConversationFileRemovedError: The version is missing or expired.
+            ConversationFileUnavailableError: The service could not serve the request.
         """
         kind = part.WhichOneof("content")
         if kind == "raw":
@@ -576,7 +569,7 @@ class Conversation(ABC):
         label = part.filename or "file"
 
         async def download() -> bytes:
-            return await fetch_file(await self.file_link(part), label=label, max_bytes=max_bytes)
+            return await self._download_file(part, label, max_bytes)
 
         content = await file_contents().load(
             content_key(part), download, url=part.url, stored=StoredFile.of(part), media_type=part.media_type or None
@@ -584,6 +577,9 @@ class Conversation(ABC):
         if max_bytes is not None and len(content) > max_bytes:
             raise ConversationFileTooLargeError(label, max_bytes)
         return content
+
+    async def _download_file(self, part: Part, label: str, max_bytes: Optional[int]) -> bytes:
+        return await fetch_file(await self.file_link(part), label=label, max_bytes=max_bytes)
 
     async def read_file_at(
             self, url: str, *, name: Optional[str] = None, max_bytes: Optional[int] = DEFAULT_MAX_FILE_BYTES
@@ -594,8 +590,7 @@ class Conversation(ABC):
         file that way. The address is that of a file part of one of the
         conversation's tasks - a message, the caller's or the agent's, or an
         artifact the agent sent; the part is what is read (:meth:`read_file`),
-        through a link issued for the turn's sender to the file version it
-        names, so the protected address of a stored file reads the file too.
+        including an authenticated read of a protected Aion version.
         An address no task carries is fetched as it is.
 
         Args:

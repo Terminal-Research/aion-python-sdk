@@ -17,9 +17,11 @@ Requires Node.js 22 or later.
 | Command | What for |
 | --- | --- |
 | `aio login` | Sign in to Aion. |
+| `aio workspace [name or UUID]` | List workspaces or switch your active login. |
 | `aio chat` | Chat with an agent in the terminal. |
 | `aio run` | Send one message and print the reply. |
 | `aio skills` | Install and update skills for coding agents. |
+| [`aio files upload PATH`](https://docs.aion.to/sdk/typescript/commands/files) | Upload a file to your active workspace. |
 
 ## Chat with your workspace's agents
 
@@ -33,8 +35,14 @@ Type `@` to choose an agent, and `/` for commands such as `/workspace` and
 chat.
 
 ```bash
-aio chat --workspace "Terminal Research"   # the agents of another workspace
+aio workspace                      # list workspaces and show the active login
+aio workspace "Terminal Research"   # switch the active login
 ```
+
+Use the UUID from the list when several workspaces have the same name. Inside
+chat, `/workspace` switches the same login. The Python CLI uses `aion workspace`
+and keeps its own login. If you switch in another terminal, select the active
+workspace with `/workspace` before sending another message from an open chat.
 
 ## Try an agent you run locally
 
@@ -80,7 +88,7 @@ Name a skill by its catalog name or ID.
 | --- | --- |
 | `AION_CHAT_UPDATE_CHECK=0` | Turns off the update check `aio chat` runs at startup. |
 | `AION_CHAT_HISTORY=0` | Keeps no history of what you send in `aio chat`. |
-| `AION_USER_API_KEY` | Lets `aio skills` install without signing in; pass the workspace ID with `--workspace`. |
+| `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
 | `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
 
 ## Documentation

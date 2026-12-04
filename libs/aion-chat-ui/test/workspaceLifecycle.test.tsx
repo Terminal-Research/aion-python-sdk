@@ -6,6 +6,8 @@ import { ChatApp } from "../src/app.js";
 import { registryAccountScope, registryAgentKey } from "../src/lib/workspaces.js";
 import { createDefaultRegistryAgentSource, hashValue, type AgentContextSessionFile } from "../src/lib/agents/model.js";
 import { WELCOME_MESSAGE_EXTENSION_URI } from "../src/lib/welcomeMessage.js";
+import { AccountRequests } from "../src/lib/accountRequests.js";
+import type { withStoredWorkOSLogin } from "../src/lib/workosAuth.js";
 
 const state = vi.hoisted(() => ({
 	settings: {} as import("../src/lib/chatSettings.js").ChatSettings,
@@ -14,6 +16,14 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../src/lib/workosAuth.js", () => ({
 	getStoredAccessToken: async () => state.token,
+	withStoredWorkOSLogin: async (_env: string, _options: unknown, use: Parameters<typeof withStoredWorkOSLogin>[2]) => use({
+		requests: new AccountRequests(state.token, async () => state.token), organizationId: organizationClaim(state.token),
+		switchOrganization: async (org, confirm) => {
+			const nextToken = workspaceToken(org.slice(4));
+			await confirm(new AccountRequests(nextToken, async () => nextToken));
+			state.token = nextToken;
+		}
+	}),
 	loginWithWorkOS: vi.fn(async () => ({ accessToken: state.token }))
 }));
 vi.mock("../src/lib/chatSettings.js", async (original) => ({
@@ -53,6 +63,7 @@ let catalogs: string[], membershipCalls: number, cardCalls: number;
 let holdMembership: (() => Promise<void>) | undefined;
 let holdCard: ((count: number) => Promise<void>) | undefined;
 let failMembership: boolean, welcome: boolean;
+let failCatalogFor: string | undefined;
 let rpc: Array<{ request: Request; body: any }>;
 let rpcReply: ((request: Request, body: any) => Promise<Response>) | undefined;
 
@@ -60,6 +71,13 @@ function deferred() {
 	let resolve!: () => void;
 	const promise = new Promise<void>((done) => { resolve = done; });
 	return { promise, resolve };
+}
+function workspaceToken(workspace?: string, renewal = 0): string {
+	const claims = { iss: "issuer", sub: state.accountId, org_id: workspace ? "org_" + workspace : undefined, iat: renewal };
+	return 'header.' + Buffer.from(JSON.stringify(claims)).toString("base64url") + '.test';
+}
+function organizationClaim(token: string): string | undefined {
+	return JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()).org_id;
 }
 function reply(body: any, text: string): Response {
 	const result = { jsonrpc: "2.0", id: body.id, result: { message: {
@@ -82,7 +100,7 @@ function savedChoice() {
 }
 beforeEach(() => {
 	state.accountId = "user"; state.sessions.clear(); state.saves = []; state.loads = []; state.errors = [];
-	state.token = 'header.' + Buffer.from(JSON.stringify({ iss: "issuer", sub: "user" })).toString("base64url") + '.test';
+	state.token = workspaceToken("home"); failCatalogFor = undefined;
 	catalogs = []; membershipCalls = 0; cardCalls = 0; rpc = [];
 	holdMembership = undefined; holdCard = undefined; rpcReply = undefined; failMembership = false; welcome = false;
 	const base = { requestMode: "send-message" as const, responseMode: "message-output" as const, agentSources: {}, agents: {} };
@@ -102,7 +120,16 @@ beforeEach(() => {
 		const request = new Request(input, init);
 		const body = request.method === "POST" && request.headers.has("Content-Type") ? await request.json() : undefined;
 		if (request.url.endsWith("/api/graphql")) {
-			if (body.query.includes("LoginBootstrap")) return Response.json({ data: { login: {} } });
+			if (body.query.includes("LoginBootstrap")) {
+				const org = organizationClaim(request.headers.get("Authorization")!.slice(7));
+				return Response.json({ data: { login: { activeOrganizationId: org?.slice(4) ?? "home" } } });
+			}
+			if (body.query.includes("PrepareWorkspaceAuthentication")) {
+				const { organizationId } = body.variables;
+				return Response.json({ data: { prepareWorkspaceAuthentication: {
+					status: "Ready", organizationId, workOSOrganizationId: "org_" + organizationId
+				} } });
+			}
 			if (body.query.includes("CurrentUser")) {
 				membershipCalls++;
 				await holdMembership?.();
@@ -111,6 +138,7 @@ beforeEach(() => {
 					memberships: ["team", "other"].map((id) => ({ organization: { id, name: id === "team" ? "Terminal Research" : "Other", organizationType: "Team" } })) } } });
 			}
 			catalogs.push(body.variables.organizationId);
+			if (body.variables.organizationId === failCatalogFor) return Response.json({ errors: [{ message: "Catalog unavailable" }] });
 			return Response.json({ data: { agentIdentityDetails: [{ identity: { id: "shared", atName: "@shared", name: "Shared", a2aUrl: "https://api.aion.to/agent" } }] } });
 		}
 		if (request.url === "https://api.aion.to/agent/.well-known/agent-card.json") {
@@ -133,6 +161,47 @@ beforeEach(() => {
 afterEach(() => { app?.unmount(); app = undefined; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("workspace UI lifecycle", () => {
+	it("reconnects with the workspace bearer when an unscoped login selects its existing home workspace", async () => {
+		state.token = workspaceToken();
+		app = render(<ChatApp options={options} />); await ready();
+		await enter("/workspace home");
+		await vi.waitFor(() => expect(cardCalls).toBe(4));
+		await enter("Home again");
+		await vi.waitFor(() => expect(rpc).toHaveLength(1));
+		expect(rpc[0].request.headers.get("Authorization")).toBe("Bearer " + workspaceToken("home"));
+		expect(rpc[0].body.params.message.contextId).toBe("home-context");
+	});
+	it("accepts a renewed bearer but cannot send to the old agent after another process switches the login", async () => {
+		app = render(<ChatApp options={options} />); await ready();
+		state.token = workspaceToken("home", 1);
+		await enter("Same workspace");
+		await vi.waitFor(() => expect(state.saves).toHaveLength(1));
+		expect(rpc[0].request.headers.get("Authorization")).toBe("Bearer " + state.token);
+		state.token = workspaceToken("team");
+		await enter("Changed workspace");
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("login workspace changed"));
+		expect(rpc).toHaveLength(1);
+	});
+	it("uses the new workspace bearer and context for the next hosted message", async () => {
+		app = render(<ChatApp options={options} />); await ready();
+		await enter('/workspace "Terminal Research"'); await ready("team");
+		await enter("Follow up"); await vi.waitFor(() => expect(rpc).toHaveLength(1));
+		expect(rpc[0].request.headers.get("Authorization")).toBe("Bearer " + workspaceToken("team"));
+		expect(rpc[0].body.params.message.contextId).toBe("team-context");
+	});
+	it("detaches the old agent if discovery fails after the login switches", async () => {
+		app = render(<ChatApp options={options} />); await ready();
+		failCatalogFor = "team";
+		await enter("/workspace team");
+		await vi.waitFor(() => expect(catalogs).toEqual(["home", "team"]));
+		expect(state.token).toBe(workspaceToken("team"));
+		expect(savedChoice()).toBe("team");
+		await enter("Follow up");
+		expect(rpc).toHaveLength(0);
+		await act(async () => app!.stdin.write("\u0003"));
+		failCatalogFor = undefined;
+		await enter("/workspace team"); await ready("team");
+	});
 	it("restores A to B to A and after restart without new welcomes, turns or active task IDs", async () => {
 		welcome = true;
 		app = render(<ChatApp options={options} />);
@@ -187,7 +256,7 @@ describe("workspace UI lifecycle", () => {
 		membership.resolve();
 		await vi.waitFor(() => expect(cardCalls).toBe(4));
 		await enter("/workspace other");
-		expect(membershipCalls).toBe(2); expect(state.loads).not.toContain(keyFor("team"));
+		expect(membershipCalls).toBe(3); expect(state.loads).not.toContain(keyFor("team"));
 		connection.resolve(); await ready("team");
 		holdMembership = undefined;
 		await enter("/workspace other"); await ready("other");
@@ -197,8 +266,9 @@ describe("workspace UI lifecycle", () => {
 		app = render(<ChatApp options={options} />); await ready();
 		failMembership = true;
 		await enter("/workspace team");
-		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("Workspace membership lookup failed"));
+		await vi.waitFor(() => expect(app!.frames.join("\n")).toContain("Workspace lookup unavailable"));
 		expect(savedChoice()).toBe("home");
+		expect(state.token).toBe(workspaceToken("home"));
 		expect(state.loads).toEqual([keyFor("home")]);
 		failMembership = false;
 		await enter("/workspace team"); await ready("team");
@@ -248,16 +318,15 @@ it("supports the workspace picker and revalidates the chosen membership", async 
 	await act(async () => app!.stdin.write("3"));
 	await ready("team");
 	expect(savedChoice()).toBe("team");
-	expect(membershipCalls).toBe(3);
+	expect(membershipCalls).toBe(4);
 });
 
-it.each([undefined, "revoked"])("opens a picker for an invalid startup choice (%s) without sending a greeting elsewhere", async (workspace) => {
-	state.settings.environments.production.registryAccounts![accountScope].workspaceId = "revoked";
-	app = render(<ChatApp options={{ ...options, workspace }} />);
-	await vi.waitFor(() => expect(app!.lastFrame()).toContain("Terminal Research"));
-	expect(rpc).toHaveLength(0); expect(catalogs).toEqual([]);
-	await act(async () => app!.stdin.write("3"));
+it("starts in the signed-in workspace even when settings last showed another workspace", async () => {
+	state.token = workspaceToken("team");
+	app = render(<ChatApp options={options} />);
 	await ready("team");
+	expect(rpc).toHaveLength(0); expect(catalogs).toEqual(["team"]);
+	expect(savedChoice()).toBe("team");
 });
 
 it("releases a timed-out selection and ignores its later result", async () => {
@@ -309,7 +378,7 @@ it("invalidates pending choices when login changes the authenticated account", a
 	await vi.waitFor(() => expect(membershipCalls).toBe(2));
 	holdMembership = undefined;
 	state.accountId = "another-user";
-	state.token = 'header.' + Buffer.from(JSON.stringify({ iss: "issuer", sub: state.accountId })).toString("base64url") + '.test';
+	state.token = workspaceToken("home");
 	await enter("/login");
 	const newScope = registryAccountScope("production", state.accountId);
 	await vi.waitFor(() => expect(state.settings.environments.production.registryAccounts?.[newScope]?.workspaceId).toBe("home"));
@@ -320,10 +389,10 @@ it("invalidates pending choices when login changes the authenticated account", a
 	expect(state.settings.environments.production.selectedAgentKey).toBeUndefined();
 });
 
-it.each([undefined, "home"])("serializes startup selection (%s) with later workspace commands", async (workspace) => {
+it("serializes startup discovery with later workspace commands", async () => {
 	const pending = deferred();
 	holdMembership = () => pending.promise;
-	app = render(<ChatApp options={{ ...options, workspace }} />);
+	app = render(<ChatApp options={options} />);
 	await vi.waitFor(() => expect(membershipCalls).toBe(1));
 	await enter("/workspace team");
 	expect(membershipCalls).toBe(1);

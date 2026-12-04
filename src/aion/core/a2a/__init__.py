@@ -47,7 +47,6 @@ from .models import (
     A2AInbox,
     A2AManifest,
     A2AOutbox,
-    ContextArtifact,
     ContextSummary,
     ContextSummaryList,
     ContextView,

@@ -19,16 +19,17 @@ export interface GraphQLResponse<TData> {
 	errors?: GraphQLErrorPayload[];
 }
 
-export interface GraphQLRequestOptions<TVariables> {
-	environmentId: AionEnvironmentId;
+export type GraphQLRequestOptions<TVariables> = (
+	| { environmentId: AionEnvironmentId; url?: string }
+	| { url: string; environmentId?: never }
+) & {
 	operationName?: string;
 	query: string;
 	variables?: TVariables;
 	accessToken?: string;
 	fetchImpl?: typeof fetch;
-	url?: string;
 	logger?: ChatSessionLogger;
-}
+};
 
 export class GraphQLRequestError extends Error {
 	readonly status?: number;
@@ -84,7 +85,7 @@ export async function executeGraphQL<TData, TVariables = Record<string, never>>(
 	options: GraphQLRequestOptions<TVariables>
 ): Promise<GraphQLResponse<TData>> {
 	const fetchImpl = options.fetchImpl ?? fetch;
-	const url = options.url ?? getGraphQLHttpUrl(options.environmentId);
+	const url = options.environmentId === undefined ? options.url : options.url ?? getGraphQLHttpUrl(options.environmentId);
 	const operationName =
 		options.operationName ?? inferGraphQLOperationName(options.query);
 	const startedAt = Date.now();

@@ -3,6 +3,27 @@
 `@terminal-research/aion` is released together with the Python package
 [`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
 
+## Unreleased
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
+* remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
+
+### Features
+
+* upload a local file to the active workspace or an agent identity with `aio files upload`
+* choose a writable same-name file to replace, or keep both copies, when uploading
+* list workspaces and switch the active login by name or UUID with `aio workspace` or `/workspace` in chat
+
+### Bug Fixes
+
+* **cli:** renew a rejected sign-in and retry the request once in the same workspace
+* infer upload types from the local filename extension and accept an explicit `--media-type`
+* distinguish an upload still in progress from a retry with different contents
+* check the active login before sending to a hosted agent after a workspace switch in another terminal
+* preserve a skill's release pin when another host uses the same installation directory
+
 ## 0.2.1 (2026-12-01)
 
 ### Features

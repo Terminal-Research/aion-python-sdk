@@ -138,6 +138,11 @@ class FileStorageBackend(ABC):
         stored = self.stored_file_at(url)
         return (url, stored) if stored is not None else None
 
+    async def read_content(self, url: str, *, label: str, media_type: Optional[str],
+                           max_bytes: Optional[int]) -> Optional[bytes]:
+        """Read a protected backend URL, or return None to use ordinary link delivery."""
+        return None
+
     def held(self, uri: str) -> Optional[bytes]:
         """The content of a file this backend stored at ``uri``, when it holds it in this process.
 

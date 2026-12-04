@@ -15,9 +15,8 @@ the turn's files (``aion.server.files.turn``): ``inline_data`` becomes
 name, and the outbox's parts hold addresses. An address works only with
 authorization, so the session holds no credential. The copy names each
 stored file by its address in ``custom_metadata`` (``STORED_FILES_KEY``),
-which the session keeps and a model is never sent: the SDK's models read the
-file by it, through a link issued for the turn's sender
-(``aion.adk.authoring.files``). A file the turn also sends to the client is
+which stays in the session. The SDK's models use that reference to read the
+file through the turn's conversation (``aion.adk.authoring.files``). A file the turn also sends to the client is
 stored once, and the task and the session name the same stored file.
 
 The running invocation is not affected: the event the Runner hands on is not

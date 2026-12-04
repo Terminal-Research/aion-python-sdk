@@ -349,7 +349,10 @@ client_name = "GqlClient"
 async_client = true
 enable_custom_operations = true
 opentelemetry_client = true
-plugins = ["ariadne_codegen.contrib.extract_operations.ExtractOperationsPlugin"]
+plugins = [
+    "ariadne_codegen.contrib.extract_operations.ExtractOperationsPlugin",
+    "aion._graphql_codegen.CatalogTransportPlugin",
+]
 
 [build-system]
 requires = ["poetry-core>=2.0.0"]

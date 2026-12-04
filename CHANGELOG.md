@@ -2,15 +2,25 @@
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **contexts:** GetContext returns whole tasks. Use pageSize, pageToken and includeArtifacts to load a conversation.
+* **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
+* **core:** catch `AionAuthenticationError` when `get_token()` or `get_token_sync()` cannot obtain an access token
+* **cli:** remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
+
 ### Features
 
 * **server:** trace each A2A method with a2a-sdk's `OpenTelemetryPlugin`: a request's span holds a span named after the method (`SendMessage`, `GetTask`, ...) with the task and context ids, and an agent turn's span sits inside it. a2a-sdk's deprecated spans of its internal methods are no longer opened, so a log line written while a2a-sdk handles a request names the A2A method instead, and `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false` no longer turns the request's and the turn's spans off ([#238](https://github.com/Terminal-Research/aion-python-sdk/pull/238))
-* **server:** `capabilities.streaming` of an agent in `aion.yaml`, true by default: with false the card says the agent does not stream, `SendStreamingMessage` and `SubscribeToTask` are refused, the model answers whole (ADK `StreamingMode.NONE`, LangGraph without the `messages` stream mode, the model's new messages taken from the graph's state at the end of the turn), and each section of `aion:stream-delta` reaches the task and push subscribers as one chunk ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
+* **server:** `capabilities.streaming` of an agent in `aion.yaml`, true by default: with false the card says the agent does not stream, `SendStreamingMessage` and `SubscribeToTask` are refused, the model answers whole (ADK `StreamingMode.NONE`, LangGraph without the `messages` stream mode, a node's reply sent when the node writes it to `messages`), and each section of `aion:stream-delta` reaches the task and push subscribers as one chunk ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
+* **cli:** upload a file to the active workspace or an agent identity with `aion files upload` and `aio files upload`
+* **cli:** choose a writable same-name file to replace, or keep both copies, when uploading
+* **files:** accept workspace-relative filenames for direct and prepared artifact uploads
+* **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ### Bug Fixes
 
 * **adk:** send the answer an `after_model_callback` changes after the model streamed it as a new section of `aion:stream-delta`, which replaces the streamed text; the task kept the text the model streamed ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
-* **langgraph:** send the answer a node or middleware after the model rewrites under the same message id as a new section of `aion:stream-delta`, which replaces the streamed text; the task kept the text the model streamed ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
 * **langgraph:** leave out the model calls a langchain middleware makes for itself, which langchain marks with `internal_call_metadata()` from 1.3.15: the summary `SummarizationMiddleware` writes, the tools `LLMToolSelectorMiddleware` picks and the result `LLMToolEmulator` emulates streamed to the client as sections of their own before the answer ([#243](https://github.com/Terminal-Research/aion-python-sdk/pull/243))
 * **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
 * **adk:** answer a function call an earlier turn left without a response with an error response in the session before the next turn; a turn cancelled while a tool ran, or a tool that raised, made every later turn of the conversation fail on google-adk before 2.12 ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
@@ -18,6 +28,20 @@
 * **adk:** leave the artifacts the SDK fills itself for every task out of ADK's artifact service: `tool_context.list_artifacts`, `load_artifact` and ADK's `load_artifacts` tool gave the streamed answer, the thoughts, the answer and the reaction as the agent's artifacts; `aion.core.agent.conversation.list_artifacts(include_sdk=True)` reads them ([#242](https://github.com/Terminal-Research/aion-python-sdk/pull/242))
 * **server:** stop a turn within a poll interval of the journal (0.5 s) when another server cancels its task or settles it as abandoned, as a cancel on its own server does: its executor is asked to stop with the 15 s grace period and nothing it yields afterwards is written; the turn ran on until its next write before. Migration `012` adds an index on `task_events (task_id, seq)` for these polls
 * **server:** answer one turn at a time in a conversation, on one server or many: a message that would start another task's turn while one runs in its context is refused with the retryable JSON-RPC error `context_busy`, which names the running task when it is the caller's own, and creates no task; a cancelled turn writes nothing more into the conversation's LangGraph thread or ADK session once another turn took it. Two turns of a context ran at once before, and one of them was lost from the conversation. Migration `012` adds the columns `turn_task_id` and `turn_taken_at` to `context_reservations`
+* **core:** preserve the active request's executor for GraphQL skill installs and file upload lookups
+* **cli:** renew a rejected sign-in and retry the request once in the same workspace
+* **langgraph:** group the assistant messages in one node write into one ordered multipart A2A reply
+* **langgraph:** keep streamed replies that nodes write to `messages` in task history
+* **cli:** infer upload types from the local filename extension and accept an explicit `--media-type`
+* **cli:** distinguish an upload still in progress from a retry with different contents
+* **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file
+* **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal
+* **files:** read sender-supplied bearer links within their turn and keep the grants out of task history
+* **cli:** preserve a skill's release pin when another host uses the same installation directory
+
+### Documentation
+
+* **files:** document descriptions and tags in file list results
 
 ### Miscellaneous Chores
 

@@ -391,7 +391,7 @@ relative to the A2A endpoint:
 | Method | HTTP+JSON | Result |
 | --- | --- | --- |
 | `GetContexts` | `POST /contexts:get` | the caller's contexts, most recently active first |
-| `GetContext` | `POST /context:get` | one context: a page of chronological messages, every artifact of the tasks on that page, latest status |
+| `GetContext` | `POST /context:get` | context metadata and a creation-ordered page of whole A2A tasks |
 | `DeleteContext` | `POST /context:delete` | `{"contextId": ...}` |
 
 A request without a verified caller is refused before any method runs: `401`
@@ -405,13 +405,16 @@ private context has one binding, a shared gateway conversation one per
 participant. A caller sees a context exactly while it is bound to it; any other
 context - another caller's, or one that does not exist - is answered alike:
 `ContextNotFound` (`1000`, HTTP `404`) for a read, success for a delete. A
-caller without individual access is never bound. `GetContext` returns every
-participant's messages, not only the caller's, because a binding is to the
-whole conversation. Pagination selects the newest `historyLength` messages
-after skipping `historyOffset` and returns them in order, with every artifact
-of the tasks those messages belong to - the streamed answer and the thoughts
-included - newest first; a client matches the two by `taskId`. `title` and
-`summary` are always `null`: this server generates neither.
+caller without individual access is never bound. A bound caller reads the tasks of all participants. `GetContext` selects the
+newest `pageSize` tasks (default 50, range 1–100) and returns them oldest first.
+Pass `nextPageToken` as `pageToken` to read older tasks. An empty token marks the
+final page. Each task contains its real ID, current status and full recorded
+conversation history. A completed task ending in a user message can gain one
+reply from its Assistant Answer or final Stream Delta in the returned history.
+This applies on either artifact setting and leaves the stored task intact.
+Set `includeArtifacts` to true for every current artifact
+under its owning task, including final streams. Context activity covers all
+visible tasks. The direct SDK server has no generated title or summary.
 
 **Deletion.** `DeleteContext` removes the caller's binding. While another
 caller is bound, that is all. Removing the last one makes the deletion durable:
@@ -717,17 +720,21 @@ and push subscribers all get them:
   again. When the task stops (`COMPLETED`, `INPUT_REQUIRED`, `FAILED`,
   `CANCELED`), the task manager joins the text it holds into one part
   (`join_streamed_answer`), which the closing Task, `GetTask` and
-  `GetContext` return. A later section of the task replaces the earlier
-  one. The streamed text never becomes a message. A section `Thread.reply`
+  `GetContext` with `includeArtifacts: true` return. A later section of the task replaces the earlier
+  one. A LangGraph node's graph-state messages write records its new assistant parts
+  together under one SDK-assigned A2A message ID. A section `Thread.reply`
   streams to a distribution carries its routing target as one more part on
   its first chunk, and the target stays beside the joined text.
 
-  When the agent's own step after the model changes the answer it has
-  already streamed - an ADK `after_model_callback`, a LangGraph node or
-  middleware that rewrites the model's message - the adapter sends the text
-  the agent keeps as a new section: one chunk with `append` unset and
-  `lastChunk` set, so the task's answer is the kept text and not the
-  streamed one. An agent whose `capabilities.streaming` in `aion.yaml` is
+  The streamed text has reached the client as it was streamed. When a
+  LangGraph node or middleware rewrites the model's message after its
+  chunks went out, the section keeps the streamed text and the task's
+  history holds the message as the graph keeps it. When an ADK
+  `after_model_callback` changes the answer after its chunks went out, the
+  adapter sends the text the agent keeps as a new section: one chunk with
+  `append` unset and `lastChunk` set, so the task's answer is the kept
+  text. An agent that must not show a text to the client changes it before
+  it is streamed. An agent whose `capabilities.streaming` in `aion.yaml` is
   false does not stream: each section reaches the task and push
   subscribers as one chunk once it has ended (`whole_sections`).
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code

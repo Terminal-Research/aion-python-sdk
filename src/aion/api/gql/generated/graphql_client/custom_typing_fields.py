@@ -99,6 +99,36 @@ class DeltaGraphQLField(GraphQLField):
         return self
 
 
+class ErrorDetailsGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "ErrorDetailsGraphQLField":
+        self._alias = alias
+        return self
+
+
+class FileReplacementTargetGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "FileReplacementTargetGraphQLField":
+        self._alias = alias
+        return self
+
+
+class FileUploadCandidateGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "FileUploadCandidateGraphQLField":
+        self._alias = alias
+        return self
+
+
+class FileUploadOptionsGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "FileUploadOptionsGraphQLField":
+        self._alias = alias
+        return self
+
+
+class FileUploadRetryGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "FileUploadRetryGraphQLField":
+        self._alias = alias
+        return self
+
+
 class KVStringStringGraphQLField(GraphQLField):
     def alias(self, alias: str) -> "KVStringStringGraphQLField":
         self._alias = alias
@@ -125,6 +155,42 @@ class PromptTokensDetailsGraphQLField(GraphQLField):
 
 class QueriesGraphQLField(GraphQLField):
     def alias(self, alias: str) -> "QueriesGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillCatalogEntryGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillCatalogEntryGQLGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillCatalogPageGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillCatalogPageGQLGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillMemberGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillMemberGQLGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillPublisherGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillPublisherGQLGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillReleaseGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillReleaseGQLGraphQLField":
+        self._alias = alias
+        return self
+
+
+class SkillWithdrawalGQLGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "SkillWithdrawalGQLGraphQLField":
         self._alias = alias
         return self
 

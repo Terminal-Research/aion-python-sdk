@@ -6,13 +6,15 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from langchain_core.messages import AIMessage
+from aion.server.agent.adapters.history import StateMessage
 
 from .event_converter import LangGraphA2AConverter
 from .event_preprocessor import LangGraphEventPreprocessor
 
 logger = logging.getLogger(__name__)
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 STREAM_MODES = ["values", "messages", "custom", "updates"]
 """What the graph of an agent that streams its answer is streamed with."""
@@ -100,9 +102,9 @@ class StreamExecutor:
     the structured response.
 
     An agent that does not stream its answer runs without the "messages"
-    stream (``WHOLE_STREAM_MODES``): its model calls answer whole, and what
-    they answered reaches the task from the graph's state when the turn
-    ends (``LangGraphA2AConverter.convert_turn_messages``).
+    stream (``WHOLE_STREAM_MODES``): its model calls answer whole, and a
+    node's reply reaches the task from the node's write to ``messages``,
+    as the graph's "updates" stream reports it.
     """
 
     def __init__(
@@ -159,29 +161,42 @@ class StreamExecutor:
         if runtime_context is not None:
             kwargs["context"] = runtime_context
 
-        async for namespace, event_type, event_data in self._graph.astream(
+        stream = self._graph.astream(
             inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs
-        ):
-            if event_type == "messages":
-                event_data, metadata = event_data
-                # A summary of the history, the tools picked for the model, a
-                # tool's emulated result: langchain keeps these calls out of
-                # its own stream of the run's messages, and the server keeps
-                # them out of the answer.
-                if is_internal_call(metadata):
+        )
+        try:
+            async for namespace, event_type, event_data in stream:
+                if event_type == "messages":
+                    event_data, metadata = event_data
+                    # A summary of the history, the tools picked for the model, a
+                    # tool's emulated result: langchain keeps these calls out of
+                    # its own stream of the run's messages, and the server keeps
+                    # them out of the answer.
+                    if is_internal_call(metadata):
+                        continue
+
+                # An empty namespace is the graph itself; a subgraph's names the
+                # nodes that lead to it.
+                if event_type == "updates" and not namespace:
+                    self._track_updates(event_data)
+
+                if self._preprocessor:
+                    self._preprocessor.process(event_type, event_data)
+
+                if namespace and event_type in ("updates", "values"):
                     continue
-
-            # An empty namespace is the graph itself; a subgraph's names the
-            # nodes that lead to it.
-            if event_type == "updates" and not namespace:
-                self._track_updates(event_data)
-
-            if self._preprocessor:
-                self._preprocessor.process(event_type, event_data)
-
-            a2a_events = self._converter.convert(event_type, event_data)
-            for a2a_event in a2a_events:
-                yield a2a_event
+                if event_type == "messages" and isinstance(event_data, AIMessage) and event_data.id:
+                    # Subgraph callbacks belong to the parent invocation that may return their result.
+                    node_run = namespace[0] if namespace else metadata.get("langgraph_checkpoint_ns", "")
+                    a2a_events = self._converter.graph_message(event_data, node_run)
+                else:
+                    a2a_events = self._converter.convert(event_type, event_data)
+                for a2a_event in a2a_events:
+                    yield a2a_event
+        except Exception:
+            for event in self._converter.flush_graph_messages():
+                yield event
+            raise
 
     def _track_updates(self, updates: Any) -> None:
         """Remember an `a2a_outbox` or a `structured_response` written by a node in this cycle, and a breakpoint.

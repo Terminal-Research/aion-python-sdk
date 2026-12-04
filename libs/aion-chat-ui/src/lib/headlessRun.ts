@@ -40,7 +40,6 @@ import {
 } from "./agents/discovery.js";
 import {
 	createExplicitAgentSource,
-	createDefaultRegistryAgentSource,
 	mergeAgentSources,
 	type DiscoveredAgentRecord
 } from "./agents/model.js";
@@ -55,6 +54,7 @@ import {
 } from "./sessionLogger.js";
 import type { ResponseMode } from "./slashCommands.js";
 import { isTerminalTaskState } from "./taskState.js";
+import type { AccessTokenProvider } from "./accountRequests.js";
 import { getStoredAccessToken } from "./workosAuth.js";
 import { SourceCredentials } from "./sourceCredentials.js";
 import type { AnonymousSessionStore } from "./anonymousSession.js";
@@ -556,14 +556,13 @@ export async function runHeadless(
 	);
 	const environmentSettings = settings.environments[selectedEnvironment];
 	const controlPlaneOrigin = environmentSettings.controlPlaneOrigin;
-	const accountToken = () => controlPlaneOrigin
-		? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin })
+	const accountToken: AccessTokenProvider = request => controlPlaneOrigin || request
+		? getStoredAccessTokenImpl(selectedEnvironment, { controlPlaneOrigin, ...request })
 		: getStoredAccessTokenImpl(selectedEnvironment);
 	const explicitSourceKey = options.url
 		? createExplicitAgentSource(options.url).sourceKey
 		: undefined;
-	const runtimeSources = options.url ? [createExplicitAgentSource(options.url)] : options.workspace !== undefined
-		? [createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)] : mergeAgentSources(
+	const runtimeSources = options.url ? [createExplicitAgentSource(options.url)] : mergeAgentSources(
 		environmentSettings.agentSources,
 		selectedEnvironment,
 		options.url,
@@ -587,7 +586,6 @@ export async function runHeadless(
 	});
 
 	try {
-		if (options.workspace !== undefined && options.url !== undefined) throw new Error("--workspace cannot be combined with --url.");
 		if (options.newSession) {
 			const source = runtimeSources.find((item) => item.sourceKey === explicitSourceKey);
 			if (!source) throw new Error("--new-session requires --url to choose the guest source.");
@@ -597,18 +595,15 @@ export async function runHeadless(
 		const discovery = await discoverAgentSourcesImpl(runtimeSources, fetchImpl, {
 			environmentId: selectedEnvironment,
 			controlPlaneOrigin,
-			workspaceSelector: options.workspace,
-			registryPreferences: environmentSettings.registryAccounts,
 			controlPlaneAccessTokenProvider: accountToken,
-			graphQLFetchImpl: credentials.fetch(createDefaultRegistryAgentSource(selectedEnvironment, controlPlaneOrigin)),
+			graphQLFetchImpl: (url, init) => fetchImpl(url, { ...init, signal: credentials.signal }),
 			sourceFetchImpl: (source) => credentials.fetch(source),
 			logger
 		});
 		writeDiscoveryErrors(discovery, stderr);
-		if (!options.url && !discovery.registry && (options.workspace !== undefined || discovery.workspaceAccount)) {
-			throw new Error("Workspace selection failed. Choose an accessible workspace with --workspace.");
+		if (!options.url && !discovery.registry && discovery.workspaceAccount) {
+			throw new Error("Workspace selection failed. Check the active workspace for this login.");
 		}
-		if (options.workspace !== undefined) discovery.agents = discovery.agents.filter((agent) => agent.source.type === "registry");
 		const registry = discovery.registry;
 		const savedRegistryKey = registry
 			? environmentSettings.registryAccounts?.[registry.accountScope]?.selectedAgentKeys?.[registry.workspace.id] : undefined;
@@ -632,7 +627,7 @@ export async function runHeadless(
 		const clientState = await connectClientImpl({
 			...options, headers: {}, token: undefined,
 			url: selectedAgent.connectionUrl, agentId: selectedAgent.connectionAgentId,
-			fetchImpl: credentials.fetch(selectedAgent.source)
+			fetchImpl: credentials.fetch(selectedAgent.source, undefined, selectedAgent.registry?.credentialWorkspace)
 		});
 		const parts = await buildMessagePartsImpl(options.message ?? "");
 		const pushConfig = options.pushNotifications

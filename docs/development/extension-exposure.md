@@ -195,7 +195,7 @@ unavailable, which takes it off the card and refuses its methods with the
 recorded reason.
 
 The wire models are typed in `src/aion/core/a2a/` (`ContextSummary`,
-`ContextView`, `ContextArtifact`, `DeleteContextResult` and the parameter
+`ContextView`, `DeleteContextResult` and the parameter
 models), the lifecycle errors in `src/aion/server/contexts/errors.py`, and the
 behaviour is described in `src/aion/server/README.md` under *Contexts*.
 

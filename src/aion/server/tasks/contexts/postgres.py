@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Optional
 
+from a2a.utils.errors import InvalidParamsError
 from a2a.server.models import PushNotificationConfigModel, TaskEventModel, TaskVersionModel
-from a2a.types import TaskStatus
-from sqlalchemy import Text, and_, cast, delete, desc, func, literal_column, or_, select
+from sqlalchemy import Text, and_, cast, delete, desc, func, literal_column, or_, select, tuple_
 
-from aion.core.a2a import A2AMetadataKey, MessageType
+from aion.core.a2a.request_params import context_page_token
+from aion.core.a2a import A2AMetadataKey, ArtifactId, MessageType
 from aion.db.postgres import DbManager
 from aion.db.postgres.models import (
     ContextBindingModel,
@@ -18,7 +20,8 @@ from aion.db.postgres.models import (
     TaskMessageModel,
     TaskRecordModel,
 )
-from aion.db.postgres.records import ContextReservationRecord
+from aion.db.postgres.records import ContextReservationRecord, TaskRecord
+from aion.server.tasks.stores.postgres_task_store import PostgresTaskStore
 from aion.db.postgres.repositories import ContextReservationsRepository
 from aion.server.a2a.constants import TERMINAL_TASK_STATES
 from aion.server.tasks.admission import ACTIVE, DELETED, DELETING, holder_of_record
@@ -98,8 +101,9 @@ class PostgresContextCatalog:
         context_id: str,
         member: str,
         *,
-        history_length: int,
-        history_offset: int,
+        page_size: int,
+        before: Optional[tuple[datetime, str]],
+        include_artifacts: bool,
     ) -> Optional[ContextPage]:
         in_context = and_(
             TaskRecordModel.agent_id == self._agent_id,
@@ -128,54 +132,24 @@ class PostgresContextCatalog:
                 if bound_at is None:
                     return None
 
-                latest = (
-                    await session.execute(
-                        select(TaskRecordModel.status, TaskRecordModel.updated_at)
-                        .where(in_context)
-                        .order_by(desc(TaskRecordModel.updated_at), desc(TaskRecordModel.id))
-                        .limit(1)
-                    )
-                ).first()
-
-                newest_first = (
-                    await session.execute(
-                        select(TaskMessageModel.task_id, TaskMessageModel.payload)
-                        .join(TaskRecordModel, TaskRecordModel.id == TaskMessageModel.task_id)
-                        .where(
-                            in_context,
-                            is_conversation_message_row(),
-                        )
-                        .order_by(
-                            desc(TaskRecordModel.created_at),
-                            desc(TaskRecordModel.id),
-                            desc(TaskMessageModel.seq),
-                        )
-                        .limit(history_length)
-                        .offset(history_offset)
-                    )
-                ).all()
-
-                # The artifacts of the tasks the page of history comes from.
-                page_tasks = {task_id for task_id, _ in newest_first}
-                artifacts = (
-                    await session.execute(
-                        select(TaskArtifactModel.task_id, TaskArtifactModel.payload)
-                        .where(TaskArtifactModel.task_id.in_(page_tasks))
-                        .order_by(
-                            desc(TaskArtifactModel.updated_at),
-                            desc(TaskArtifactModel.task_id),
-                            desc(TaskArtifactModel.artifact_id),
-                        )
-                    )
-                ).all() if page_tasks else []
-
-        return ContextPage(
-            context_id=context_id,
-            history=[payload for _, payload in reversed(newest_first)],
-            artifacts=[(str(task_id), payload) for task_id, payload in artifacts],
-            status=TaskStatus() if latest is None else latest.status,
-            last_activity_at=bound_at if latest is None else latest.updated_at,
-        )
+                activity = await session.scalar(select(func.max(TaskRecordModel.updated_at)).where(in_context))
+                heads = select(TaskRecordModel).where(in_context)
+                if before is not None:
+                    created, task_id = before
+                    try:
+                        cursor_id = uuid.UUID(task_id)
+                    except ValueError as error:
+                        raise InvalidParamsError(message="Invalid pageToken for this context") from error
+                    heads = heads.where(tuple_(TaskRecordModel.created_at, TaskRecordModel.id) <
+                                        tuple_(created, cursor_id))
+                query = heads.order_by(desc(TaskRecordModel.created_at), desc(TaskRecordModel.id)).limit(page_size + 1)
+                candidates = (await session.scalars(query)).all()
+                page = candidates[:page_size]
+                records = [TaskRecord.model_validate(row, from_attributes=True) for row in reversed(page)]
+                reply_ids = None if include_artifacts else (ArtifactId.ASSISTANT_ANSWER.value, ArtifactId.STREAM_DELTA.value)
+                tasks = await PostgresTaskStore.hydrate_many(session, records, artifact_ids=reply_ids)
+                token = context_page_token(context_id, page[-1].created_at, str(page[-1].id)) if len(candidates) > page_size else ""
+                return ContextPage(context_id, tasks, token, activity or bound_at)
 
     async def begin_deletion(self, context_id: str, member: str) -> DeletionTicket:
         async with self._db_manager.get_session() as session:

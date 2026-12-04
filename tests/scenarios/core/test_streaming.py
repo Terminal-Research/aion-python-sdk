@@ -5,8 +5,8 @@ client sees it grow chunk by chunk - the first chunk of a section with
 ``append`` unset, the rest with it set - and the section ends with
 ``lastChunk`` set, here on an empty end mark, since the agent's iterator
 does not say which chunk is its last. The text is never sent twice: the
-task joins it into one part when it stops. The streamed text never becomes
-a message. Every chunk goes out as the agent produced it.
+task joins it into one part when it stops. A reply the agent saves to its
+graph's messages also appears in the task history.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 
 from tests.scenarios.commands import stream_chunks, stream_text
+from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
     STREAM_DELTA_ARTIFACT_ID,
@@ -115,15 +116,17 @@ async def test_one_chunk_is_still_a_section(client: ScenarioClient) -> None:
 # --------------------------------------------------------------------------
 
 @pytest.mark.command("stream")
-async def test_the_streamed_answer_is_not_a_message(client: ScenarioClient) -> None:
-    """No status carries the streamed text, and the task's history holds only the caller's message."""
+async def test_the_task_records_a_streamed_reply_the_agent_saved(client: ScenarioClient, framework: Framework) -> None:
+    """Only the chunks carry live text. The closing and fetched tasks include the reply if the agent saved it."""
     events = await client.send("stream 3")
 
     assert reply_texts(events) == []
     closing = final_task(events)
-    assert closing.text == ""
     stored = await client.get_task(closing.task_id)
-    assert stored_texts(stored) == ["stream 3"]
+    expected = ["stream 3", stream_text(3)] if framework.commits_streamed_reply else ["stream 3"]
+    for task in (closing.raw, stored):
+        assert [part.text for message in task.history for part in message.parts if part.text] == expected
+    assert closing.text == (stream_text(3) if framework.commits_streamed_reply else "")
 
 
 @pytest.mark.command("stream")

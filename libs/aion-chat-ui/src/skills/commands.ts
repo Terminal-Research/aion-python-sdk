@@ -13,8 +13,8 @@ skills update [installed-id-or-name] [options]
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
-      --workspace ID  Select the Aion workspace by name or ID.
-      --release ID    Install and pin this exact release. Ordinary updates skip it.
+      --release ID    Install and pin this release at each selected destination.
+                      Hosts sharing a destination share its pin. Ordinary updates skip it.
       --force         Replace occupied destinations. On update, advance a pin to the
                       latest release and save that pin only after a successful update.
 `;
@@ -76,7 +76,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
 		agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
 		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
-		release: { type: "string" }, workspace: { type: "string" }
+		release: { type: "string" }
 	} });
 	const selector = positionals[0]?.trim();
 	if (selector === "") throw new Error("The skill name or ID cannot be blank.");
@@ -86,7 +86,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 	const local = new Installations(!!values.global);
 	const requested = parseHosts(values.agent || []);
 	const yes = !!values.yes;
-	const catalog = await connectCatalog(values.workspace);
+	const catalog = await connectCatalog();
 	await local.run(async registry => {
 		if (action === "install") {
 			const skill = await selectSkill(await catalog.find(selector), yes);
@@ -100,7 +100,7 @@ export async function runSkills(argv: string[]): Promise<void> {
 		const field = installedSelector && uuid.test(installedSelector) ? "skillId" : "name";
 		const matches = registry.locations.filter(row => row.origin === catalog.origin &&
 			(!installedSelector || row[field] === installedSelector) &&
-			(!requested.length || requested.includes(row.host)));
+			(!requested.length || row.hosts.some(host => requested.includes(host))));
 		const ids = [...new Set(matches.map(r => r.skillId))];
 		if (selector && !ids.length) throw new Error("No matching installation in this scope.");
 		if (selector && ids.length > 1) throw new Error(`Choose an installed skill ID: ${ids.join(", ")}`);
@@ -108,19 +108,25 @@ export async function runSkills(argv: string[]): Promise<void> {
 		const unavailable: string[] = [];
 		for (const id of ids) {
 			const rows = matches.filter(r => r.skillId === id);
-			const active = rows.filter(row => {
-				if (row.pin && !values.force) { console.log(`Skipped ${row.name} (${row.host}), pinned to ${row.pin}.`); return false; }
-				if (local.dirs[row.host] !== row.directory) throw new Error(`Restore the configured host directory ${row.directory} before update.`);
-				return true;
+			const active = rows.flatMap(row => {
+				const selected = row.hosts.filter(host => !requested.length || requested.includes(host));
+				if (row.pin && !values.force) {
+					console.log(`Skipped ${row.name} (${selected.join(", ")}), pinned to ${row.pin}.`);
+					return [];
+				}
+				if (selected.some(host => local.dirs[host] !== row.directory)) {
+					throw new Error(`Restore the configured host directory ${row.directory} before update.`);
+				}
+				return selected;
 			});
 			if (!active.length) continue;
 			try {
 				const skill = await selectSkill(await catalog.find(id), true);
-				await local.install(catalog, skill, skill.releaseId, active.map(r => r.host), registry,
+				await local.install(catalog, skill, skill.releaseId, active, registry,
 					{ force: !!values.force, copy: !!values.copy, advancePin: !!values.force });
 			} catch (error) {
-				if (!(error instanceof CatalogRequestError) || ![403, 404, 410].includes(error.status)) throw error;
-				unavailable.push(`${rows[0].name} (${id}, HTTP ${error.status})`);
+				if (!(error instanceof CatalogRequestError) || !error.unavailable) throw error;
+				unavailable.push(`${rows[0].name} (${id}, ${error.label})`);
 			}
 		}
 		await local.report(catalog, registry);

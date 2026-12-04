@@ -21,6 +21,7 @@ import httpx
 import pytest
 
 from tests.scenarios.commands import echo_text, stream_text, think_text, thoughts_texts
+from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
     STREAM_DELTA_ARTIFACT_ID,
@@ -56,8 +57,8 @@ async def _context_ids(client: ScenarioClient) -> list[str]:
 def _artifacts(view: dict) -> dict[tuple[str, str], list[str]]:
     """The artifacts of a GetContext result: (task id, artifact id) to the text of each part."""
     return {
-        (entry["taskId"], entry["artifactId"]): [part["text"] for part in entry.get("parts", []) if "text" in part]
-        for entry in view.get("artifacts", [])
+        (task["id"], entry["artifactId"]): [part["text"] for part in entry.get("parts", []) if "text" in part]
+        for task in view["tasks"] for entry in task.get("artifacts", [])
     }
 
 
@@ -100,26 +101,25 @@ async def test_a_conversation_is_listed_and_read_back(server: ServeProcess) -> N
 
         assert context_id in await _context_ids(client)
         view = (await client.rpc("GetContext", {"contextId": context_id}))["result"]
-        texts = [part["text"] for message in view["history"] for part in message["parts"] if "text" in part]
+        texts = [part["text"] for task in view["tasks"] for message in task["history"] for part in message["parts"] if "text" in part]
         assert texts == ["echo first", echo_text("first"), "echo second", echo_text("second")]
-        assert view["status"]["state"] == "TASK_STATE_COMPLETED"
+        assert view["tasks"][-1]["status"]["state"] == "TASK_STATE_COMPLETED"
         assert view["lastActivityAt"].endswith("Z")
 
-        newest = (await client.rpc("GetContext", {"contextId": context_id, "historyLength": 2}))["result"]
-        assert newest["history"] == view["history"][-2:]
+        newest = (await client.rpc("GetContext", {"contextId": context_id, "pageSize": 1}))["result"]
+        assert newest["tasks"] == view["tasks"][-1:]
 
         # The same answers over HTTP+JSON, through the proxy.
         over_http = await client._http.post(f"{client.agent_url}/context:get", json={"contextId": context_id})
         assert over_http.status_code == 200
-        assert over_http.json()["history"] == view["history"]
+        assert over_http.json()["tasks"] == view["tasks"]
 
 
 @pytest.mark.command("think")
-async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server: ServeProcess) -> None:
-    """Every artifact of each task whose messages are on the page, the streamed answer and the thoughts included.
+async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server: ServeProcess, framework: Framework) -> None:
+    """Each selected task carries its own artifacts, including answers and thoughts.
 
-    The first turn streams its answer, so its only message is the caller's;
-    the second thinks and replies. A page of the two newest messages is the
+    The first turn streams its answer. The second thinks and replies. A one-task page contains the
     second turn's, and so are the artifacts that come with it.
     """
     context_id = str(uuid.uuid4())
@@ -127,15 +127,19 @@ async def test_a_context_returns_every_artifact_of_the_tasks_on_its_page(server:
         streamed = final_task(await client.send("stream 3", context_id=context_id))
         thought = final_task(await client.send("think 2", context_id=context_id))
 
-        view = (await client.rpc("GetContext", {"contextId": context_id}))["result"]
+        view = (await client.rpc("GetContext", {"includeArtifacts": True, "contextId": context_id}))["result"]
+        first_turn = ["stream 3", stream_text(3)]
+        assert [part["text"] for task in view["tasks"] for msg in task["history"] for part in msg["parts"] if "text" in part] == [
+            *first_turn, "think 2", think_text(),
+        ]
         assert _artifacts(view) == {
             (streamed.task_id, STREAM_DELTA_ARTIFACT_ID): [stream_text(3)],
             (thought.task_id, THINKING_DELTA_ARTIFACT_ID): list(thoughts_texts(2)),
             (thought.task_id, ASSISTANT_ANSWER_ARTIFACT_ID): [think_text()],
         }
 
-        newest = (await client.rpc("GetContext", {"contextId": context_id, "historyLength": 2}))["result"]
-        assert [part["text"] for message in newest["history"] for part in message["parts"]] == [
+        newest = (await client.rpc("GetContext", {"includeArtifacts": True, "contextId": context_id, "pageSize": 1}))["result"]
+        assert [part["text"] for task in newest["tasks"] for message in task["history"] for part in message["parts"]] == [
             "think 2",
             think_text(),
         ]
@@ -191,5 +195,5 @@ async def test_deleting_a_context_cancels_its_running_turn_and_forgets_it(server
         # The ID is free again, and what follows remembers nothing before it.
         final_task(await client.send("echo after", context_id=context_id))
         view = (await client.rpc("GetContext", {"contextId": context_id}))["result"]
-        texts = [part["text"] for message in view["history"] for part in message["parts"] if "text" in part]
+        texts = [part["text"] for task in view["tasks"] for message in task["history"] for part in message["parts"] if "text" in part]
         assert texts == ["echo after", echo_text("after")]

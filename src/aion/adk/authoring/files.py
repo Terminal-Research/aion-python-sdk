@@ -16,9 +16,9 @@ sends a tool's media to a model.
 
 The server names the stored file behind each address in the session, in the
 ``custom_metadata`` of the event that holds it (``STORED_FILES_KEY``), and a
-file is read by that name, through a link issued for the turn whenever the
-address is no link that works. An address the session names no file for is read through the
-conversation's tasks, which hold the files the agent was sent and sent.
+file is read by that reference. For a protected Aion Files URL the
+conversation requests the content directly. For an address without a storage
+reference, it looks up the file in the conversation's tasks.
 
 The model ``aion_lite_llm`` builds does this on every call. An agent with a
 model of its own uses the callback:
@@ -28,12 +28,10 @@ model of its own uses the callback:
     agent = LlmAgent(..., before_model_callback=inline_files_before_model)
 
 Every file of the request is sent, on every call: a model keeps nothing
-between requests. A file larger than ``AION_MODEL_FILE_MAX_BYTES`` is not
-read, and a stored file that is not available to the turn's sender - in a
-shared conversation, one another participant sent - or no longer stored -
-the SDK stores a conversation's files for 30 days from their upload - is not
-downloaded: a text note takes its part's place - for a tool's media, a text part right
-after the function response - and the conversation goes on without the file
+between requests. When a file exceeds ``AION_MODEL_FILE_MAX_BYTES``, storage
+denies access, or the file has been removed, a text note takes its place.
+For a tool's media the note follows the function response. The conversation
+continues without the file
 (``aion.core.agent.left_out_files``). A file that cannot be read
 fails the task with a reason its caller reads (``aion.core.agent.model_files``).
 
@@ -164,7 +162,7 @@ async def inline_files(llm_request: Any, *, documents: Optional[HeldDocuments] =
     The request gets new ``Content`` objects for the messages that change;
     the ones it was built from, and the session's events, are left as they
     are. A file larger than a model request may carry, and a stored file
-    that is not available to the turn's sender, is replaced by a text note
+    that the reader cannot access, is replaced by a text note
     that says so.
 
     Args:

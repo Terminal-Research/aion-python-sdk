@@ -98,7 +98,7 @@ def artifacts_repository():
     """Defaults to "no artifacts anywhere"; tests override per task id."""
     repo = MagicMock()
     repo.find_by_task_id = AsyncMock(return_value=[])
-    repo.find_by_task_ids = AsyncMock(side_effect=lambda ids: {i: [] for i in ids})
+    repo.find_by_task_ids = AsyncMock(side_effect=lambda ids, *, artifact_ids=None: {i: [] for i in ids})
     repo.upsert_batch = AsyncMock()
     return repo
 

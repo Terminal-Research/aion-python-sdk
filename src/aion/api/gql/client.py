@@ -9,11 +9,11 @@ from aion.core.constants import (
     AION_USAGE_ATTRIBUTION_HEADER,
     USAGE_ATTRIBUTION_EXTENSION_URI_V1,
 )
-from aion.core.settings import api_settings
 
 from aion.api.control_plane import CapabilitySubject, PrincipalSelector
 from aion.api.callback_attribution import callback_headers, reject_callback_selector
 from aion.api.callback_errors import raise_callback_error
+from aion.api.exceptions import AionAuthenticationError
 from .generated.graphql_client.a_2_a_stream import (
     A2AStreamA2ARpcA2AJsonRpcErrorResponseGQL,
 )
@@ -111,6 +111,7 @@ class AionGqlClient:
 
         Raises:
             ValueError: If any required authentication parameter is not provided.
+            AionAuthenticationError: If a bearer token could not be obtained.
         """
         if self.is_initialized:
             logger.warning("AionGqlClient is already initialized")
@@ -194,13 +195,7 @@ class AionGqlClient:
 
         aion_token = await self.jwt_manager.get_token()
         if not aion_token:
-            # The manager absorbs its own failures, so the reason is only ever here.
-            reason = getattr(self.jwt_manager, "last_auth_error", None)
-            raise ValueError(
-                "No token received from authentication ({url}): {reason}".format(
-                    url=api_settings.http_url,
-                    reason=reason or "no failure recorded - see preceding "
-                                     "aion.api.http.jwt_manager log lines"))
+            raise AionAuthenticationError("The GraphQL token provider returned no access token.")
 
         self.client = GqlClient(
             url="{gql_url}?token={token}".format(
@@ -214,6 +209,7 @@ class AionGqlClient:
             # authentication call that precedes it already allows.
             http_client=httpx.AsyncClient(timeout=DEFAULT_HTTP_TIMEOUT_SECONDS),
         )
+        self.client._forward_request_attribution = True
 
     async def chat_completion_stream(
         self,

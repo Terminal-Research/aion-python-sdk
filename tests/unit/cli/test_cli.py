@@ -7,6 +7,7 @@ import importlib
 from importlib import metadata
 from threading import Event, Thread
 
+import pytest
 from asyncclick.testing import CliRunner
 
 from aion.cli.cli import __version__, cli
@@ -52,6 +53,41 @@ async def test_help_lists_chat_command() -> None:
     assert result.exit_code == 0
     assert "chat" in result.output
     assert "logs" in result.output
+    assert "workspace" in result.output
+    assert "files" in result.output
+
+
+@pytest.mark.parametrize(
+    "selector", [[], ["Terminal Research"], ["019ea602-925f-7d7d-b319-2f257e59b0fb"]]
+)
+async def test_workspace_forwards_selector_and_exit_status(monkeypatch, selector) -> None:
+    """Forward the name or UUID intact and report a failed switch to the shell."""
+    workspace_module = importlib.import_module("aion.cli.commands.workspace")
+    calls = []
+
+    def launch(arguments):
+        calls.append(arguments)
+        return 7
+
+    monkeypatch.setattr(workspace_module, "launch_chat_command", launch)
+    result = await CliRunner().invoke(cli, ["workspace", *selector])
+    assert calls == [["workspace", *selector]]
+    assert result.exit_code == 7
+
+
+async def test_files_forwards_paths_options_and_exit_status(monkeypatch) -> None:
+    calls = []
+
+    def launch(arguments):
+        calls.append(arguments)
+        return 9
+
+    files_module = importlib.import_module("aion.cli.commands.files")
+    monkeypatch.setattr(files_module, "launch_chat_command", launch)
+    args = ["files", "upload", "--tag", "nfl", "--tag", "Draft Notes", "--", "-stats.csv"]
+    result = await CliRunner().invoke(cli, args)
+    assert calls == [args]
+    assert result.exit_code == 9
 
 
 async def test_chat_launches_ui(monkeypatch) -> None:

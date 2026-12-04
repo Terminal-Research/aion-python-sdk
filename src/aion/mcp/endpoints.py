@@ -26,15 +26,15 @@ if TYPE_CHECKING:
 class AsyncTokenManager(Protocol):
     """Async token provider used by remote Aion MCP endpoint builders."""
 
-    async def get_token(self) -> str | None:
-        """Return a current Aion bearer token, if authentication succeeds."""
+    async def get_token(self) -> str:
+        """Return a current Aion bearer token or raise AionAuthenticationError."""
 
 
 class SyncTokenManager(Protocol):
     """Synchronous token provider used by remote Aion MCP endpoint builders."""
 
-    def get_token_sync(self) -> str | None:
-        """Return a current Aion bearer token, if authentication succeeds."""
+    def get_token_sync(self) -> str:
+        """Return a current Aion bearer token or raise AionAuthenticationError."""
 
 
 @dataclass(frozen=True)

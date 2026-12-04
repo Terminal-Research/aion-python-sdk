@@ -3,6 +3,7 @@
 from typing import Any, Optional
 
 from .custom_fields import AgentBehaviorFields
+from .custom_typing_fields import GraphQLField
 
 
 class Mutation:
@@ -23,4 +24,29 @@ class Mutation:
         }
         return AgentBehaviorFields(
             field_name="registerVersion", arguments=cleared_arguments
+        )
+
+    @classmethod
+    def report_skill_installation(
+        cls,
+        skill_id: str,
+        release_id: str,
+        operation_id: str,
+        occurred_at: Any,
+        *,
+        usage_attribution: Optional[str] = None,
+    ) -> GraphQLField:
+        """Record a completed skill installation, including an idempotent retry."""
+        arguments: dict[str, dict[str, Any]] = {
+            "skillId": {"type": "ID!", "value": skill_id},
+            "releaseId": {"type": "ID!", "value": release_id},
+            "operationId": {"type": "ID!", "value": operation_id},
+            "occurredAt": {"type": "OffsetDateTime!", "value": occurred_at},
+            "usageAttribution": {"type": "String", "value": usage_attribution},
+        }
+        cleared_arguments = {
+            key: value for key, value in arguments.items() if value["value"] is not None
+        }
+        return GraphQLField(
+            field_name="reportSkillInstallation", arguments=cleared_arguments
         )

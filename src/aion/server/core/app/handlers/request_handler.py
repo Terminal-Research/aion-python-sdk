@@ -710,22 +710,10 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         """The context view with the expired links of its messages and artifacts replaced."""
         if self._file_links is None:
             return view
-        messages = list(view.history)
-        artifacts = [item.artifact for item in view.artifacts]
-        fresh = await self._file_links.refresh_many(
-            [*messages, *artifacts, view.status], context=link_scope_of(call_context)
-        )
-        if all(after is before for after, before in zip(fresh, [*messages, *artifacts, view.status])):
+        tasks = await self._file_links.refresh_many(view.tasks, context=link_scope_of(call_context))
+        if all(after is before for after, before in zip(tasks, view.tasks)):
             return view
-        fresh_artifacts = fresh[len(messages):len(messages) + len(artifacts)]
-        return view.model_copy(update={
-            "history": fresh[:len(messages)],
-            "artifacts": [
-                item.model_copy(update={"artifact": artifact})
-                for item, artifact in zip(view.artifacts, fresh_artifacts)
-            ],
-            "status": fresh[-1],
-        })
+        return view.model_copy(update={"tasks": tasks})
 
     async def on_delete_context(
             self,

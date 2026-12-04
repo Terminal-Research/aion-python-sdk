@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import type { RegistryAccount, RegistryWorkspace } from "./graphql/registry.js";
 import { createAgentKey, hashValue, type AgentRecord } from "./agents/model.js";
@@ -14,33 +15,38 @@ export class WorkspaceSelectionError extends Error {
 	}
 }
 
+/** Keep workspace names and selector errors on a single terminal line. */
+export function workspaceLabel(name: string): string {
+	return stripVTControlCharacters(name).replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim();
+}
+
 export function formatWorkspaces(workspaces: RegistryWorkspace[]): string {
-	return workspaces.map((workspace) => `${workspace.name} (${workspace.id})`).join(", ");
+	return workspaces.map((workspace) => `${workspaceLabel(workspace.name)} (${workspace.id})`).join(", ");
 }
 
 /** Resolve only against memberships fetched for this account, never cached labels. */
 export function resolveWorkspace(
 	account: RegistryAccount,
-	options: { selector?: string; savedWorkspaceId?: string } = {}
+	options: { selector?: string } = {}
 ): RegistryWorkspace {
 	if (options.selector !== undefined) {
 		const selector = options.selector.trim();
-		const exactId = account.workspaces.find((item) => item.id === selector);
+		const isUuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selector);
+		const exactId = account.workspaces.find((item) => isUuid
+			? item.id.toLowerCase() === selector.toLowerCase()
+			: item.id === selector);
 		if (exactId) return exactId;
-		const matches = account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
+		const matches = isUuid ? [] : account.workspaces.filter((item) => item.name.trim().toLowerCase() === selector.toLowerCase());
 		if (selector && matches.length === 1) return matches[0];
 		if (matches.length > 1) {
-			throw new WorkspaceSelectionError(`Workspace '${selector}' is ambiguous. Use an ID: ${formatWorkspaces(matches)}.`, account);
+			throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is ambiguous. Use an ID: ${formatWorkspaces(matches)}.`, account);
 		}
-		throw new WorkspaceSelectionError(`Workspace '${selector}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
+		throw new WorkspaceSelectionError(`Workspace '${workspaceLabel(selector)}' is unavailable to this account. Available workspaces: ${formatWorkspaces(account.workspaces) || "none"}.`, account);
 	}
-	const id = options.savedWorkspaceId ?? account.homeWorkspaceId;
-	const workspace = account.workspaces.find((item) => item.id === id);
+	const workspace = account.workspaces.find((item) => item.id === account.activeWorkspaceId);
 	if (workspace) return workspace;
 	throw new WorkspaceSelectionError(
-		options.savedWorkspaceId !== undefined
-			? "Your saved workspace is no longer available. Use /workspace or --workspace to select another."
-			: "No home workspace is available. Use /workspace or --workspace to select a workspace.",
+		"Aion could not confirm the active workspace for this login. Use /workspace to choose an available workspace.",
 		account
 	);
 }
@@ -78,7 +84,7 @@ export function normalizeRegistryPreferences(value: unknown): Record<string, Reg
 			? Object.fromEntries(Object.entries(record.selectedAgentKeys).filter((item): item is [string, string] => typeof item[1] === "string" && Boolean(item[1].trim())))
 			: undefined;
 		return [[scope, {
-			// Preserve invalid explicit saved choices as errors instead of falling back home.
+			// This records the last displayed workspace; the credential determines the active one.
 			...(record.workspaceId !== undefined ? { workspaceId: typeof record.workspaceId === "string" ? record.workspaceId : "" } : {}),
 			...(selectedAgentKeys ? { selectedAgentKeys } : {})
 		}]];

@@ -7,8 +7,10 @@ directive @defer(if: Boolean, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMEN
 
 schema {
   query: Queries
+  mutation: Mutations
   subscription: Subscriptions
 }
+scalar BigDecimal
 scalar Json
 scalar Long
 "A date-time with an offset from UTC/Greenwich in the ISO-8601 calendar system using the format 1970-01-01T00:00:00Z"
@@ -44,6 +46,19 @@ enum AgentIdentityType {
   Personal
   Principal
   System
+}
+
+"Where a Project Agent gets its effective project IDs."
+enum AgentProjectAssignmentSource {
+  Composer
+  Manual
+  Unassigned
+}
+
+"Principal kinds that can receive authorization role assignments."
+enum AuthorizationPrincipalTypeGQL {
+  AgentIdentity
+  User
 }
 
 "The two supported conversation metadata changes."
@@ -82,6 +97,7 @@ enum IdentityNetworkGQL {
   AgentMail
   Aion
   Composio
+  Elasticsearch
   GitHub
   Google
   Slack
@@ -97,6 +113,20 @@ enum OrganizationTypeGQL {
   Personal
   "Shared organization with multiple members"
   Team
+}
+
+"Audience for all retained releases of a published skill."
+enum SkillSharingScope {
+  Aion
+  Organization
+}
+
+"Readiness status for a workspace authentication switch."
+enum WorkspaceAuthenticationPreparationStatusGQL {
+  AccessLost
+  OperatorActionRequired
+  Ready
+  TemporarilyUnavailable
 }
 
 "JSON-RPC request envelope for agent-to-agent workflows"
@@ -227,11 +257,11 @@ type AgentIdentityDaemonUsage {
   agentEnvironmentName: String!
 }
 
-"Detailed agent identity payload for one identity page."
+"Identity profile and visible associations. Membership-only point reads omit the owning workspace's bindings and roles."
 type AgentIdentityDetail {
   "Agent identity information associated with this detail view."
   identity: AgentIdentity!
-  "Total number of active agent-environment and distribution bindings that reference this identity."
+  "Number of visible active environment and distribution bindings. Zero when point-read access covers only the member profile."
   usageCount: Int!
   "Agent environments currently using this identity as their daemon identity."
   daemonUsages: [AgentIdentityDaemonUsage!]!
@@ -239,6 +269,18 @@ type AgentIdentityDetail {
   distributionUsages: [IdentityDistributionUsage!]!
   "Active direct role keys currently assigned to this agent identity."
   roleKeys: [String!]!
+  "Whether this view includes the owning workspace's role bindings."
+  roleBindingsVisible: Boolean!
+  "Effective project assignment visible in the owning workspace."
+  projectAssignment: AgentProjectAssignment
+}
+
+"Effective projects of an identity with the Project Agent role."
+type AgentProjectAssignment {
+  "Authoritative source of the assignment."
+  source: AgentProjectAssignmentSource!
+  "Exact project IDs, each with its own environment."
+  projectIds: [ID!]!
 }
 
 "Absolute caller-visible metadata; never contains chat history."
@@ -283,6 +325,48 @@ type FailedHealthCheckResult {
   message: String!
   "Normalized health-check status."
   status: HealthCheckStatus!
+}
+
+"The file and exact head observed for a replacement."
+type FileReplacementTarget {
+  "Stable file ID."
+  fileId: ID!
+  "Version the replacement must supersede."
+  expectedVersionId: ID!
+  "Recording revision the replacement must supersede."
+  expectedRevision: Long!
+}
+
+"A writable file with the requested path, purpose and owner."
+type FileUploadCandidate {
+  "Stable file ID."
+  id: ID!
+  "Current immutable version."
+  versionId: ID!
+  "Current recording revision."
+  revision: Long!
+  "Visible owner name."
+  ownerName: String
+  "Size of the current version in bytes."
+  byteSize: Long!
+  "Time the file was created."
+  createdAt: OffsetDateTime!
+}
+
+"Writable copies or the destination reserved for a retry."
+type FileUploadOptions {
+  "Current page of writable replacement targets."
+  candidates: [FileUploadCandidate!]!
+  "Continuation when more matching copies exist."
+  nextPageToken: String
+  "Original destination if the caller already started this operation."
+  retry: FileUploadRetry
+}
+
+"The destination reserved by an earlier upload attempt."
+type FileUploadRetry {
+  "Original replacement target. Null means create a new file."
+  replacement: FileReplacementTarget
 }
 
 "Health-check result for a target that reported healthy."
@@ -365,6 +449,30 @@ type InactiveHealthCheckResult {
   status: HealthCheckStatus!
 }
 
+"Validated rich content; remote HTML is never included."
+type LinkPreviewEmbedGQL {
+  "Renderer: Image, YouTube, Vimeo, or X."
+  kind: String!
+  "Public image URL or validated provider content ID."
+  value: String!
+}
+
+"Cached public metadata for a chat link preview."
+type LinkPreviewGQL {
+  "Original link without its document fragment."
+  url: String!
+  "Plain text page or content title."
+  title: String!
+  "Plain text summary when available."
+  description: String
+  "Publisher name when available."
+  siteName: String
+  "Public thumbnail URL when available."
+  imageUrl: String
+  "Optional content that can be expanded by the client."
+  embed: LinkPreviewEmbedGQL
+}
+
 "Details returned from login query to let backend decide post-login routing"
 type LoginResponse {
   "Local organization selected by the authenticated login token when known"
@@ -375,6 +483,59 @@ type LoginResponse {
   name: String
   "AgentIdentity email"
   email: String
+}
+
+type Mutations {
+  "Prepares the authenticated user's active workspace membership for WorkOS AuthKit organization switching."
+  prepareWorkspaceAuthentication("Target Aion organization selected by the user" organizationId: ID!): WorkspaceAuthenticationPreparationGQL @auth(subjectType: "User")
+  "Record a completed skill installation, including an idempotent retry."
+  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean
+}
+
+"Notification and organization choices from one submission."
+type OnboardingPreferences {
+  "System-notification email preference"
+  systemNotifications: Boolean!
+  "Product-update email preference"
+  productUpdates: Boolean!
+  "Marketing email preference"
+  marketing: Boolean!
+  "Industry selection"
+  industry: String
+  "Company-size selection"
+  firmographic: String
+}
+
+"Profile snapshot belonging to one immutable completion."
+type OnboardingProfile {
+  "Personal identity saved in the completion transaction"
+  identityId: ID!
+  "Saved display name"
+  name: String
+  "Saved bare handle"
+  atName: String
+  "Saved contact address, not invitation authority"
+  email: String
+  "Opaque source profile version retained for audit"
+  version: String!
+}
+
+"Authoritative completion state for the authenticated user."
+type OnboardingState {
+  "Stable operation identifier for reconciliation"
+  operationId: ID!
+  "Whether a durable winning completion exists"
+  complete: Boolean!
+  "Immutable profile saved by the winning submission"
+  profile: OnboardingProfile
+  "Preferences saved with this logical submission"
+  preferences: OnboardingPreferences!
+  "Completion or audited legacy-adoption time"
+  completedAt: OffsetDateTime
+  "Workspace whose membership was checked at submission"
+  submittedOrganizationId: ID
+  "Audit classification; never completion authority"
+  legacyClassification: String!
 }
 
 "Represents a tenant workspace within Aion"
@@ -407,7 +568,21 @@ type OrganizationMember {
   avatar: IdentityAvatar
 }
 
+"Original trial decision retained across retry/config changes."
+type ProvisioningTrial {
+  "Trial program identity at the start of provisioning"
+  program: String!
+  "Eligibility recorded at the start, not recomputed"
+  eligible: Boolean!
+  "Frozen offered whole credits, not the actual grant amount"
+  credits: Long!
+}
+
 type Queries {
+  "Resolves cached public link metadata. Returns null when unavailable."
+  linkPreview("Absolute HTTP(S) URL to resolve." url: String!): LinkPreviewGQL @auth(subjectType: "User")
+  "Resolves all URLs in input order without a batch-size limit. Unavailable previews are null."
+  linkPreviews("Absolute HTTP(S) URLs, in the desired result order." urls: [String!]!): [LinkPreviewGQL] @auth(subjectType: "User")
   "Resolves the authorized distribution card URL for the selected A2A message target. Returns null for direct agent targets."
   a2aAgentCardUrl("The same A2A target used for message dispatch" target: CapabilitySubjectGQLInput!, "Optional effective principal resource URI" principal: String): String
   "Retrieves a user by ID. When no userId is supplied, returns the currently authenticated user."
@@ -415,11 +590,129 @@ type Queries {
   "Checks runtime health for the agent actor bound to an agent environment."
   healthCheckAgent("Agent environment identifier" agentEnvironmentId: ID!): HealthCheckResult @auth(subjectType: "User")
   "Retrieves agent identity details for the authenticated user. GraphQL field selection determines whether usage rows and role keys are loaded."
-  agentIdentityDetails("Organization whose visible identities should be listed" organizationId: ID!, "Optional identity-type filter applied to organization-visible identities." types: [AgentIdentityType!], "Optional distribution network types used to keep only identities that are used by at least one active distribution for any requested network. Choosing A2A and AionChat returns identities with either type, once per identity. Omit or pass an empty list to leave networks unfiltered." networkTypes: [EndpointTypeGQL!], "When true, include the caller's own personal identity for the requested organization even when it falls outside the normal visible set or type filter." includePersonalSelf: Boolean!): [AgentIdentityDetail!] @auth(subjectType: "User")
+  agentIdentityDetails("Workspace whose readable identities are listed, including the Personal identities of its current members." organizationId: ID!, "Optional identity-type filter applied to organization-visible identities." types: [AgentIdentityType!], "Optional distribution network types used to keep only identities that are used by at least one active distribution for any requested network. Choosing A2A and AionChat returns identities with either type, once per identity. Omit or pass an empty list to leave networks unfiltered." networkTypes: [EndpointTypeGQL!], "When true, include the caller's own personal identity for the requested organization even when it falls outside the normal visible set or type filter." includePersonalSelf: Boolean!): [AgentIdentityDetail!] @auth(subjectType: "User")
   "Retrieves one agent identity detail payload by identifier for the authenticated user."
   agentIdentityDetail(agentIdentityId: ID!): AgentIdentityDetail @auth(subjectType: "User")
-  "Returns post-login routing. The optional intendedRoute is a one-time frontend route hint. Invitation accept routes are returned before onboarding so invitation acceptance can run first. Otherwise onboarding overrides the intended route. When no backend detour is needed, the intended route is echoed unchanged."
-  login("Authentication bearer token" token: String!, "Optional route the client tried to reach before login. The frontend owns sanitization and interpretation; the backend only gives invitation accept routes special priority before onboarding." intendedRoute: String): LoginResponse @auth(subjectType: "User")
+  "Returns post-login routing. The optional intendedRoute is a one-time frontend route hint. A canonical bare invitation route or its exact ?accept=1 form is returned before onboarding, preserving its mode. Otherwise onboarding overrides the intended route. When no backend detour is needed, the intended route is echoed unchanged. Routing priority does not authorize acceptance; the frontend owns destination sanitization."
+  login("Authentication bearer token" token: String!, "Optional route the client tried to reach before login. The frontend owns sanitization and interpretation; the backend gives a canonical bare invitation route or its exact ?accept=1 form priority before onboarding, preserving its mode without authorizing acceptance." intendedRoute: String): LoginResponse @auth(subjectType: "User")
+  "Find writable file replacements or the destination of an upload retry."
+  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
+  "Resolve an exact skill name for installation in the authenticated workspace."
+  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL
+  "Read the installable head of a skill by ID."
+  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL
+  "Read the pinned manifest for an eligible skill installation."
+  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL
+}
+
+"Catalog metadata visible in the selected workspace."
+type SkillCatalogEntryGQL {
+  "Stable skill identifier."
+  id: ID!
+  "Publishing workspace."
+  organizationId: ID!
+  "Publishing workspace label."
+  organizationName: String
+  "Identifier of the first credited publisher."
+  publisherId: ID!
+  "Kind of principal credited for the first release."
+  publisherType: AuthorizationPrincipalTypeGQL!
+  "Public publisher profile."
+  publisher: SkillPublisherGQL
+  "Name used for installation directories."
+  canonicalName: String!
+  "Publisher-managed name."
+  displayName: String!
+  "Description of the current release."
+  description: String!
+  "Publisher-managed tags."
+  tags: [String!]!
+  "Workspace or signed-in Aion audience."
+  sharingScope: SkillSharingScope!
+  "Package path relative to its configured source root."
+  sourcePath: String
+  "Native or GitHub publication."
+  sourceType: String!
+  "Accepted catalog revision."
+  revision: Long!
+  "Selected immutable release."
+  releaseId: ID!
+  "Delivery preference in the consuming workspace."
+  enabled: Boolean!
+  "Withdrawal retained during grace."
+  withdrawal: SkillWithdrawalGQL
+}
+
+"An ordered page of visible catalog entries."
+type SkillCatalogPageGQL {
+  "Ranked catalog entries."
+  items: [SkillCatalogEntryGQL!]!
+  "At least one more eligible entry exists."
+  hasMore: Boolean!
+}
+
+"File metadata retained for an immutable release."
+type SkillMemberGQL {
+  "Relative package path."
+  path: String!
+  "Stable File identifier."
+  fileId: ID!
+  "Exact File version."
+  versionId: ID!
+  "Uncompressed length."
+  byteSize: Long!
+  "SHA-256 of exact bytes."
+  sha256: String!
+  "Install with executable mode."
+  executable: Boolean!
+  "Media type of this package file."
+  mediaType: String!
+  "Creation time of the pinned file version, retained across unchanged releases."
+  updatedAt: OffsetDateTime!
+}
+
+"Public identity of the first publisher."
+type SkillPublisherGQL {
+  "Public Aion handle."
+  handle: String
+  "Public profile name."
+  name: String
+  "Public profile picture."
+  avatarUrl: String
+}
+
+"Immutable package contents and published metadata."
+type SkillReleaseGQL {
+  "Exact release ID."
+  id: ID!
+  "Stable skill ID owning this release."
+  skillId: ID!
+  "Canonical package name."
+  name: String!
+  "Published frontmatter description."
+  description: String!
+  "Declared package license."
+  license: String
+  "Declared runtime requirements."
+  compatibility: String
+  "Publication time."
+  createdAt: OffsetDateTime!
+  "Pinned ZIP metadata."
+  archive: SkillMemberGQL!
+  "Pinned members sorted by path."
+  members: [SkillMemberGQL!]!
+}
+
+"Owner-visible withdrawal and purge deadline."
+type SkillWithdrawalGQL {
+  "Withdrawn catalog revision."
+  revision: Long!
+  "Reason delivery stopped."
+  reason: String!
+  "First withdrawal time."
+  withdrawnAt: OffsetDateTime!
+  "End of the recovery period."
+  purgeAt: OffsetDateTime!
 }
 
 type Subscriptions {
@@ -451,10 +744,60 @@ type User {
   homeOrganization: Organization
   "Organizations the user is a member of"
   memberships: [OrganizationMember!]
+  "Own authoritative completion state; absent means required"
+  onboarding: OnboardingState
+  "Own retained setup state and actual trial grant recipient"
+  provisioning: UserProvisioning
 }
 
 "Association between a user and an external network"
 type UserConnection {
   "Identity-network namespace linked to the user"
   identityNetwork: IdentityNetworkGQL!
+}
+
+"Own account setup progress and ledger-backed trial evidence."
+type UserProvisioning {
+  "Stable first-login reconciliation operation"
+  operationId: ID!
+  "Personal Workspace that actually receives any trial grant"
+  recipientOrganizationId: ID!
+  "first_login or evidence-only legacy reconciliation"
+  origin: String!
+  "Frozen offer, not evidence of credits granted"
+  trial: ProvisioningTrial
+  "Identity proven by the local setup transaction"
+  identityId: ID
+  "pending, ready or reconciliation_required. Ready means the personal agent identity and trial setup are complete."
+  localState: String!
+  "Time the personal agent identity and trial setup first completed"
+  localCompletedAt: OffsetDateTime
+  "pending, granted, no_grant or legacy_unknown"
+  grantStatus: String!
+  "Actual ledger credits, verified zero, or null when unknown; not an offer"
+  grantedCredits: BigDecimal
+  "Retained ledger reference for the actual grant"
+  grantLedgerId: ID
+  "Last retained provider observation: pending, ready, retryable or operator_action_required; never current access authority"
+  projectionState: String!
+  "Time provider progress was observed"
+  projectionUpdatedAt: OffsetDateTime
+  "Whether the retained result permits explicit workspace preparation; preparation rechecks current access and provider state"
+  retryable: Boolean!
+  "Sanitized operator classification, never provider details"
+  issueCode: String
+}
+
+"Result of preparing a workspace authentication switch."
+type WorkspaceAuthenticationPreparationGQL {
+  "Typed workspace authentication readiness status"
+  status: WorkspaceAuthenticationPreparationStatusGQL!
+  "Exact requested Aion workspace; not an access grant"
+  organizationId: ID!
+  "Whether an explicit preparation retry is appropriate"
+  retryable: Boolean!
+  "Verified WorkOS organization id when ready"
+  workOSOrganizationId: String
+  "Redaction-safe guidance for the current status"
+  message: String!
 }

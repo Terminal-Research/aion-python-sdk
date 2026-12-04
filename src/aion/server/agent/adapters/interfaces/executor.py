@@ -15,10 +15,11 @@ from urllib.parse import quote, unquote
 
 
 from a2a.server.events import Event
-from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 from a2a.utils.errors import UnsupportedOperationError
 
 from aion.server.auth import CredentialKind, verified_caller
+from aion.server.agent.adapters.history import StateMessage
 
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
@@ -248,7 +249,7 @@ class TaskExecutor(ABC):
         self,
         context: "RequestContext",
         config: ExecutionConfig,
-    ) -> AsyncIterator[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]:
+    ) -> AsyncIterator[TaskStatusUpdateEvent | TaskArtifactUpdateEvent | Task | Message | StateMessage]:
         """Run the first turn of a new task, yielding A2A events.
 
         Args:
@@ -263,7 +264,7 @@ class TaskExecutor(ABC):
         self,
         context: "RequestContext",
         config: ExecutionConfig,
-    ) -> AsyncIterator[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]:
+    ) -> AsyncIterator[TaskStatusUpdateEvent | TaskArtifactUpdateEvent | Task | Message | StateMessage]:
         """Run the next turn of a task, yielding A2A events.
 
         Args:

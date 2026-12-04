@@ -1,3 +1,4 @@
+import { AccountRequests, registryTokenScopes, type AccessTokenProvider } from "./accountRequests.js";
 import type { ChatCliOptions } from "../args.js";
 import { AnonymousSession, trustedUrl, type AnonymousSessionStore } from "./anonymousSession.js";
 import { defaultCredentialStore } from "./credentialStore.js";
@@ -17,7 +18,7 @@ export class SourceCredentials {
 		environmentId: AionEnvironmentId;
 		controlPlaneOrigin?: string;
 		cli: Pick<ChatCliOptions, "token" | "headers">;
-		accountToken: () => Promise<string | undefined>;
+		accountToken: AccessTokenProvider;
 		store?: AnonymousSessionStore;
 		fetch?: typeof fetch;
 	}) { this.fetcher = options.fetch ?? fetch; }
@@ -70,8 +71,8 @@ export class SourceCredentials {
 		this.guests.get(key)?.cancelPending();
 	}
 
-	/** Pins credentials to configured origin and refuses redirects/card pivots. */
-	fetch(source: RuntimeAgentSource, signal?: AbortSignal): typeof fetch {
+	/** Pin credentials to the source origin and a discovered agent to its workspace login. */
+	fetch(source: RuntimeAgentSource, signal?: AbortSignal, expectedWorkspace?: string): typeof fetch {
 		const destination = trustedUrl(source.url).origin;
 		const epoch = this.signal;
 		return async (input, init) => {
@@ -89,20 +90,45 @@ export class SourceCredentials {
 			lifetime.throwIfAborted();
 			const explicit = this.explicitHeaders(source);
 			const headers = mergeRequestHeaders(init?.headers ?? request?.headers, explicit);
+			const send = async (url = input, options = init) => {
+				lifetime.throwIfAborted();
+				const response = await this.fetcher(url, {
+					...options, headers, credentials: "omit", redirect: "error", signal: lifetime
+				});
+				lifetime.throwIfAborted();
+				return response;
+			};
 			let guest: AnonymousSession | undefined;
 			if (this.isRegistry(source)) {
 				const token = await this.options.accountToken();
 				lifetime.throwIfAborted();
 				if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
-				headers.set("Authorization", `Bearer ${token}`);
-				// The account provider establishes trust; decoding here only partitions local cache.
-				let owner = token;
+				const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin &&
+					getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
+				if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
+					throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
+				}
+				this.owners.set(source.sourceKey, scopes.owner);
+				const session = new AccountRequests(token, rejectedAccessToken => {
+					lifetime.throwIfAborted();
+					return this.options.accountToken({ forceRefresh: true, rejectedAccessToken });
+				});
+				// Fetch consumes a Request or stream body. Keep a copy for the one possible replay.
+				const streamingBody = init?.body && typeof init.body === "object" && Symbol.asyncIterator in init.body;
+				let bodyRequest = request?.body || streamingBody ? new Request(input, init) : undefined;
+				let first = true;
 				try {
-					const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
-					if (typeof claims.sub === "string") owner = `${claims.iss}:${claims.sub}`;
-				} catch { /* Opaque account credentials get conservative token-scoped caching. */ }
-				if (this.options.controlPlaneOrigin) owner = `${getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin)}:${owner}`;
-				this.owners.set(source.sourceKey, `account:${hashValue(owner)}`);
+					return await session.run(accessToken => {
+						headers.set("Authorization", `Bearer ${accessToken}`);
+						if (!bodyRequest) return send();
+						const outgoing = bodyRequest;
+						bodyRequest = first ? outgoing.clone() : undefined;
+						first = false;
+						return send(outgoing, {});
+					});
+				} finally {
+					if (bodyRequest?.body) void bodyRequest.body.cancel().catch(() => {});
+				}
 			} else if (source.type === "registry") {
 				throw new Error("Account credentials are restricted to the selected control-plane registry.");
 			} else if (explicit.has("Authorization")) {
@@ -115,11 +141,7 @@ export class SourceCredentials {
 				headers.set("Authorization", `Bearer ${token}`);
 				this.owners.set(source.sourceKey, `guest:${guest.owner}`);
 			}
-			lifetime.throwIfAborted();
-			const response = await this.fetcher(input, {
-				...init, headers, credentials: "omit", redirect: "error", signal: lifetime
-			});
-			lifetime.throwIfAborted();
+			const response = await send();
 			if (response.status === 401) {
 				await response.body?.cancel();
 				lifetime.throwIfAborted();

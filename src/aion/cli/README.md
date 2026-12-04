@@ -8,11 +8,32 @@ it and names the agent server extras when it is missing.
 
 ## Commands
 
+### `aion workspace`
+
+Sign in with `/login` inside `aion chat`. Run `aion workspace` to list workspace names and UUIDs.
+Use `aion workspace "Terminal Research"` to switch, or pass the UUID if names overlap.
+The `/workspace` picker switches the same Python login. Hosted chat, file uploads and signed-in Skills requests use that workspace.
+The standalone npm CLI keeps its own login.
+
+### `aion files upload`
+
+`aion files upload ./stats.csv` creates a workspace-owned file and prints its
+protected version URL. Use `--file-name reports/nfl/stats.csv` to choose a
+folder or `--agent-identity-id UUID` to assign the file to an agent identity.
+The local filename extension determines the MIME type. If the extension is missing or unknown,
+the command warns and uses `application/octet-stream`. Use `--media-type` to specify the type.
+If the same owner has a writable file at that path, choose the copy to replace or keep both.
+Use `--replace FILE_ID` or `--keep-both` in scripts. A replacement keeps the existing expiry.
+Run `aion files upload --help` for tags, retention and output options.
+If an upload is still in progress, wait and retry with the printed operation ID and expiry.
+Retry a completed upload with its original bytes. Changed contents return HTTP 409.
+
 ### `aion skills`
 
 `aion skills install <skill> --agent codex` installs a workspace catalog
 release in the current project. Use `aion skills update` to update installed
-release IDs. Python uses the same verified archive installer and records as
+release IDs. The command uses your active Python login's workspace. If you set `AION_USER_API_KEY`,
+it uses the workspace that issued the key. Python uses the same verified archive installer and records as
 the standalone npm CLI. See [`aion skills`](https://docs.aion.to/sdk/python/commands/skills) for every option.
 
 ### `aion serve`

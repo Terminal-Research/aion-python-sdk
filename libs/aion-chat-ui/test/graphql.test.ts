@@ -1,3 +1,7 @@
+import {
+	fileUploadOptions, installableSkill, installableSkillMatches,
+	installableSkillRelease, reportSkillInstallation
+} from "../src/lib/graphql/catalog.js";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildSchema, parse, validate } from "graphql";
@@ -14,6 +18,7 @@ import {
 } from "../src/lib/graphql/authBootstrap.js";
 import {
 	AGENT_CATALOG_IDENTITIES_QUERY,
+	PREPARE_WORKSPACE_AUTHENTICATION_MUTATION,
 	fetchRegistryAgentIdentities,
 	fetchRegistryAccount
 } from "../src/lib/graphql/registry.js";
@@ -56,18 +61,36 @@ function findLoggedEvent(
 }
 
 describe("GraphQL client", () => {
-	it("validates catalog discovery against the chat-only schema and generated operation", () => {
+	it("validates the CLI catalog operations against the scoped schema", () => {
 		// Caliban emits server-only directive locations; still validate the
 		// operation's fields, arguments, fragments, and enum values below.
 		const schema = buildSchema(readFileSync(new URL(
 			"../src/graphql/chat-client-schema.graphql", import.meta.url
 		), "utf8"), { assumeValidSDL: true });
-		// Import only the backend's chat export, never its full application schema.
+		// Keep the terminal client export scoped to the operations its commands use.
 		expect(Object.keys(schema.getQueryType()?.getFields() ?? {}).sort()).toEqual([
 			"a2aAgentCardUrl",
-			"agentIdentityDetail", "agentIdentityDetails", "healthCheckAgent", "login", "user"
+			"agentIdentityDetail", "agentIdentityDetails", "fileUploadOptions", "healthCheckAgent",
+			"installableSkill", "installableSkillMatches", "installableSkillRelease",
+			"linkPreview", "linkPreviews", "login", "user"
 		]);
-		expect(schema.getMutationType()).toBeUndefined();
+		expect(Object.keys(schema.getMutationType()?.getFields() ?? {}).sort()).toEqual([
+			"prepareWorkspaceAuthentication", "reportSkillInstallation"
+		]);
+		const native = parse(readFileSync(new URL("../../../graphql/queries.graphql", import.meta.url),
+			"utf8"), { noLocation: true });
+		for (const document of [installableSkill, installableSkillMatches, installableSkillRelease,
+			reportSkillInstallation, fileUploadOptions]) {
+			const operation = parse(document, { noLocation: true });
+			expect(validate(schema, operation)).toEqual([]);
+			expect(native.definitions).toContainEqual(operation.definitions[0]);
+		}
+		const preparation = parse(PREPARE_WORKSPACE_AUTHENTICATION_MUTATION, { noLocation: true });
+		const authOperations = parse(readFileSync(new URL(
+			"../src/graphql/operations/auth.graphql", import.meta.url
+		), "utf8"), { noLocation: true });
+		expect(validate(schema, preparation)).toEqual([]);
+		expect(authOperations.definitions).toContainEqual(preparation.definitions[0]);
 		expect(Object.keys(schema.getSubscriptionType()?.getFields() ?? {}).sort()).toEqual([
 			"a2aRpc", "conversationUpdates"
 		]);
@@ -147,6 +170,7 @@ describe("login bootstrap", () => {
 				JSON.stringify({
 					data: {
 						login: {
+							activeOrganizationId: "team",
 							nextRoute: " /onboarding?step=name ",
 							email: " user@example.com ",
 							name: " User Name "
@@ -164,6 +188,7 @@ describe("login bootstrap", () => {
 		});
 
 		expect(bootstrap).toEqual({
+			activeOrganizationId: "team",
 			nextRoutePath: "/onboarding?step=name",
 			loginEmail: "user@example.com",
 			loginName: "User Name"
@@ -202,6 +227,7 @@ describe("login bootstrap", () => {
 		});
 
 		expect(bootstrap).toEqual({
+			activeOrganizationId: null,
 			nextRoutePath: null,
 			loginEmail: null,
 			loginName: null

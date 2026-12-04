@@ -11,10 +11,13 @@ import httpx
 
 from aion.core.exceptions import (
     AionAuthenticationError,
+    AionCredentialsNotConfiguredError,
+    AionCredentialsRejectedError,
     AionDaemonIdentityRequired,
     AionError,
     AionFileValidationError,
     AionModelPrincipalError,
+    AionTokenUnavailableError,
 )
 
 __all__ = [
@@ -22,6 +25,9 @@ __all__ = [
     "AionFileStorageError",
     "AionFileValidationError",
     "AionAuthenticationError",
+    "AionCredentialsNotConfiguredError",
+    "AionCredentialsRejectedError",
+    "AionTokenUnavailableError",
     "AionDaemonIdentityRequired",
     "AionModelPrincipalError",
 ]

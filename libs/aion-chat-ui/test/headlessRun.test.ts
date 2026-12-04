@@ -877,7 +877,7 @@ describe("runHeadless", () => {
 	});
 });
 
-it("uses a workspace override without mutating interactive preferences or restoring its context", async () => {
+it("uses the login's catalog even when the composer has another saved workspace", async () => {
 	const source = createDefaultRegistryAgentSource("development");
 	const registry = { account: { userId: "user", homeWorkspaceId: "home", workspaces: [{ id: "team", name: "Team", organizationType: "Team" as const }] }, accountScope: "scope", workspace: { id: "team", name: "Team", organizationType: "Team" as const } };
 	const agent = discoveredAgent({ source, sourceKey: source.sourceKey, agentKey: "scoped-team", registry });
@@ -885,11 +885,10 @@ it("uses a workspace override without mutating interactive preferences or restor
 	saved.environments.development.registryAccounts = { scope: { workspaceId: "home", selectedAgentKeys: { team: agent.agentKey } } };
 	const before = JSON.stringify(saved);
 	const connect = vi.fn(async () => ({ agentCard, client: { sendMessage: vi.fn(async () => message("reply", "agent", "Hello")) } } as unknown as ConnectedClient));
-	const result = await runHeadless(options({ workspace: "Team" }), {
+	const result = await runHeadless(options({}), {
 		loadChatSettingsImpl: () => ({ settings: saved }),
-		discoverAgentSourcesImpl: async (sources, _fetch, opts) => {
-			expect(sources.map((item) => item.type)).toEqual(["registry"]);
-			expect(opts?.workspaceSelector).toBe("Team");
+		discoverAgentSourcesImpl: async (sources) => {
+			expect(sources.map((item) => item.type)).toContain("registry");
 			return { sources: [source], agents: [agent, discoveredAgent()], errors: [], registry };
 		},
 		connectClientImpl: connect, getStoredAccessTokenImpl: async () => undefined,
@@ -908,9 +907,11 @@ it("uses a workspace override without mutating interactive preferences or restor
 it("does not invoke a local fallback when workspace validation fails", async () => {
 	const localAgent = discoveredAgent();
 	const connect = vi.fn();
-	await expect(runHeadless(options({ workspace: "Revoked", agentSelector: "@team-agent" }), {
+	await expect(runHeadless(options({ agentSelector: "@team-agent" }), {
 		loadChatSettingsImpl: () => ({ settings: settings(localAgent) }),
-		discoverAgentSourcesImpl: async () => discoveryResult(localAgent),
+		discoverAgentSourcesImpl: async () => ({
+			...discoveryResult(localAgent), workspaceAccount: { userId: "user", workspaces: [] }
+		}),
 		connectClientImpl: connect,
 		stdout: { write: () => undefined }, stderr: { write: () => undefined },
 		createChatSessionLoggerImpl: () => ({ logger: createMockLogger() })

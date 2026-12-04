@@ -25,14 +25,14 @@ npm run dev -- chat --url http://localhost:8000
 
 Run the UI directly from `libs/aion-chat-ui` when you want to work on the Ink/React interface itself. Pass an A2A endpoint with `--url` when you want agent discovery and chat connection.
 
-The GraphQL schema used by this package lives at `src/graphql/chat-client-schema.graphql`. Operations live under `src/graphql/operations/`, and generated TypeScript operation types are committed under `src/graphql/generated/`. Regenerate them with `npm run graphql:codegen` after schema or operation changes.
+The GraphQL schema used by this package lives at `src/graphql/chat-client-schema.graphql`. Chat operations live under `src/graphql/operations/`. Skills and Files use the documents in `src/lib/graphql/catalog.ts`. Generated TypeScript operation types live under `src/graphql/generated/`. Regenerate them with `npm run graphql:codegen` after schema or operation changes.
 
 Sync that file manually from the merged Aion API checkout's
 `src/main/resources/static/chat-client-schema.graphql`, produced by its
 `generateChatClientSchema` exporter. Do not use the full `schema.graphql` or
 the separate `sdk-schema.graphql` export. The chat subset contains login,
-current-user, identity catalog/detail, and health queries, plus `a2aRpc` and
-`conversationUpdates` subscriptions; it has no mutations. After syncing, run
+current-user, identity catalog/detail, health and link preview queries, the
+`prepareWorkspaceAuthentication` mutation, and the `a2aRpc` and `conversationUpdates` subscriptions. After syncing, run
 `npm run graphql:codegen`, `npm test`, and `npm run prepare:python` to validate
 the operations and refresh both CLI bundles. Updating the local schema does
 not update a running backend; it must also serve the matching contract.
@@ -97,7 +97,17 @@ CLI endpoint auth values such as `--token` and `--header` are sent only to the e
 
 ### Workspaces
 
-Sign in with `/login`, then choose the workspace whose registry agents you want to browse:
+Sign in with `aio login` or `/login`. The CLI prints the name of the workspace you signed in to
+and saves it as your default. In the shell, list your workspaces or switch your login:
+
+```bash
+aio workspace
+aio workspace "Personal Workspace"
+```
+
+The list shows each workspace's name and Aion UUID and marks the current login. For duplicate names,
+pass the UUID from the list. A successful switch sets the default for subsequent chat and skills commands.
+The composer switches the same login with its workspace picker:
 
 ```text
 /workspace
@@ -108,23 +118,21 @@ The picker lists your home workspace and current memberships. Names match exactl
 ignoring case and surrounding spaces; use the workspace ID when names are duplicated.
 The selected workspace appears above the composer. Use `@` to choose an agent.
 
-Both launchers accept the same startup option:
+On startup, the composer uses the workspace from your login and restores your saved agent there.
+For Python, sign in with `/login` inside `aion chat`. Run `aion workspace` in the shell
+or use the same picker in chat to switch that login. Python and npm store their logins separately.
+If you switch in another terminal while chat is open, use `/workspace` to select the active workspace
+before sending another message to a hosted agent.
+
+Headless chat starts a fresh conversation. It looks up hosted agents in the workspace of
+the launcher's login. To change that workspace in the standalone CLI before sending a message:
 
 ```bash
-aio chat --env production --workspace "Terminal Research"
-aion chat --env production --workspace "Terminal Research"
-aion chat run --env production --workspace "Terminal Research" --agent @nflstats "Hello"
+aio workspace "Terminal Research"
+aio run --agent @nflstats "Hello"
 ```
 
-Interactive choices persist per account, environment and API origin. With no explicit
-choice, Chat uses that scope's saved workspace, or the home workspace on first use.
-A removed membership requires a new choice. An empty catalog identifies its workspace.
-An explicit workspace choice never selects a local agent as a substitute.
-
-A headless `run --workspace` overrides only that request and starts a fresh conversation.
-It never opens a picker or changes your interactive workspace or conversation.
-`--workspace` cannot be combined with `--url`. An explicit `--url` discovers only that
-endpoint and does not need workspace membership lookup.
+With `--url`, the client connects directly to that endpoint.
 
 Wait for the current reply and its save to finish before switching workspaces.
 Chat accepts one switch at a time through catalog loading, connection and history
@@ -134,8 +142,7 @@ membership check keeps the current conversation; a timed-out switch can be retri
 Registry conversations are scoped by account, API origin, workspace and agent.
 Returning to one restores its exact saved context and local messages without a new
 welcome or reactivating an old task. Missing or damaged local history produces a
-notice while keeping the verified context ID. Workspace selection changes the catalog
-you browse; it does not change caller identity, credentials, billing or authorization.
+notice while keeping the verified context ID. Hosted messages use the account credential for the active workspace.
 
 ### Headless run
 
@@ -193,7 +200,10 @@ aion-chat login
 
 Inside the composer, `/login` is visible in the slash command picker and runs the same login flow.
 
-If a session expires from inactivity or its credentials are rejected, registry discovery displays a system message asking you to run `/login` again. It does not open browser sign-in automatically; normal silent token refresh remains supported while the session is valid.
+Signed-in commands renew the saved WorkOS credential after an HTTP 401 and replay the rejected request once in the same
+account and workspace. The retry preserves message and operation IDs. An expired sign-in prompts for login, and a
+temporary refresh failure reports that the command can be tried again. Skills API keys and direct-agent credentials
+have their own authentication. Installation receipts stay queued until Aion acknowledges them.
 
 ### Updates
 
@@ -256,8 +266,8 @@ If a name matches several skills, choose from the list of publishers, workspaces
 and skill IDs. In scripts, use the skill ID to select a specific match.
 During withdrawal, you can still install by exact name or ID until the 72-hour
 deadline or earlier deletion, if the skill is enabled and your workspace has access.
-Use `--workspace` to select a workspace by name or ID. For unattended use,
-set `AION_USER_API_KEY` to a user API key and supply the workspace ID.
+The CLI uses the workspace of your login. For unattended use, set
+`AION_USER_API_KEY` to a user API key issued by the workspace.
 
 `aio skills install <skill> -a codex -a claude-code` installs the current
 release in the project. Deep Agents and Codex can share `.agents/skills`.
@@ -269,11 +279,15 @@ The ZIP contains a root `SKILL.md` and the package's relative paths. The CLI
 checks the archive and each member against the release manifest before it
 replaces any destination. Project records live in `.aion/skills`. User
 records live in the `aion/skills` directory under `XDG_STATE_HOME` or
-`~/.local/state`. Both clients read the same records.
+`~/.local/state`. Both clients read the same `installations.json`. Format 2
+records the installed release, optional pin and hosts once per destination.
+On first use, the CLI combines format 1 host rows for the same directory
+and skill name. Update both clients if they share this registry.
 
 Use `skills update` to replace managed copies, including local edits. An
 occupied path for a different or unknown skill requires `--force`. Install
-with `--release <id>` to pin the release. An ordinary update skips the pin.
+with `--release <id>` to pin the release. Adding a host to a pinned
+destination keeps its release. An ordinary update skips that destination.
 A successful `skills update --force` advances the pin to the latest release.
 When a skill has been deleted or its access has been revoked, a bulk update
 keeps its local copy, updates the other available skills, and exits with an

@@ -18,6 +18,12 @@ passed to the websocket endpoint `/ws/graphql` via the `token` query parameter.
 These credentials must be supplied via the `AION_CLIENT_ID` and `AION_CLIENT_SECRET`
 environment variables. The token is refreshed automatically when it expires.
 
+The JWT manager's `get_token()` and `get_token_sync()` return a usable token or raise
+`AionAuthenticationError`. Catch `AionCredentialsNotConfiguredError` for missing credentials,
+`AionCredentialsRejectedError` when Aion rejects them, or `AionTokenUnavailableError`
+when issuance can be retried. These errors are available from `aion.api`.
+A 401 from the token endpoint suppresses further exchanges until the authentication state is reset.
+
 ## Usage
 
 To use this client in another project, first set your credentials as environment
@@ -57,6 +63,10 @@ The REST helpers target these control-plane endpoints:
 | `GET /files?purpose=AgentArtifact` | Lists retained files with scoped pagination and filename search. |
 | `PUT /files/{fileId}` | Replaces a File under an exact version/revision fence. |
 | `PATCH /files/{fileId}` | Creates a metadata version without changing bytes. |
+
+On artifact creation or replacement, `file_name` accepts a workspace-relative
+path such as `reports/nfl/stats.csv`. A plain filename creates a file at the
+root or preserves the current folder on replacement.
 
 `AionFileClient` accepts any asynchronous bearer-token source, including user
 sessions and Connect tokens. It forwards runtime attribution unchanged for
@@ -98,6 +108,10 @@ for executable examples, media limits and response pricing.
 request, forwards its opaque usage-attribution carrier. The server verifies its
 executor and checks current authority. Without a carrier, deployment credentials
 let the server resolve the deployment's current daemon and payer.
+
+An outage while obtaining the token for a protected read raises `ConversationFileUnavailableError`.
+The model helpers fail the request so it can be retried with the file. A 401 or 403 from the content
+endpoint raises `ConversationFileForbiddenError` and the model helpers leave that file out.
 
 ```python
 from aion.api import AionFileClient
@@ -173,6 +187,10 @@ poetry run ariadne-codegen client
 ```
 
 SDK callbacks keep the Version bearer and forward `Aion-Usage-Attribution`.
+For skill installation and file upload lookups, the authenticated GraphQL
+client sends the current request's carrier in the `usageAttribution` argument.
+Direct GraphQL callers can supply that argument on HTTP or WebSocket.
+On HTTP, supply either the argument or the attribution header.
 Use deployment credentials for callbacks; the API resolves their authority.
 Capability subjects still address the destination; they do not select authority.
 

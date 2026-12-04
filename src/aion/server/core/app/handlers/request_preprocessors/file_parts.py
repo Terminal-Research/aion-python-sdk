@@ -13,6 +13,7 @@ from aion.core.a2a.files import forget_stored_file
 from aion.core.runtime.context import AionRuntimeContext
 from aion.server.agent.execution.context.attribution import callback_attribution
 from aion.server.files.a2a import A2AFileTransformer
+from aion.server.files.links import bearer_link_target
 from aion.server.files.storage import (
     FileRetentionDefault,
     UploadFailure,
@@ -43,12 +44,9 @@ class FilePartPreprocessor:
     of their own: the server writes that key for the files it stores itself,
     and reads it back to issue download links for the file it names. A part
     whose address leads to a stored file - the storage's own address of it,
-    or a download link from an earlier answer, which is that address with
-    the grant added - becomes that stored file, with the reference read from
-    the address and the grant dropped (``A2AFileTransformer``). A link to it
-    is then issued only on behalf of whoever reads it, and the storage
-    service issues one only to the file's owner, so naming a file opens
-    nothing.
+    or an exact-version bearer link - becomes a reference derived from the
+    address. A supplied bearer link stays in the current request's file
+    contents for lazy reads. The task keeps the version's address.
 
     Receipts produced during ``process`` are tracked per async context, so
     concurrent requests compensate only their own uploads.
@@ -92,10 +90,20 @@ class FilePartPreprocessor:
             return
 
         message = request_obj.message
+        storage = self._transformer.upload_manager
+        supplied_links = {}
         for part in message.parts:
             forget_stored_file(part)
+            target = bearer_link_target(part.url, storage)
+            if target is not None:
+                address, stored = target
+                supplied_links[address] = part.url
+                part.url = address
+                stored.write_to(part)
 
-        if not self._transformer.upload_manager:
+        contents = FileContents(supplied_links=supplied_links)
+        context.call_context.state[CALL_CONTEXT_KEY] = contents
+        if storage is None:
             return
 
         runtime = AionRuntimeContext(extensions=context.extensions)
@@ -106,10 +114,6 @@ class FilePartPreprocessor:
             task_id=message.task_id or None,
         )
 
-        # The turn this request starts takes the files stored here from the
-        # request, without downloading them back.
-        contents = FileContents()
-        context.call_context.state[CALL_CONTEXT_KEY] = contents
         # The caller's files are kept for the provider's default: a request
         # does not get to book storage the deployment pays for.
         with keeping_file_contents(contents):

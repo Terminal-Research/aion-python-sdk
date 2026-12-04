@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { parse, print } from "graphql";
 import { CURRENT_USER_QUERY, AGENT_CATALOG_IDENTITIES_QUERY, fetchRegistryAccount, fetchRegistryAgentIdentities } from "../src/lib/graphql/registry.js";
+import { AccountRequests } from "../src/lib/accountRequests.js";
+import { resolveWorkspaceLogin } from "../src/lib/workspaceLogin.js";
+import { registryAccountScope } from "../src/lib/workspaces.js";
 
 const respond = (data: unknown) => new Response(JSON.stringify({ data }));
 const home = { id: "home", name: "Personal", organizationType: "Personal" };
@@ -10,10 +13,53 @@ const user = { id: "user", homeOrganization: home, agentIdentity: { id: "self", 
 const options = (fetchImpl: typeof fetch) => ({ environmentId: "production" as const, accessToken: "test-token", fetchImpl });
 
 describe("registry workspaces", () => {
+	it("retries only the rejected membership query after bootstrap has succeeded", async () => {
+		const claims = Buffer.from(JSON.stringify({ sub: "user", org_id: "team" })).toString("base64url");
+		const old = `hdr.${claims}.old`, fresh = `hdr.${claims}.new`;
+		const refresh = vi.fn(async () => fresh);
+		const fetchImpl = vi.fn<typeof fetch>()
+			.mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
+			.mockResolvedValueOnce(new Response(null, { status: 401 }))
+			.mockResolvedValueOnce(respond({ user }));
+		const result = await fetchRegistryAccount({ ...options(fetchImpl), accessToken: new AccountRequests(old, refresh) });
+		expect(result.userId).toBe(user.id);
+		expect(refresh).toHaveBeenCalledExactlyOnceWith(old);
+		const calls = fetchImpl.mock.calls.map(([, init]) => [
+			JSON.parse(String(init?.body)).query.match(/query (\w+)/)[1],
+			new Headers(init?.headers).get("Authorization")
+		]);
+		expect(calls).toEqual([["LoginBootstrap", "Bearer " + old], ["CurrentUser", "Bearer " + old],
+			["CurrentUser", "Bearer " + fresh]]);
+	});
+
+	it("uses the signed-in organization's ID to find its name even when another membership has the same name", async () => {
+		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
+			.mockResolvedValueOnce(respond({ user: { ...user, memberships: [
+				{ organization: { ...team, id: "other-team" } }, { organization: team }
+			] } }));
+		const result = await resolveWorkspaceLogin(options(fetchImpl));
+		expect(result.workspace).toEqual({ id: team.id, accountScope: registryAccountScope("production", user.id) });
+		expect(result.message).toBe("Logged into Team.");
+		expect(fetchImpl).toHaveBeenCalledTimes(2);
+	});
+
+	it.each([
+		respond({ user: { ...user, memberships: [] } }),
+		new Response(JSON.stringify({ errors: [{ message: "Membership lookup failed" }] }))
+	])("keeps onboarding available when the selected workspace cannot be confirmed", async (response) => {
+		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({
+			login: { activeOrganizationId: team.id, nextRoute: "/onboarding" }
+		})).mockResolvedValueOnce(response);
+		expect(await resolveWorkspaceLogin(options(fetchImpl))).toEqual({
+			postAuthPath: "/onboarding", workspace: null,
+			message: "Logged in to Aion. Could not confirm the active workspace."
+		});
+	});
+
 	it("normalizes memberships and deduplicates the home workspace", async () => {
-		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: {} }))
+		const fetchImpl = vi.fn().mockResolvedValueOnce(respond({ login: { activeOrganizationId: team.id } }))
 			.mockResolvedValueOnce(respond({ user: { ...user, memberships: [{ organization: team }, { organization: home }] } }));
-		expect(await fetchRegistryAccount(options(fetchImpl))).toEqual({ userId: "user", homeWorkspaceId: "home", workspaces: [home, team] });
+		expect(await fetchRegistryAccount(options(fetchImpl))).toEqual({ userId: "user", homeWorkspaceId: "home", activeWorkspaceId: team.id, workspaces: [home, team] });
 		expect(JSON.parse(String(fetchImpl.mock.calls[1][1]?.body)).query).toContain("memberships");
 	});
 	it("accepts nullable membership and home fields without inventing membership", async () => {

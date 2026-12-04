@@ -6,13 +6,19 @@ import logging
 import asyncio
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+import httpx
 import jwt
 
-from aion.api.exceptions import AionAuthenticationError
+from aion.api.exceptions import (
+    AionAuthenticationError, AionCredentialsNotConfiguredError,
+    AionCredentialsRejectedError, AionTokenUnavailableError,
+)
 from aion.core.settings import api_settings
 
 from .client import AionHttpClient, auth_tokens_url
@@ -186,18 +192,27 @@ class AionAuthState:
         if not api_settings.auth_configured:
             self._report_unconfigured()
             return False
-        return not self._failed
-
-    def mark_failed(self) -> None:
-        """Latch authentication off after a 401.
-
-        The failure itself is reported by the caller, which knows the endpoint it
-        was rejected by; latching is what keeps that report to one per transition,
-        because every later call returns on :attr:`can_attempt` without retrying.
-        """
         with self._lock:
+            if self._failed:
+                return False
+            self._reported = False
+            return True
+
+    def require_credentials(self) -> None:
+        """Raise the reason token issuance is disabled before touching the network."""
+        if not self.can_attempt:
+            if not api_settings.auth_configured:
+                raise AionCredentialsNotConfiguredError(
+                    "Set AION_CLIENT_ID and AION_CLIENT_SECRET to authenticate with Aion.")
+            raise AionCredentialsRejectedError(auth_tokens_url())
+
+    def mark_failed(self) -> bool:
+        """Latch authentication off after a 401. Only the first rejection needs logging."""
+        with self._lock:
+            first = not self._failed
             self._failed = True
             self._reported = True
+            return first
 
     def mark_succeeded(self) -> None:
         """Clear the latch so a later failure is reported again."""
@@ -231,25 +246,21 @@ class AionJWTManager(ABC):
     - Thread-safe access using asyncio locks
     - Caching of valid tokens to minimize API calls
 
-    The manager ensures that only one token refresh operation occurs at a time
-    and provides both token strings and :class:`Token` objects to consumers.
+    Async callers on the same event loop share one refresh. The synchronous
+    implementation uses a separate lock and shares the token cache.
     """
 
     def __init__(self) -> None:
         self._token: Optional[Token] = None
         self._lock = asyncio.Lock()
         self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
-        self._lock_guard = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._generation = 0
         self._last_auth_error: Optional[str] = None
 
     @property
     def last_auth_error(self) -> Optional[str]:
-        """Describe the most recent authentication failure, or ``None`` after a success.
-
-        A missing token is a soft failure here - callers get ``None`` rather than an
-        exception - so the reason has to travel somewhere. Consumers that can only
-        observe the absent token read this to report why it is absent.
-        """
+        """Diagnostic for the most recent failed refresh, cleared after a success."""
         return self._last_auth_error
 
     def _loop_lock(self) -> asyncio.Lock:
@@ -263,87 +274,112 @@ class AionJWTManager(ABC):
         when the loop they belonged to is already gone.
         """
         loop = asyncio.get_running_loop()
-        with self._lock_guard:
+        with self._state_lock:
             if self._lock_loop is not loop:
                 self._lock = asyncio.Lock()
                 self._lock_loop = loop
             return self._lock
 
-    async def get_token(self) -> Optional[str]:
-        """
-        Get a valid token string, refreshing if necessary.
+    async def get_token(self) -> str:
+        """Return a usable bearer token, refreshing it when close to expiry.
 
-        Returns the cached JWT token string, automatically calling
-        :meth:`_refresh_token` when the current token is missing, expired,
-        or expiring soon. If refresh fails, ``None`` is returned. This method is
-        thread-safe and ensures only one refresh operation occurs at a time.
+        Raises:
+            AionCredentialsNotConfiguredError: Client credentials are missing.
+            AionCredentialsRejectedError: Aion rejected the credentials.
+            AionTokenUnavailableError: The token endpoint is temporarily unavailable.
+            AionAuthenticationError: The endpoint could not supply a usable token.
         """
         async with self._loop_lock():
-            if self.should_refresh_token():
-                await self._try_refresh()
-            return None if not self._token else self._token.value
+            with self._token_request():
+                if self.should_refresh_token():
+                    await self._refresh_token()
+                return self._usable_token().value
 
     async def get_version_id(self) -> Optional[str]:
-        """Return the deployment version the current token is scoped to.
+        """Return the version ID if available during optional version discovery.
 
-        Credentials are issued per version, so the version id is already in the
-        token and needs no separate lookup against the control plane. Returns
-        ``None`` when no token could be obtained or when the token belongs to a
-        principal that is not a version.
-
-        Withholding is logged with the principal that caused it. This is the one
-        place that still holds the claims behind the decision - the caller only
-        sees ``None``, and by the time it falls back to the control plane there
-        is nothing left to say why.
-
-        The token is read back after :meth:`get_token` releases the lock; a
-        refresh racing in between replaces it with one carrying the same
-        subject, so the value cannot change underneath this call.
-        """
-        if await self.get_token() is None:
-            return None
-        if self._token is None:
-            return None
-        if self._token.version_id is None:
-            logger.debug(
-                "Access token authenticates as %s, not a deployment version",
-                describe_principal(self._token))
-        return self._token.version_id
-
-    async def _try_refresh(self) -> None:
-        """Refresh the token, recording the failure instead of propagating it.
-
-        The exception must not escape - every caller treats a missing token as a
-        soft failure - but discarding it silently is what turns a connect timeout
-        into an unexplained "no token". Record it and log the traceback once, here,
-        so no caller has to re-raise to find out what happened.
+        Returns None when a token cannot be obtained or identifies a different principal.
         """
         try:
-            await self._refresh_token()
-        except Exception as ex:
-            self._record_auth_error(describe_exception(ex), exc_info=True)
+            bearer = await self.get_token()
+        except AionAuthenticationError:
+            return None
+        token = self._token
+        if token is None or token.value != bearer:
+            return None
+        if token.version_id is None:
+            logger.debug(
+                "Access token authenticates as %s, not a deployment version",
+                describe_principal(token))
+        return token.version_id
 
-    def _record_auth_error(
-        self,
-        reason: str,
-        *,
-        retryable: bool = False,
-        exc_info: bool = False,
-    ) -> None:
-        """Store and log an authentication failure against the endpoint it came from.
+    def _usable_token(self) -> Token:
+        token = self._token
+        if token is None or token.expired:
+            raise AionAuthenticationError(f"{auth_tokens_url()} did not supply an unexpired access token.")
+        return token
 
-        ``retryable`` downgrades the record to a warning and says so in the message:
-        a 5xx resolves itself on the next request, while rejected credentials or an
-        unexpected exception need someone to look.
-        """
-        self._last_auth_error = reason
+    @contextmanager
+    def _token_request(self) -> Iterator[int]:
+        """Keep the outcome of an in-flight request within the generation that started it."""
+        generation = self._begin_token_request()
+        try:
+            yield generation
+        except Exception as cause:
+            failure = self._issuance_error(cause)
+            with self._state_lock:
+                self._check_generation(generation)
+                report = self._remember_auth_error(failure)
+            if report:
+                self._log_auth_error(failure, cause)
+            if failure is cause:
+                raise
+            raise failure from cause
+        self._check_generation(generation)
+
+    def _begin_token_request(self) -> int:
+        with self._state_lock:
+            return self._generation
+
+    def _check_generation(self, generation: int) -> None:
+        if generation != self._generation:
+            raise AionTokenUnavailableError(
+                "The Aion token was cleared during the request. Request a new token."
+            ) from None
+
+    @staticmethod
+    def _issuance_error(cause: Exception) -> AionAuthenticationError:
+        """Classify only the credential exchange. Never include response bodies or tokens."""
+        endpoint = auth_tokens_url()
+        status = cause.status_code if isinstance(cause, AionAuthenticationError) else None
+        if isinstance(cause, (AionCredentialsRejectedError, AionTokenUnavailableError)):
+            return cause
+        if status == 401:
+            return AionCredentialsRejectedError(endpoint)
+        if isinstance(cause, AionAuthenticationError) and status is None:
+            return cause
+        reason = f"HTTP {status}" if status is not None else type(cause).__name__
+        message = f"Could not obtain an Aion access token from {endpoint} ({reason})."
+        if (isinstance(cause, (httpx.TransportError, TimeoutError))
+                or status in (408, 425, 429) or (status is not None and 500 <= status < 600)):
+            return AionTokenUnavailableError(message, status)
+        return AionAuthenticationError(message, status)
+
+    def _remember_auth_error(self, failure: AionAuthenticationError) -> bool:
+        """Remember the current failure under the state lock and report whether to log it."""
+        self._last_auth_error = str(failure)
+        return True
+
+    @staticmethod
+    def _log_auth_error(failure: AionAuthenticationError, cause: Exception) -> None:
+        retryable = isinstance(failure, AionTokenUnavailableError)
         logger.log(
             logging.WARNING if retryable else logging.ERROR,
-            "Aion authentication failed against %s - %s.%s",
-            auth_tokens_url(),
-            reason,
+            "Aion authentication failed: %s%s",
+            failure,
             " Refresh will be retried on the next token request." if retryable else "",
-            exc_info=exc_info)
+            exc_info=isinstance(cause, (httpx.TransportError, TimeoutError)),
+        )
 
     def should_refresh_token(self) -> bool:
         """
@@ -354,9 +390,8 @@ class AionJWTManager(ABC):
         - Current token has expired
         - Current token expires within 1 minute
         """
-        if self._token is None:
-            return True
-        return self._token.expired or self._token.expires_soon
+        token = self._token
+        return token is None or token.expires_soon
 
     @abstractmethod
     async def _refresh_token(self) -> None:
@@ -365,10 +400,15 @@ class AionJWTManager(ABC):
     def clear_token(self) -> None:
         """Clear the stored token from cache.
 
-        Removes the currently cached token, forcing a fresh authentication
-        on the next token request. Useful for logout scenarios or when
-        switching between different authentication contexts.
+        The next request obtains a fresh token. An exchange already in
+        progress cannot restore the cleared token.
         """
+        with self._state_lock:
+            self._invalidate_token()
+
+    def _invalidate_token(self) -> None:
+        """Discard cached and in-flight tokens while holding the state lock."""
+        self._generation += 1
         self._token = None
 
 
@@ -385,140 +425,49 @@ class AionRefreshingJWTManager(AionJWTManager):
         self._auth_state = AionAuthState()
         self._sync_lock = threading.Lock()
 
-    async def get_token(self) -> Optional[str]:
-        """
-        Get a valid token string, refreshing if necessary.
+    def _begin_token_request(self) -> int:
+        generation = super()._begin_token_request()
+        self._auth_state.require_credentials()
+        return generation
 
-        Returns the cached JWT token string, automatically calling
-        :meth:`_refresh_token` when the current token is missing, expired,
-        or expiring soon. If authentication is disabled or a previous 401 error
-        occurred, returns None without attempting refresh. This method is
-        thread-safe and ensures only one refresh operation occurs at a time.
-        """
-        async with self._loop_lock():
-            # Authentication is off for this process — disabled, unconfigured,
-            # or already rejected. Nothing to refresh.
-            if not self._auth_state.can_attempt:
-                return None
+    def _remember_auth_error(self, failure: AionAuthenticationError) -> bool:
+        if isinstance(failure, AionCredentialsRejectedError) and not self._auth_state.mark_failed():
+            return False
+        return super()._remember_auth_error(failure)
 
-            if self.should_refresh_token():
-                await self._try_refresh()
-            return None if not self._token else self._token.value
-
-    def _store_token(self, data: Dict[str, Any]) -> None:
-        """
-        Cache the token carried by an authentication response.
-
-        Extracts the access token, creates a :class:`Token` from it, and clears
-        the auth-failed latch so a recovered endpoint resumes serving tokens.
-        """
+    def _store_token(self, data: Dict[str, Any], generation: int) -> None:
+        """Publish a fresh token only while the deployment still has usable credentials."""
         token_value = data.get("accessToken")
-        if not token_value:
-            raise ValueError("Access Token is missing in response.")
+        if not isinstance(token_value, str) or not token_value:
+            raise AionAuthenticationError(f"{auth_tokens_url()} returned no access token.")
 
-        first_token = self._token is None
-        self._token = Token.from_jwt(token_value)
-        # Clear the latch on success, so a later failure is reported again.
-        self._auth_state.mark_succeeded()
-        self._last_auth_error = None
+        token = Token.from_jwt(token_value)
+        if token.expired:
+            raise AionAuthenticationError(f"{auth_tokens_url()} returned an expired access token.")
+        with self._state_lock:
+            self._check_generation(generation)
+            self._auth_state.require_credentials()
+            first_token = self._token is None
+            self._token = token
+            self._last_auth_error = None
 
         logger.info(
             "Token %s successfully, %s",
             "fetched" if first_token else "refreshed",
-            describe_lifetime(self._token),
+            describe_lifetime(token),
         )
 
-    def _handle_auth_error(self, ex: AionAuthenticationError) -> None:
-        """
-        Drop the cached token, latching only when credentials were rejected.
-
-        Only a 401 means the credentials themselves are wrong, which no amount
-        of retrying will fix. Every other status - a 404 from a stale endpoint,
-        a 5xx, a gateway error - is transient or a deployment problem, and
-        latching on it would disable authentication for every consumer sharing
-        this manager until the process restarts.
-        """
-        self._token = None
-
-        if ex.status_code == 401:
-            self._auth_state.mark_failed()
-            self._record_auth_error(
-                "401 - credentials rejected (check AION_CLIENT_ID / AION_CLIENT_SECRET "
-                "against this host). Further refresh attempts will be skipped until reset")
-            return
-
-        self._record_auth_error(describe_exception(ex), retryable=True)
-
     async def _refresh_token(self) -> None:
-        """
-        Refresh the token using the HTTP client.
+        generation = self._generation
+        data = await self._client.authenticate()
+        self._store_token(data, generation)
 
-        Performs the actual token refresh by:
-        1. Calling the authentication endpoint via HTTP client
-        2. Extracting the access token from the response
-        3. Creating a new :class:`Token` object from the JWT
-        4. Updating the cached token
-
-        If a 401 error occurs, latches authentication off in
-        :class:`AionAuthState` to prevent further refresh attempts.
-        """
-        if not self._auth_state.can_attempt:
-            return
-
-        try:
-            self._store_token(await self._client.authenticate())
-
-        except AionAuthenticationError as ex:
-            self._handle_auth_error(ex)
-
-        # Anything else - a connect timeout, a DNS failure, missing credentials - is
-        # recorded and logged with its traceback by the _try_refresh caller.
-
-    def get_token_sync(self) -> Optional[str]:
-        """
-        Get a valid token string from synchronous code.
-
-        This checks the same cached token used by async callers and refreshes
-        it through the synchronous HTTP client when it is missing, expired, or
-        expiring soon. The auth state is shared with the async path, so a 401
-        seen by either one stops the other from retrying and re-reporting it.
-        """
-        with self._sync_lock:
-            if not self._auth_state.can_attempt:
-                return None
-
+    def get_token_sync(self) -> str:
+        """Return a usable bearer token with the same errors and cache as :meth:`get_token`."""
+        with self._sync_lock, self._token_request() as generation:
             if self.should_refresh_token():
-                self._try_refresh_sync()
-            return None if not self._token else self._token.value
-
-    def _try_refresh_sync(self) -> None:
-        """Refresh synchronously, recording the failure instead of propagating it.
-
-        The synchronous mirror of :meth:`_try_refresh`; see it for why the exception
-        is absorbed here rather than by each caller.
-        """
-        try:
-            self._refresh_token_sync()
-        except Exception as ex:
-            self._record_auth_error(describe_exception(ex), exc_info=True)
-
-    def _refresh_token_sync(self) -> None:
-        """
-        Refresh the token through the synchronous HTTP client.
-
-        This is used by OpenAI-compatible model clients that call API-key
-        providers from synchronous request paths.
-        """
-        if not self._auth_state.can_attempt:
-            return
-
-        try:
-            self._store_token(self._client.authenticate_sync())
-
-        except AionAuthenticationError as ex:
-            self._handle_auth_error(ex)
-
-        # As in _refresh_token, unexpected failures are left to _try_refresh_sync.
+                self._store_token(self._client.authenticate_sync(), generation)
+            return self._usable_token().value
 
     def reset_auth_state(self) -> None:
         """
@@ -528,9 +477,10 @@ class AionRefreshingJWTManager(AionJWTManager):
         authentication attempts. Use this when credentials have been
         updated or when you want to retry authentication after a 401 error.
         """
-        self._auth_state.reset()
-        self._token = None
-        self._last_auth_error = None
+        with self._state_lock:
+            self._invalidate_token()
+            self._auth_state.reset()
+            self._last_auth_error = None
         logger.info("Authentication state reset. Fresh authentication will be attempted.")
 
     @property

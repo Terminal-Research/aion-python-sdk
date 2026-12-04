@@ -189,6 +189,11 @@ class FileUploadManager:
         """The backend's own address ``url`` leads to and the file version it names, or None; see :meth:`FileStorageBackend.stored_address`."""
         return self._backend.stored_address(url)
 
+    async def read_content(self, url: str, *, label: str, media_type: Optional[str],
+                           max_bytes: Optional[int]) -> Optional[bytes]:
+        """Read an exact version directly when the backend recognizes the URL."""
+        return await self._backend.read_content(url, label=label, media_type=media_type, max_bytes=max_bytes)
+
     def held(self, uri: str) -> Optional[bytes]:
         """The content of a file the backend holds in this process at ``uri``; see :meth:`FileStorageBackend.held`."""
         return None if self._closed else self._backend.held(uri)

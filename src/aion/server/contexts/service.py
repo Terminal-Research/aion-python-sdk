@@ -47,7 +47,6 @@ from a2a.server.owner_resolver import OwnerResolver
 from a2a.utils.errors import A2AError, TaskNotCancelableError, UnsupportedOperationError
 
 from aion.core.a2a import (
-    ContextArtifact,
     ContextSummary,
     ContextSummaryList,
     ContextView,
@@ -61,6 +60,7 @@ from aion.server.auth import has_individual_access
 from aion.server.tasks.admission import ContextHolder
 from aion.server.tasks.contexts import ContextCatalog, DeletionStep, DeletionTicket, FinishOutcome
 
+from .projection import context_history
 from .errors import ContextDeletionInProgress, ContextNotDeletable, ContextNotFound
 
 __all__ = [
@@ -177,16 +177,23 @@ class ContextService:
             page = await self._catalog.read_context(
                 params.context_id,
                 member,
-                history_length=params.history_length,
-                history_offset=params.history_offset,
+                page_size=params.page_size,
+                before=params.before,
+                include_artifacts=params.include_artifacts,
             )
         if page is None:
             raise ContextNotFound(params.context_id)
+        for task in page.tasks:
+            history = context_history(task)
+            del task.history[:]
+            task.history.extend(history)
+            if not params.include_artifacts:
+                task.ClearField("artifacts")
         return ContextView(
             context_id=page.context_id,
-            history=page.history,
-            artifacts=[ContextArtifact(task_id=task_id, artifact=artifact) for task_id, artifact in page.artifacts],
-            status=page.status,
+            tasks=page.tasks,
+            next_page_token=page.next_page_token,
+            include_artifacts=params.include_artifacts,
             last_activity_at=page.last_activity_at,
         )
 

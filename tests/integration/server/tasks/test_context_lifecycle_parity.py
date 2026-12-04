@@ -182,7 +182,7 @@ class _Backend:
 
     async def history(self, name: str, context_id: str, **params) -> list[str]:
         view = await self.service.get_context(GetContextParams(context_id=context_id, **params), _caller(name))
-        return [message.message_id for message in view.history]
+        return [message.message_id for task in view.tasks for message in task.history]
 
     async def delete(self, name: str, context_id: str) -> None:
         await self.service.delete_context(DeleteContextParams(context_id=context_id), _caller(name))
@@ -216,49 +216,42 @@ async def test_history_is_chronological_paged_and_conversational(backend):
     await backend.send("alice", "ctx", _message("m3"), _message("m4", MessageType.MESSAGE.value), _message("m5"))
 
     assert await backend.history("alice", "ctx") == ["m1", "m2", "m3", "m4", "m5"]
-    assert await backend.history("alice", "ctx", history_length=2, history_offset=1) == ["m3", "m4"]
-    assert await backend.history("alice", "ctx", history_length=0) == []
+    page = await backend.service.get_context(GetContextParams(context_id="ctx", page_size=1), _caller("alice"))
+    assert [m.message_id for m in page.tasks[0].history] == ["m3", "m4", "m5"]
+    assert await backend.history("alice", "ctx", page_size=1, page_token=page.next_page_token) == ["m1", "m2"]
 
 
-async def test_artifacts_are_every_one_of_the_page_tasks_newest_first(backend):
+async def test_task_pages_scope_artifacts_and_keep_their_boundary_across_new_tasks(backend):
     first = await backend.send("alice", "ctx", _message("m1"), artifacts=(Artifact(artifact_id="report"),))
-    second = await backend.send(
-        "alice",
-        "ctx",
-        _message("m2"),
-        _message("m3"),
-        artifacts=(
-            Artifact(artifact_id=ArtifactId.STREAM_DELTA.value),
-            Artifact(artifact_id=ArtifactId.THINKING_DELTA.value),
-            Artifact(artifact_id="report"),
-        ),
-    )
+    second = await backend.send("alice", "ctx", _message("m2"), _message("m3"),
+                                artifacts=(Artifact(artifact_id="report"), Artifact(artifact_id="stream")))
 
-    view = await backend.service.get_context(GetContextParams(context_id="ctx"), _caller("alice"))
+    async def page(**params):
+        return await backend.service.get_context(GetContextParams(context_id="ctx", page_size=1, **params),
+                                                 _caller("alice"))
 
-    assert [(item.task_id, item.artifact.artifact_id) for item in view.artifacts] == [
-        (second.id, "report"),
-        (second.id, ArtifactId.THINKING_DELTA.value),
-        (second.id, ArtifactId.STREAM_DELTA.value),
-        (first.id, "report"),
-    ]
-    assert view.status.state == TaskState.TASK_STATE_COMPLETED
+    newest = await page(include_artifacts=True)
+    assert newest.tasks[0].id == second.id
+    assert {a.artifact_id for a in newest.tasks[0].artifacts} == {"report", "stream"}
+    await backend.send("alice", "ctx", _message("new"))
+    oldest = await page(include_artifacts=True, page_token=newest.next_page_token)
+    assert oldest.tasks[0].id == first.id and oldest.next_page_token == ""
+    assert [a.artifact_id for a in oldest.tasks[0].artifacts] == ["report"]
+    assert "artifacts" not in (await page()).model_dump(mode="json")["tasks"][0]
 
 
-async def test_artifacts_follow_the_page_of_history(backend):
-    first = await backend.send("alice", "ctx", _message("m1"), artifacts=(Artifact(artifact_id="draft"),))
-    second = await backend.send(
-        "alice", "ctx", _message("m2"), _message("m3"), artifacts=(Artifact(artifact_id="report"),)
-    )
-
-    async def page(**params) -> list[tuple[str, str]]:
-        view = await backend.service.get_context(GetContextParams(context_id="ctx", **params), _caller("alice"))
-        return [(item.task_id, item.artifact.artifact_id) for item in view.artifacts]
-
-    assert await page(history_length=2) == [(second.id, "report")]
-    assert await page(history_length=1, history_offset=2) == [(first.id, "draft")]
-    assert await page(history_length=2, history_offset=1) == [(second.id, "report"), (first.id, "draft")]
-    assert await page(history_length=0) == []
+async def test_artifact_only_answer_is_in_returned_history_even_when_artifacts_are_omitted(backend):
+    stream = Artifact(artifact_id=ArtifactId.STREAM_DELTA.value, parts=[Part(text="a"), Part(text="b")])
+    stored = await backend.send("alice", "ctx", _message("question"), artifacts=(stream,))
+    views = [await backend.service.get_context(GetContextParams(context_id="ctx", include_artifacts=include),
+                                               _caller("alice")) for include in (False, True)]
+    hidden, included = [view.tasks[0] for view in views]
+    assert hidden.history == included.history
+    assert [m.role for m in hidden.history] == [Role.ROLE_USER, Role.ROLE_AGENT]
+    assert hidden.history[-1].parts[0].text == "ab" and hidden.history[-1].task_id == stored.id
+    assert not hidden.artifacts and list(included.artifacts) == [stream]
+    original = await backend.store.get(stored.id)
+    assert [m.message_id for m in original.history] == ["question"]
 
 
 async def test_a_context_is_visible_only_to_its_bound_callers(backend):

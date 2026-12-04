@@ -220,10 +220,11 @@ in-memory and the PostgreSQL stores answer alike.
 An `ArtifactVersion` gives its content by kind: `text`, `data`, and `files`,
 a `ConversationFile` per file part. A file reaches a task inline or, once
 the server stored it, as an address: `read()` returns the bytes either way
-and keeps them on the object. A stored file is downloaded through a link,
-with no credentials added and never named by its address in an error or a
-log: the address itself works only with authorization, and the link is
-issued on behalf of the turn's usage attribution.
+and keeps them on the object. For a protected Aion Files URL, the SDK
+requests the content with the runtime's credential and the turn's signed
+attribution when available. An explicit bearer link carries its own access.
+Downloads from external URLs receive no Aion credentials.
+Errors and logs identify the file by name to avoid exposing bearer links.
 `aion.core.a2a` reads the parts of any message or artifact the same way
 (`text_of`, `data_of`, and `files_of` for its files as `ConversationFile`),
 and `answer_text(task)` gives the text a task answered with, wherever the
@@ -304,6 +305,12 @@ refuses the deployment's daemon, so an answer on the daemon's behalf, or on
 that of a caller the file does not belong to, carries the part's address,
 which does not download without authorization: the open item
 `file-link-authority` in [open-items.md](open-items.md).
+
+The Python runtime reads a protected content URL with an authenticated GET, including when uploads are disabled.
+Files checks owner or named-reader access for the turn. A denied read raises `ConversationFileForbiddenError`.
+An exact-version bearer link supplied in a message is held in the request's `FileContents` for that turn.
+The task keeps the version URL, so a later turn needs its own read access. Explicit `file_link` and outbound
+link delivery use the link-issuance path above.
 
 A handler method that answers with a task, a message or an event passes it
 through `_with_working_links` with its call context, and a read declares its

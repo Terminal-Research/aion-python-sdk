@@ -6,24 +6,21 @@ one that works only with its authorization, or a download link with a limited
 lifetime - and several model APIs take a file only by its content. So the SDK's
 model helpers send every file by its content, and read it here: from what the
 turn read or stored already (``aion.core.a2a.file_contents``), otherwise from
-storage, through the conversation of the turn, which reads a stored file
-through a link issued for the turn's sender.
+storage through the turn's conversation. For a protected Aion Files URL,
+the conversation requests the content with the runtime's credentials and
+the turn's signed attribution when available.
 
-A file that cannot be read fails the turn's task with a reason its caller
-can read - a stored file no link could be issued for now
-(``ConversationFileUnavailableError``) among them: the model does not
-answer without a file the sender sent while it may come back on the next
-try. Three kinds of file are left out instead: the SDK's helpers put a
-note in the file's place in the request (``aion.core.agent.left_out_files``),
-so the conversation goes on without the file.
+A temporary storage failure (``ConversationFileUnavailableError``) fails the
+turn's task so its caller can retry. For the following cases the SDK inserts
+a note in the model request and the conversation can continue
+(``aion.core.agent.left_out_files``).
 
 * A file larger than ``AION_MODEL_FILE_MAX_BYTES`` is not read:
   ``ModelFileTooLargeError`` says so. A stored file's reference records its
   size, so such a file is known without downloading it; any other is known
   once a read reaches the limit, and is not read again in the turn.
-* A stored file the storage service does not make available to the turn's
-  sender - in a shared conversation, a file another participant sent - is
-  not downloaded: ``ModelFileForbiddenError`` says so.
+* If storage denies the reader access, the model helper receives
+  ``ModelFileForbiddenError``.
 * A stored file that is no longer stored is not downloaded:
   ``ModelFileRemovedError`` says so. The SDK stores a conversation's files
   for 30 days from their upload, and the file's message stays in the
@@ -98,13 +95,11 @@ class ModelFileTooLargeError(TaskFailedError):
 
 
 class ModelFileForbiddenError(TaskFailedError):
-    """A stored file is not available to the turn's sender, so a model request cannot carry it.
+    """Storage denied access to a file in a model request.
 
-    The storage service gives access to a stored file only on behalf of its
-    owner, the usage attribution it was stored under, and refused the one the
-    turn runs under (``ConversationFileForbiddenError``). The SDK's model
-    helpers and ``inline_files`` put a note in the file's place instead of
-    failing; raised out of them, it fails the task with its reason.
+    The turn's conversation raises ``ConversationFileForbiddenError`` on a
+    denied read. The SDK's model helpers and ``inline_files`` replace that
+    file with a note. If this exception escapes, its reason fails the task.
     """
 
     def __init__(self, label: str) -> None:
@@ -168,10 +163,9 @@ async def read_file_for_model(
         name: The file's name, for the reason given when it cannot be sent.
         stored: The stored file the address links to, when the place that
             holds the address keeps it too - a framework's state does
-            (``aion.server.files.turn``). The file is then read by it, through
-            a link issued for the turn whenever ``url`` is no link that
-            works, wherever the address came from; without it the address is
-            looked up in the conversation.
+            (``aion.server.files.turn``). The conversation reads the file
+            using this reference when supplied. Otherwise it looks up the
+            address in the conversation.
         media_type: The file's media type, kept with the content the turn
             reads, so that the same bytes in a later request of the turn lead
             back to the stored file (``stored_file_holding``).
@@ -181,7 +175,7 @@ async def read_file_for_model(
             carry: by the size its reference records, or by a read in this
             turn.
         ModelFileForbiddenError: The storage service does not make the
-            stored file available to the turn's sender.
+            stored file available to the reader.
         ModelFileRemovedError: The stored file is no longer stored.
         TaskFailedError: The file could not be read.
     """

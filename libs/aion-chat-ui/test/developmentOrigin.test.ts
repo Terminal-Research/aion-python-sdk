@@ -12,6 +12,7 @@ import { createDefaultLocalAgentSource, createDefaultRegistryAgentSource, mergeA
 import { discoverAgentSources } from "../src/lib/agents/discovery.js";
 import { SourceCredentials } from "../src/lib/sourceCredentials.js";
 import { getStoredAccessToken } from "../src/lib/workosAuth.js";
+import { isolateChatConfig } from "./isolatedChatConfig.js";
 
 const origin = "https://dev.example.test";
 
@@ -80,7 +81,7 @@ describe("explicit development origin", () => {
 			expect(String(input)).toBe(`${origin}/api/graphql`);
 			expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-account");
 			const { query } = JSON.parse(String(init?.body));
-			if (query.includes("LoginBootstrap")) return Response.json({ data: { login: { nextRoute: null } } });
+			if (query.includes("LoginBootstrap")) return Response.json({ data: { login: { activeOrganizationId: "org", nextRoute: null } } });
 			if (query.includes("CurrentUser")) return Response.json({ data: { user: { id: "u", homeOrganization: { id: "org" }, agentIdentity: { id: "me", organizationId: "org", a2aUrl: null } } } });
 			return Response.json({ data: { agentIdentityDetails: [] } });
 		});
@@ -111,7 +112,8 @@ describe("explicit development origin", () => {
 		} finally { credentials.dispose(); }
 	});
 
-	it("partitions account cache and keychain keys by origin without reusing a previous login", async () => {
+	it("partitions account cache and keychain keys by origin without reusing a previous login", async ({ onTestFinished }) => {
+		onTestFinished(await isolateChatConfig());
 		const firstOrigin = "https://auth-a.test";
 		const secondOrigin = "https://auth-b.test";
 		const store = { getRefreshToken: vi.fn(async (_environment: string, selected?: string) => selected === firstOrigin ? "refresh-a" : undefined), setRefreshToken: vi.fn(async () => {}), deleteRefreshToken: vi.fn(async () => {}) };

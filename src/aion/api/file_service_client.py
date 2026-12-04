@@ -18,9 +18,18 @@ from aion.api.exceptions import (
     AionAuthenticationError,
     AionFileStorageError,
     AionFileValidationError,
+    AionTokenUnavailableError,
 )
 from aion.api.http import aion_jwt_manager
 from aion.api.http.client import DEFAULT_HTTP_TIMEOUT_SECONDS
+from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, StoredFile, file_content_ids
+from aion.core.exceptions import (
+    ConversationFileError,
+    ConversationFileForbiddenError,
+    ConversationFileRemovedError,
+    ConversationFileTooLargeError,
+    ConversationFileUnavailableError,
+)
 from aion.core.settings import api_settings
 from aion.core.runtime.context import AionRuntimeContext
 
@@ -37,8 +46,8 @@ _UNSET = _Unset.VALUE
 class AsyncTokenManager(Protocol):
     """Asynchronous bearer-token source used by the Files client."""
 
-    async def get_token(self) -> str | None:
-        """Return a current Aion bearer token when authentication succeeds."""
+    async def get_token(self) -> str:
+        """Return a current Aion bearer token or raise AionAuthenticationError."""
 
 
 class AionFileClient:
@@ -102,7 +111,8 @@ class AionFileClient:
                 identity. An authorized user may select an owner.
             description: Optional descriptive text; None clears it.
             tags: Optional tags; None clears them. The server normalizes tags.
-            file_name: Safe leaf name presented with the uploaded content.
+            file_name: Workspace-relative destination, such as ``reports/stats.csv``.
+                A filename alone places the file at the workspace root.
             media_type: MIME type for the uploaded content.
             operation_id: Stable mutation id used for idempotency. A fresh id
                 is generated when omitted.
@@ -167,7 +177,8 @@ class AionFileClient:
 
         Args:
             content: Local bytes; this method never fetches a URL or reads a path.
-            file_name: Required safe leaf filename.
+            file_name: Workspace-relative destination, such as ``reports/stats.csv``.
+                A filename alone places the file at the workspace root.
             organization_id: Workspace owner, or the verified callback workspace.
             media_type: Content MIME type.
             operation_id: Stable retry ID, generated when omitted.
@@ -218,7 +229,9 @@ class AionFileClient:
             usage_attribution: Original carrier or current runtime attribution.
 
         Returns:
-            Bounded items and nextPageToken. Details hold description and tags.
+            A page with ``items`` and ``nextPageToken``. Each item includes
+            ``description`` (a string or ``None``) and ``tags`` (a list of
+            strings, empty if the file has no tags).
         """
         if purpose not in ("AgentArtifact", "OrganizationArtifact", "MessagingMedia"):
             raise AionFileValidationError("Unsupported file list purpose")
@@ -252,7 +265,8 @@ class AionFileClient:
             expected_version_id: Accepted head observed before the edit.
             expected_revision: Recording revision observed before the edit.
             operation_id: Stable retry ID, generated when omitted.
-            file_name: New leaf filename; omission preserves the name.
+            file_name: New workspace-relative name. A bare filename moves the
+                file to the root. Omission preserves the name and folder.
             description: Omission preserves; None clears; a string replaces.
             tags: Omission preserves; None or an empty list clears.
             usage_attribution: Original carrier or current runtime attribution.
@@ -396,7 +410,7 @@ class AionFileClient:
 
         Raises:
             AionFileValidationError: If the supplied lifetime is not valid.
-            AionFileStorageError: If FileUpdate or other server checks fail.
+            AionFileStorageError: If FileShare or other server checks fail.
         """
         params = {}
         if ttl_minutes is not None:
@@ -445,21 +459,74 @@ class AionFileClient:
             usage_attribution=usage_attribution,
         )
 
-    def content_url(self, file_id: UUID | str, version_id: UUID | str) -> str:
-        """Return the Files API address of one immutable File version's bytes.
-
-        The address names an exact version, so it never drifts to a newer one,
-        and carries no access grant: the Files API authorizes whoever fetches
-        it, and a grant issued for the same version can be added to it later.
+    def content_url(self, file_id: UUID | str, version_id: UUID | str | None = None) -> str:
+        """Return the protected content URL for a file or a particular version.
 
         Args:
             file_id: Stable File identifier.
-            version_id: Identifier of the exact File version.
+            version_id: Pin the URL to these bytes. Omit it to read the latest version.
 
         Returns:
-            ``{base_url}/files/{file_id}/versions/{version_id}/content``.
+            An Aion Files URL. The service checks the reader's authority on a request.
         """
+        if version_id is None:
+            return f"{self._base_url}/files/{file_id}/content"
         return f"{self._base_url}/files/{file_id}/versions/{version_id}/content"
+
+    def stored_file_at(self, url: str) -> StoredFile | None:
+        """Identify a protected version at this client's configured Files service."""
+        return StoredFile.at_content_url(url, self._base_url)
+
+    async def read_content(
+        self, url: str, *, label: str = "file", media_type: str | None = None,
+        max_bytes: int | None = DEFAULT_MAX_FILE_BYTES,
+    ) -> bytes | None:
+        """Download a protected file with the current credential and turn attribution.
+
+        Args:
+            url: Current or version-specific content URL at this Files service.
+            label: Filename to use in errors.
+            media_type: Media type to use in errors when known.
+            max_bytes: Maximum decoded bytes to read, or None for no limit.
+
+        Returns:
+            The content, including empty content, or None for an unrecognized URL.
+
+        Raises:
+            ConversationFileForbiddenError: Files denied the content request.
+            ConversationFileUnavailableError: Token issuance or the download
+                failed temporarily. The read can be retried.
+            ConversationFileError: Credentials are unconfigured or rejected,
+                the version was removed, or the content exceeded the byte limit.
+        """
+        if file_content_ids(url, self._base_url) is None:
+            return None
+        try:
+            headers = aion_file_authorization_headers(await self._jwt_manager.get_token())
+        except (AionTokenUnavailableError, httpx.RequestError, TimeoutError) as error:
+            raise ConversationFileUnavailableError(
+                label, media_type, reason="Aion could not issue an access token") from error
+        except AionAuthenticationError as error:
+            raise ConversationFileError(f"File {label!r} could not be read. {error.public_reason}") from error
+        try:
+            async with self._http_client.stream("GET", url, headers=headers, follow_redirects=False) as response:
+                status = response.status_code
+                if status in (401, 403):
+                    raise ConversationFileForbiddenError(label, media_type)
+                if status in (404, 410):
+                    raise ConversationFileRemovedError(label, media_type)
+                if status in (408, 425, 429) or status >= 500:
+                    raise ConversationFileUnavailableError(label, media_type, direct_read=True)
+                if not response.is_success:
+                    raise ConversationFileError(f"File {label!r} could not be read (HTTP {status}).", status_code=status)
+                content = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=65536):
+                    if max_bytes is not None and len(content) + len(chunk) > max_bytes:
+                        raise ConversationFileTooLargeError(label, max_bytes)
+                    content.extend(chunk)
+                return bytes(content)
+        except httpx.RequestError as error:
+            raise ConversationFileUnavailableError(label, media_type, direct_read=True) from error
 
     async def replace(
         self,
@@ -482,8 +549,9 @@ class AionFileClient:
             content: Complete replacement byte content.
             expected_version_id: Exact immutable head expected by the caller.
             expected_revision: Recording revision expected by the caller.
-            file_name: New saved leaf filename, sent on the multipart file part.
-                Use update_metadata to rename without replacing content.
+            file_name: New filename in the current folder, or a workspace-relative
+                path to choose a different folder. Use ``update_metadata`` to move
+                the file to the root or rename it without replacing content.
             description: Omission preserves; None clears; a string replaces.
             tags: Omission preserves; None or an empty list clears.
             media_type: MIME type for the replacement content.
@@ -543,6 +611,12 @@ class AionFileClient:
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         parts = []
+        if metadata is not None:
+            # Artifact destinations travel in JSON. A leaf-only replacement
+            # leaves its existing folder in place.
+            destination, file_name = _artifact_name(file_name)
+            if destination != file_name:
+                metadata = {**metadata, "fileName": destination}
         if metadata:
             parts.append(("metadata", (None, json.dumps(metadata), "application/json")))
         parts.append(("file", (file_name, content, media_type)))
@@ -626,6 +700,21 @@ def _metadata(
     ) if value is not _UNSET}
 
 
+def _artifact_name(name: str) -> tuple[str, str]:
+    """Return a canonical workspace-relative name and its multipart filename."""
+    if not isinstance(name, str):
+        raise AionFileValidationError("Expected a workspace-relative filename")
+    path = name.replace("\\", "/")
+    parts = path.split("/")
+    parent, _, leaf = path.rpartition("/")
+    if ((len(path) >= 2 and path[0].isalpha() and path[1] == ":")
+            or any(not part.strip() or part in (".", "..") for part in parts)
+            or re.search(r"[\x00-\x1f\x7f-\x9f]", path)
+            or len(leaf) > 512 or len(parent.encode("utf-8")) > 2048):
+        raise AionFileValidationError("Invalid workspace-relative filename")
+    return path, leaf
+
+
 def _prepared_target(
     base_url: str, descriptor: Mapping[str, Any], content: bytes,
 ) -> tuple[str, str, dict[str, str]]:
@@ -673,8 +762,12 @@ def _prepared_target(
             raise ValueError("Prepared upload requires a filename and MIME type")
         metadata = descriptor.get("metadata", {})
         if not isinstance(metadata, dict) or not metadata.keys() <= {
-                "description", "tags"}:
+                "fileName", "description", "tags"}:
             raise ValueError("Invalid prepared upload metadata")
+        leaf = descriptor["fileName"]
+        if (_artifact_name(leaf)[1] != leaf
+                or _artifact_name(metadata.get("fileName", leaf))[1] != leaf):
+            raise ValueError("Prepared destination and multipart filename differ")
         return method, path, dict(params)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise AionFileValidationError("Invalid or unsafe File upload descriptor") from error
