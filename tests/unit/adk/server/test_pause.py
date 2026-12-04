@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import google.adk
+import pytest
 from a2a.types import Message, Part, Role, Task, TaskState, TaskStatus
+from google.adk.agents import BaseAgent, LlmAgent
+from google.adk.apps import App
 from google.adk.events import Event
+from google.adk.tools.long_running_tool import LongRunningFunctionTool
 from google.genai import types
 from google.protobuf import json_format
 from google.protobuf.struct_pb2 import Value
 
+from aion.adk.server.execution import pause
 from aion.adk.server.execution.pause import (
     CONFIRMATION_CALL,
     DEFAULT_QUESTION,
@@ -15,6 +21,8 @@ from aion.adk.server.execution.pause import (
     PendingCall,
     answered_call,
     asked_call_id,
+    lost_reply,
+    lost_reply_tools,
     paused_on,
     reply_content,
     task_waiting_calls,
@@ -577,3 +585,55 @@ class TestTheQuestion:
         assert validator.is_valid("yes")
         assert not validator.is_valid({"approved": True})
         assert not validator.is_valid(True)
+
+
+def ask_later(topic: str) -> None:
+    """Ask the user; the answer arrives later, as this call's response."""
+    return None
+
+
+def look_up(topic: str) -> str:
+    """Answer at once."""
+    return topic
+
+
+def _tree() -> LlmAgent:
+    """A root agent with an asking sub-agent and a custom one."""
+    asker = LlmAgent(name="asker", model="scripted", tools=[LongRunningFunctionTool(func=ask_later), look_up])
+    return LlmAgent(name="root", model="scripted", sub_agents=[asker, BaseAgent(name="custom")])
+
+
+def _pending(name: str, author: str) -> PendingCall:
+    return PendingCall(call_id="c-1", name=name, args={}, author=author, invocation_id="inv-1")
+
+
+class TestLostReplies:
+    """Which pauses google-adk before 2.0 would not resume with the reply."""
+
+    @pytest.fixture
+    def before_adk_2(self, monkeypatch):
+        monkeypatch.setattr(pause, "LONG_RUNNING_REPLIES_RESUME", False)
+
+    def test_the_installed_release_decides(self):
+        assert pause.LONG_RUNNING_REPLIES_RESUME is (int(google.adk.__version__.split(".")[0]) >= 2)
+
+    def test_a_long_running_call_an_llm_agent_made_loses_its_reply(self, before_adk_2):
+        assert lost_reply(_pending("ask_later", "asker"), _tree())
+
+    def test_an_app_is_searched_through_its_root_agent(self, before_adk_2):
+        assert lost_reply(_pending("ask_later", "asker"), App(name="app", root_agent=_tree()))
+
+    def test_a_confirmation_resumes(self, before_adk_2):
+        assert not lost_reply(_pending(CONFIRMATION_CALL, "asker"), _tree())
+
+    def test_a_custom_agents_own_call_is_left_to_the_agent(self, before_adk_2):
+        assert not lost_reply(_pending("wait_for_user", "custom"), _tree())
+
+    def test_the_long_running_tools_of_the_tree_are_named(self, before_adk_2):
+        assert lost_reply_tools(App(name="app", root_agent=_tree())) == [("asker", "ask_later")]
+
+    def test_google_adk_2_loses_no_reply(self, monkeypatch):
+        monkeypatch.setattr(pause, "LONG_RUNNING_REPLIES_RESUME", True)
+
+        assert not lost_reply(_pending("ask_later", "asker"), _tree())
+        assert lost_reply_tools(_tree()) == []

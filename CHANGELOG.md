@@ -20,6 +20,7 @@
 
 ### Bug Fixes
 
+* **adk:** fail a task that pauses on a long-running tool call on google-adk before 2.0, with a reason that names google-adk 2.0, and warn at startup about such tools; the reply reached the session but not the model, and the task completed without an answer ([#245](https://github.com/Terminal-Research/aion-python-sdk/pull/245))
 * **adk:** send the answer an `after_model_callback` changes after the model streamed it as a new section of `aion:stream-delta`, which replaces the streamed text; the task kept the text the model streamed ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
 * **langgraph:** leave out the model calls a langchain middleware makes for itself, which langchain marks with `internal_call_metadata()` from 1.3.15: the summary `SummarizationMiddleware` writes, the tools `LLMToolSelectorMiddleware` picks and the result `LLMToolEmulator` emulates streamed to the client as sections of their own before the answer ([#243](https://github.com/Terminal-Research/aion-python-sdk/pull/243))
 * **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))

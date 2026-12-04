@@ -62,6 +62,7 @@ Features a framework gained inside the range the SDK allows; a native scenario d
 | Framework | Capability | From | Reason before it |
 |---|---|---|---|
 | adk | `workflow` | google-adk 2.12.0 | ADK before 2.0 has no Workflow, and the server reads a workflow's output from events that name it, which 2.12 is the first release tested with |
+| adk | `long-running-tool` | google-adk 2.0.0 | ADK before 2.0 does not resume a run with the reply to a long-running call, so the server fails the task on the pause instead of asking |
 | adk | `tool-media` | google-adk 2.7.0 | ADK before 2.7 has no function response media: a Part a tool returns is a value of its function response |
 
 An authoring surface only some adapters have; a scenario about it `skip`s on the rest:

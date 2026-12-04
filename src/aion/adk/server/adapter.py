@@ -14,6 +14,7 @@ from google.adk.apps import App
 
 from .artifacts.factory import ArtifactServiceFactory
 from .execution import ADKExecutor
+from .execution.pause import lost_reply_tools
 from .execution.workflow import TESTED_ADK_VERSION, WORKFLOWS_SUPPORTED, Workflow, is_workflow
 from .memory import MemoryServiceFactory
 from .session import SessionServiceFactory
@@ -92,7 +93,9 @@ class ADKAdapter(AgentAdapter):
         """Resolve agent_obj to what the server runs: an ADK agent or Workflow, or an ADK App that holds one.
 
         A factory is called, and one that returns an awaitable - an
-        ``async def`` factory - is awaited on the server's event loop.
+        ``async def`` factory - is awaited on the server's event loop. On
+        google-adk before 2.0 a warning names the agent's long-running tools,
+        whose replies that ADK would not resume the run with.
 
         Raises:
             TypeError: The object, or what its factory returned, is neither
@@ -118,7 +121,9 @@ class ADKAdapter(AgentAdapter):
                     f"Factory function returned {type(root).__name__}, "
                     f"expected an ADK agent, an ADK Workflow or an ADK App"
                 )
-        return _checked_root(root)
+        checked = _checked_root(root)
+        _warn_lost_replies(checked)
+        return checked
 
     async def create_executor(self, agent: Any, config: AgentConfig) -> AgentFrameworkExecutor:
         """Build and return an ADKExecutor wired with session and artifact services."""
@@ -188,6 +193,26 @@ def _checked_root(root: Any) -> Union[BaseAgent, App, Any]:
     raise TypeError(
         f"An ADK {type(root).__name__} cannot be the agent: the server runs an ADK agent (BaseAgent), "
         f"an ADK Workflow, or an ADK App whose root_agent is one"
+    )
+
+
+def _warn_lost_replies(root: Any) -> None:
+    """Warn when the installed ADK would lose the replies to the agent's long-running tools.
+
+    Before google-adk 2.0 a task that pauses on such a tool fails instead of
+    asking the user (``execution.pause.lost_reply``); the warning names the
+    tools at startup, before the first task does.
+    """
+    tools = lost_reply_tools(root)
+    if not tools:
+        return
+    import google.adk
+
+    logger.warning(
+        "google-adk %s does not resume a run with the reply to a long-running tool call, which needs "
+        "google-adk 2.0 or later: a task that pauses on %s fails instead of asking the user",
+        getattr(google.adk, "__version__", "release"),
+        ", ".join(f"{tool} (agent {agent})" for agent, tool in tools),
     )
 
 
