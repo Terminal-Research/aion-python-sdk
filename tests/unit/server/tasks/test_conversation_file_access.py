@@ -54,6 +54,7 @@ from aion.server.files.storage import (
 )
 from aion.server.tasks.conversation import _StoredConversation
 from aion.server.files.storage.backends.aion import AionFileStorageBackend
+from tests.unit.support.settings import use_api_http_url
 
 NOW = datetime(2026, 11, 17, 12, tzinfo=timezone.utc)
 ADDRESS = "https://files.test/files/file-1/versions/version-1/content"
@@ -294,7 +295,7 @@ async def test_turn_without_an_upload_backend_reads_the_configured_service(monke
         async def get_token(self):
             return "version-token"
 
-    monkeypatch.setattr(api_settings, "_http_url", "https://files.test")
+    use_api_http_url(monkeypatch, "https://files.test")
     monkeypatch.setattr(api_settings, "client_id", "test-client")
     monkeypatch.setattr(api_settings, "client_secret", "test-secret")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
@@ -318,7 +319,7 @@ async def test_explicit_bearer_links_use_the_supplied_grant_once(status, convers
         assert AION_USAGE_ATTRIBUTION_HEADER not in request.headers
         return httpx.Response(status, content=CONTENT)
 
-    monkeypatch.setattr(api_settings, "_http_url", "https://files.test")
+    use_api_http_url(monkeypatch, "https://files.test")
     monkeypatch.setattr(file_transport, "async_file_transport", lambda: httpx.MockTransport(download))
     with turn_of(OTHER, conversation):
         if status == 200:
