@@ -224,7 +224,7 @@ async def test_aions_context_methods_hold_only_the_callers_contexts(server) -> N
 
     owners = (await _call(server, "alice", "GetContext", {"contextId": alices_only}))["result"]
     assert owners["contextId"] == alices_only
-    assert state_of(owners) == "TASK_STATE_COMPLETED"
+    assert state_of(owners["tasks"][-1]) == "TASK_STATE_COMPLETED"
     # Not bound to it: the context reads as absent, exactly like one nobody
     # has used, so the answer says nothing about who holds it.
     theirs = await _call(server, "mallory", "GetContext", {"contextId": alices_only})
