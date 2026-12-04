@@ -33,7 +33,15 @@ from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
 from .event_converter import ADKToA2AEventConverter
-from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, reply_content, task_waiting_calls
+from .pause import (
+    CREDENTIAL_CALL,
+    PendingCall,
+    answered_call,
+    asked_call_id,
+    lost_reply,
+    reply_content,
+    task_waiting_calls,
+)
 from .result_handler import ADKExecutionResultHandler
 from .runner import AionRunner, build_runner, run_config
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
@@ -43,6 +51,12 @@ CREDENTIALS_UNSUPPORTED = (
     "The agent asked for credentials to continue, and this server cannot take them yet."
 )
 """Why a task fails when its ADK run asks for credentials (``adk_request_credential``)."""
+
+LONG_RUNNING_UNSUPPORTED = (
+    "The agent paused on a long-running tool call, and the installed google-adk cannot resume it "
+    "with the reply: that needs google-adk 2.0 or later."
+)
+"""Why a task fails when its run pauses on a long-running call whose reply the installed ADK would lose (``pause.lost_reply``)."""
 
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
@@ -302,11 +316,15 @@ class ADKExecutor(AgentFrameworkExecutor):
         an error (``Event.error_code``) fails the task with that error, as
         ADK's own A2A executor ends such a run: a blocked or cut-off model
         response is not an answer. A request for credentials fails the task
-        too: the server cannot take credentials yet.
+        too: the server cannot take credentials yet. So does a pause on a
+        long-running call whose reply the installed ADK would not resume the
+        run with (``pause.lost_reply``, google-adk before 2.0): the user is
+        not asked a question whose answer would be lost.
 
         Raises:
             TaskFailedError: An event of the run reported an error, or the
-                run paused on ``adk_request_credential``.
+                run paused on ``adk_request_credential``, or on a long-running
+                call the installed ADK would not resume.
         """
         if stream_result.error is not None:
             raise TaskFailedError(stream_result.error.reason)
@@ -314,6 +332,8 @@ class ADKExecutor(AgentFrameworkExecutor):
         paused_on = stream_result.paused_on
         if paused_on is not None and paused_on.name == CREDENTIAL_CALL:
             raise TaskFailedError(CREDENTIALS_UNSUPPORTED)
+        if paused_on is not None and lost_reply(paused_on, self.agent):
+            raise TaskFailedError(LONG_RUNNING_UNSUPPORTED)
 
         for a2a_event in await converter.finalize_stream():
             yield a2a_event

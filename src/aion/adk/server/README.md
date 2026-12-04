@@ -104,6 +104,8 @@ A waiting task holds no turn of its conversation. When it is cancelled, or anoth
 
 A request for credentials (`tool_context.request_credential`) fails the task with a reason saying so: the server cannot take credentials yet.
 
+On google-adk before 2.0 a resumed `LlmAgent` pauses again on the long-running call its reply answered, without calling the model, so the reply would be lost. There a pause on a long-running call an `LlmAgent`'s tool makes - a `LongRunningFunctionTool` whose function returns `None`, or any tool ADK runs as long-running - fails the task with a reason saying the call needs google-adk 2.0 or later (`execution.pause.lost_reply`), and the next turn answers the call with an error, as it answers any call a turn left without a response. At startup the server logs a warning that names each such tool an `LlmAgent` of the agent lists (`execution.pause.lost_reply_tools`). A confirmation pauses and resumes on every release.
+
 With a file storage backend configured, an inline file part (`Part(raw=...)`, or a `data:` URL) anywhere in the outbox is stored and replaced with a URL part before the response is delivered, as every outbound file is; a file that cannot be stored fails the task. The session state keeps the outbox with the same links (see [Files in the session](#files-in-the-session)).
 
 ## Failing a task

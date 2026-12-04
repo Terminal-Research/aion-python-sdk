@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Optional
 from unittest.mock import Mock
 
-import google.adk
 import pytest
 from a2a.types import Message, Part, Role, Task, TaskState, TaskStatusUpdateEvent
 from google.adk.agents import LlmAgent
@@ -22,16 +21,24 @@ from google.adk.tools.long_running_tool import LongRunningFunctionTool
 from google.genai import types
 
 from aion.adk.server.artifacts.backends.a2a import A2AArtifactService
-from aion.adk.server.execution.adk_executor import ADKExecutor
+from aion.adk.server.execution import pause
+from aion.adk.server.execution.adk_executor import LONG_RUNNING_UNSUPPORTED, ADKExecutor
 from aion.adk.server.execution.pause import waiting_call
 from aion.adk.server.execution.unfinished_calls import UNFINISHED_CALL_RESULT, closing_events, unanswered_calls
 from aion.core.config.models import AgentConfig
+from aion.core.exceptions import TaskFailedError
 from aion.core.runtime.context.models import AionRuntimeContext
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.adapters import ExecutionConfig, StateScope
 from aion.server.agent.exceptions import ExecutionError
 from aion.server.agent.execution.context.providers import RequestScopeRuntimeContextProvider
-from packaging.version import Version
+
+
+resumes_replies = pytest.mark.skipif(
+    not pause.LONG_RUNNING_REPLIES_RESUME,
+    reason="google-adk before 2.0 does not resume a run with the reply to a long-running call: the server fails the pause",
+)
+"""For a test that needs a task waiting on a ``LongRunningFunctionTool``: google-adk 2.0 or later."""
 
 
 def _call_event(*call_ids: str, author: str = "agent", long_running: Optional[set[str]] = None, **fields) -> Event:
@@ -211,6 +218,7 @@ class TestTheNextTurn:
         assert hello.parts[0].text == "hello"
         assert f"calls=broken ({call.parts[0].function_call.id})" in caplog.text
 
+    @resumes_replies
     async def test_a_new_task_answers_a_call_that_waits_for_the_user_with_an_error(self, runtime):
         executor, model, sessions = _executor(LongRunningFunctionTool(func=ask_later))
 
@@ -226,10 +234,7 @@ class TestTheNextTurn:
         session = await sessions.get_session(app_name="agent", user_id="owner", session_id="ctx-1")
         assert waiting_call(session.events) is None
 
-    @pytest.mark.skipif(
-        Version(google.adk.__version__) < Version("2.0"),
-        reason="ADK before 2.0 pauses a resumed run again on the long-running call its reply answered",
-    )
+    @resumes_replies
     async def test_the_reply_to_the_waiting_task_answers_its_call(self, runtime):
         executor, model, _ = _executor(LongRunningFunctionTool(func=ask_later))
 
@@ -240,6 +245,7 @@ class TestTheNextTurn:
         answer = model.requests[-1][-1].parts[0].function_response
         assert answer.name == "ask_later" and answer.response == {"result": "yes"}
 
+    @resumes_replies
     async def test_a_reply_to_a_task_whose_call_a_new_task_answered_is_a_new_turn(self, runtime):
         executor, model, _ = _executor(LongRunningFunctionTool(func=ask_later))
 
@@ -249,3 +255,27 @@ class TestTheNextTurn:
 
         assert _end(events) == TaskState.TASK_STATE_COMPLETED
         assert model.requests[-1][-1].parts[-1].text == "yes"
+
+
+class TestALostReply:
+    """Before google-adk 2.0 the reply to a long-running call would be lost: the pause fails the task instead."""
+
+    async def test_the_pause_fails_the_task_with_its_reason_and_the_next_turn_answers_the_call(
+            self, runtime, monkeypatch
+    ):
+        monkeypatch.setattr(pause, "LONG_RUNNING_REPLIES_RESUME", False)
+        executor, model, sessions = _executor(LongRunningFunctionTool(func=ask_later))
+
+        with pytest.raises(ExecutionError) as failed:
+            await _turn(executor, 0, "call")
+        events = await _turn(executor, 1, "hello")
+
+        reason = failed.value.__cause__
+        assert isinstance(reason, TaskFailedError) and str(reason) == LONG_RUNNING_UNSUPPORTED
+        assert _end(events) == TaskState.TASK_STATE_COMPLETED
+        call, response, hello = model.requests[-1][1:]
+        assert response.parts[0].function_response.id == call.parts[0].function_call.id
+        assert response.parts[0].function_response.response == {"error": UNFINISHED_CALL_RESULT}
+        assert hello.parts[0].text == "hello"
+        session = await sessions.get_session(app_name="agent", user_id="owner", session_id="ctx-1")
+        assert waiting_call(session.events) is None

@@ -425,6 +425,14 @@ NATIVE_SINCE: dict[tuple[str, str], Since] = {
             "events that name it, which 2.12 is the first release tested with"
         ),
     ),
+    ("adk", "long-running-tool"): Since(
+        distribution="google-adk",
+        version="2.0.0",
+        reason=(
+            "ADK before 2.0 does not resume a run with the reply to a long-running call, "
+            "so the server fails the task on the pause instead of asking"
+        ),
+    ),
     ("adk", "tool-media"): Since(
         distribution="google-adk",
         version="2.7.0",
