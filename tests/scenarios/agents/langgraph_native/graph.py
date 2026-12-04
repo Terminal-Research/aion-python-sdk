@@ -27,6 +27,7 @@ from typing import Annotated, Any, Optional
 from aion.langgraph.authoring import inline_files
 from aion.langgraph.authoring.models import _file_inlining_chat_openai
 from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
 from langchain.agents.structured_output import ProviderStrategy, ToolStrategy
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -288,6 +289,17 @@ def create_prebuilt_agent():
     first. The server has to supply the checkpointer for it to run at all.
     """
     return create_agent(ScriptedChatModel(), tools=_tools())
+
+
+def create_summarizing_agent():
+    """The prebuilt agent with ``SummarizationMiddleware``, which calls the model itself to summarize the history.
+
+    It summarizes from the third message on and keeps the latest, so every
+    turn after the first starts with a summary the model writes - an answer
+    of the script that is not the agent's (``UNKNOWN_REPLY``).
+    """
+    summarization = SummarizationMiddleware(ScriptedChatModel(), trigger=("messages", 3), keep=("messages", 1))
+    return create_agent(ScriptedChatModel(), tools=_tools(), middleware=[summarization])
 
 
 class ForecastChatModel(BaseChatModel):

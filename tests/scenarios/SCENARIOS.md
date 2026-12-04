@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-313 scenarios in 57 files, 703 runs across 2 frameworks: 640 run, 62 skipped, 1 independent of the framework.
+314 scenarios in 57 files, 705 runs across 2 frameworks: 641 run, 63 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -93,7 +93,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 90 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 91 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -652,9 +652,10 @@ The agent ``langchain.agents.create_agent`` builds, served as it is built.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [A turn with a tool completes](native/test_prebuilt_agent.py#L38 "test_a_turn_with_a_tool_completes") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [The next turn remembers](native/test_prebuilt_agent.py#L45 "test_the_next_turn_remembers") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [A tool can pause for the user](native/test_prebuilt_agent.py#L53 "test_a_tool_can_pause_for_the_user") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A turn with a tool completes](native/test_prebuilt_agent.py#L45 "test_a_turn_with_a_tool_completes") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The next turn remembers](native/test_prebuilt_agent.py#L52 "test_the_next_turn_remembers") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A tool can pause for the user](native/test_prebuilt_agent.py#L60 "test_a_tool_can_pause_for_the_user") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The model's summary streams before the answer, under langchain's mark of an internal call.](native/test_prebuilt_agent.py#L78 "test_a_summary_of_the_history_does_not_reach_the_client") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
 
 ### `tests/scenarios/native/test_refused_files.py`
 
