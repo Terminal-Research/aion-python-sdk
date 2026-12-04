@@ -155,8 +155,8 @@ class PostgresTaskStore(BaseTaskStore):
         return entity.to_task(str(entity.id), history=history, artifacts=artifacts)
 
     @staticmethod
-    async def _hydrate_many(
-            session: AsyncSession, entities: List[TaskRecord]
+    async def hydrate_many(
+            session: AsyncSession, entities: List[TaskRecord], *, artifact_ids: tuple[str, ...] | None = None,
     ) -> List[Task]:
         """Assemble full A2A ``Task``s for many heads in two bulk queries.
 
@@ -168,14 +168,14 @@ class PostgresTaskStore(BaseTaskStore):
             return []
         ids = [entity.id for entity in entities]
         history_by_id = await TaskMessagesRepository(session).find_by_task_ids(ids)
-        artifacts_by_id = await TaskArtifactsRepository(session).find_by_task_ids(ids)
+        artifacts_by_id = await TaskArtifactsRepository(session).find_by_task_ids(ids, artifact_ids=artifact_ids)
         return [
             entity.to_task(
                 str(entity.id),
                 history=PostgresTaskStore._without_unpromoted_status_message(
                     entity.status, history_by_id[entity.id]
                 ),
-                artifacts=artifacts_by_id[entity.id],
+                artifacts=artifacts_by_id.get(entity.id),
             )
             for entity in entities
         ]
@@ -472,7 +472,7 @@ class PostgresTaskStore(BaseTaskStore):
                 history=self._without_unpromoted_status_message(
                     entity.status, history_by_id[entity.id]
                 ),
-                artifacts=artifacts_by_id[entity.id],
+                artifacts=artifacts_by_id.get(entity.id),
             )
             for entity in entities
         ]
@@ -516,7 +516,7 @@ class PostgresTaskStore(BaseTaskStore):
                     pagination=Pagination(limit=limit, offset=offset),
                     sorting=Sorting(SortKey(column="created_at")),
                 )
-                return await self._hydrate_many(session, records)
+                return await self.hydrate_many(session, records)
 
     async def get_context_last_task(
             self,

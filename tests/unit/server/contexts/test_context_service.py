@@ -148,16 +148,19 @@ class TestReads:
 
         view = await world.read("alice", "ctx")
 
-        assert [message.message_id for message in view.history] == ["m1", "m2", "m3", "m4"]
-        assert view.status.state == TaskState.TASK_STATE_COMPLETED
+        assert [message.message_id for task in view.tasks for message in task.history] == ["m1", "m2", "m3"]
+        assert view.tasks[-1].status.message.message_id == "m4"
+        assert view.tasks[-1].status.state == TaskState.TASK_STATE_COMPLETED
         assert view.title is None and view.summary is None
 
     async def test_pagination_selects_a_newest_relative_slice(self, world):
+        await world.send("alice", "ctx", _message("first"))
         await world.send("alice", "ctx", *(_message(f"m{i}") for i in range(1, 7)))
-
-        view = await world.read("alice", "ctx", history_length=2, history_offset=1)
-
-        assert [message.message_id for message in view.history] == ["m4", "m5"]
+        view = await world.read("alice", "ctx", page_size=1)
+        assert [m.message_id for m in view.tasks[0].history] == [f"m{i}" for i in range(1, 7)]
+        older = await world.read("alice", "ctx", page_size=1, page_token=view.next_page_token)
+        assert older.tasks[0].history[0].message_id == "first"
+        assert older.next_page_token == ""
 
     async def test_internal_events_are_not_conversation(self, world):
         await world.send(
@@ -170,7 +173,7 @@ class TestReads:
 
         view = await world.read("alice", "ctx")
 
-        assert [message.message_id for message in view.history] == ["m1", "m2"]
+        assert [message.message_id for task in view.tasks for message in task.history] == ["m1", "m2"]
 
     async def test_artifacts_are_every_one_of_the_page_tasks_newest_first(self, world):
         """The streamed answer and the thoughts come with the rest; a client matches them to messages by task."""
@@ -187,44 +190,26 @@ class TestReads:
             ),
         )
 
-        view = await world.read("alice", "ctx")
-
-        assert [(item.task_id, item.artifact.artifact_id) for item in view.artifacts] == [
-            (second.id, "report"),
-            (second.id, ArtifactId.THINKING_DELTA.value),
-            (second.id, ArtifactId.STREAM_DELTA.value),
-            (first.id, "report"),
-        ]
-
-    async def test_artifacts_follow_the_page_of_history(self, world):
-        """A task none of whose messages are on the page contributes no artifact to it."""
-        first = await world.send("alice", "ctx", _message("m1"), artifacts=(Artifact(artifact_id="draft"),))
-        second = await world.send(
-            "alice", "ctx", _message("m2"), _message("m3"), artifacts=(Artifact(artifact_id="report"),)
-        )
-
-        async def page(**params) -> list[tuple[str, str]]:
-            view = await world.read("alice", "ctx", **params)
-            return [(item.task_id, item.artifact.artifact_id) for item in view.artifacts]
-
-        assert await page(history_length=2) == [(second.id, "report")]
-        assert await page(history_length=1, history_offset=2) == [(first.id, "draft")]
-        assert await page(history_length=2, history_offset=1) == [(second.id, "report"), (first.id, "draft")]
-        assert await page(history_length=0) == []
+        view = await world.read("alice", "ctx", include_artifacts=True)
+        assert [task.id for task in view.tasks] == [first.id, second.id]
+        assert {a.artifact_id for a in view.tasks[0].artifacts} == {"report"}
+        assert {a.artifact_id for a in view.tasks[1].artifacts} == {
+            ArtifactId.STREAM_DELTA.value, ArtifactId.THINKING_DELTA.value, "report"}
+        hidden = await world.read("alice", "ctx")
+        assert all("artifacts" not in t for t in hidden.model_dump(mode="json")["tasks"])
 
     async def test_status_is_the_latest_tasks(self, world):
         await world.send("alice", "ctx", _message("m1"))
         await world.send("alice", "ctx", _message("m2"), state=TaskState.TASK_STATE_WORKING)
 
-        assert (await world.read("alice", "ctx")).status.state == TaskState.TASK_STATE_WORKING
+        assert (await world.read("alice", "ctx")).tasks[-1].status.state == TaskState.TASK_STATE_WORKING
 
     async def test_a_context_without_tasks_is_visible_and_empty(self, world):
         await world.admission.admit("ctx", ContextHolder.private("alice"), "alice")
 
         view = await world.read("alice", "ctx")
 
-        assert view.history == []
-        assert view.status.state == TaskState.TASK_STATE_UNSPECIFIED
+        assert view.tasks == [] and view.next_page_token == ""
         assert await world.contexts("alice") == ["ctx"]
 
     async def test_knowing_a_context_id_grants_nothing(self, world):
@@ -242,7 +227,7 @@ class TestReads:
 
         for name in ("alice", "bob"):
             view = await world.read(name, "ctx")
-            assert [message.message_id for message in view.history] == ["from-alice", "from-bob"]
+            assert [message.message_id for task in view.tasks for message in task.history] == ["from-alice", "from-bob"]
 
     async def test_a_caller_without_an_owner_sees_nothing(self, world):
         await world.send("alice", "ctx", _message("m1"))
@@ -281,7 +266,7 @@ class TestDeletion:
 
         await world.delete("bob", "ctx")
 
-        assert [message.message_id for message in (await world.read("alice", "ctx")).history] == ["m1"]
+        assert [message.message_id for task in (await world.read("alice", "ctx")).tasks for message in task.history] == ["m1"]
 
     async def test_a_shared_context_survives_until_its_last_participant_leaves(self, world):
         await world.send("alice", "ctx", _message("from-alice"), holder=GATEWAY)
@@ -293,7 +278,7 @@ class TestDeletion:
         assert world.agent.deleted == []
         with pytest.raises(ContextNotFound):
             await world.read("alice", "ctx")
-        assert len((await world.read("bob", "ctx")).history) == 2
+        assert len((await world.read("bob", "ctx")).tasks) == 2
 
         await world.delete("bob", "ctx")
 
@@ -371,7 +356,7 @@ class TestDeletion:
 
         with pytest.raises(ContextNotFound):
             await world.read("alice", "ctx")
-        assert len((await world.read("bob", "ctx")).history) == 2
+        assert len((await world.read("bob", "ctx")).tasks) == 2
 
     async def test_a_deletion_superseded_by_another_attempt_is_not_reported_finished(self, world):
         await world.send("alice", "ctx", _message("m1"))
@@ -434,7 +419,7 @@ class TestDeletion:
 
         await world.send("bob", "ctx", _message("fresh"))
 
-        assert [message.message_id for message in (await world.read("bob", "ctx")).history] == ["fresh"]
+        assert [message.message_id for task in (await world.read("bob", "ctx")).tasks for message in task.history] == ["fresh"]
         with pytest.raises(ContextNotFound):
             await world.read("alice", "ctx")
 

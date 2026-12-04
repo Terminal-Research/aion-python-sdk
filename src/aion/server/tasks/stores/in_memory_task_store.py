@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from heapq import nlargest
 import logging
 import asyncio
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ from a2a.utils.task import (
 )
 from typing import Callable, NamedTuple, Optional, List
 
+from aion.core.a2a.enums import ArtifactId
 from aion.server.a2a.utils import routed_extension_of
 
 from .base_task_store import BaseTaskStore
@@ -53,6 +55,7 @@ class _Stored(NamedTuple):
     owner: str
     task: Task
     updated_at: datetime
+    created_at: datetime
 
 
 class InMemoryTaskStore(BaseTaskStore):
@@ -144,7 +147,8 @@ class InMemoryTaskStore(BaseTaskStore):
                 task.id, write_owner, None if stored is None else stored.owner
             )
             # Assigning to an existing key keeps its position.
-            self.tasks[task.id] = _Stored(owner, task, datetime.now(timezone.utc))
+            now = datetime.now(timezone.utc)
+            self.tasks[task.id] = _Stored(owner, task, now, stored.created_at if stored else now)
             logger.debug(
                 'Task %s for owner %s saved successfully.', task.id, owner
             )
@@ -326,6 +330,27 @@ class InMemoryTaskStore(BaseTaskStore):
             None,
         )
 
+    async def context_task_page(
+            self, context_id: str, page_size: int, before: Optional[tuple[datetime, str]], include_artifacts: bool,
+    ) -> tuple[list[Task], Optional[tuple[datetime, str]], Optional[datetime]]:
+        """Copy just the selected tasks, with their stable cursor and the context's latest activity."""
+        async with self.lock:
+            stored = [entry for entry in self.tasks.values() if entry.task.context_id == context_id]
+            activity = max((entry.updated_at for entry in stored), default=None)
+            def key(entry: _Stored) -> tuple[datetime, str]:
+                return entry.created_at, entry.task.id
+            candidates = nlargest(page_size + 1, (entry for entry in stored if before is None or key(entry) < before),
+                                  key=key)
+            page = candidates[:page_size]
+            tasks = [_copy(entry.task) for entry in reversed(page)]
+            if not include_artifacts:
+                reply_ids = {ArtifactId.ASSISTANT_ANSWER.value, ArtifactId.STREAM_DELTA.value}
+                for task in tasks:
+                    replies = [a for a in task.artifacts if a.artifact_id in reply_ids]
+                    task.ClearField("artifacts")
+                    task.artifacts.extend(replies)
+            return tasks, key(page[-1]) if len(candidates) > page_size else None, activity
+
     async def tasks_in_context(self, context_id: str) -> list[tuple[Task, datetime]]:
         """Every owner's tasks of a context with their last write time, oldest first."""
         async with self.lock:
@@ -361,7 +386,7 @@ class InMemoryTaskStore(BaseTaskStore):
             stored = self.tasks.get(task.id)
             if stored is None or stored.updated_at != written_at:
                 return False
-            self.tasks[task.id] = _Stored(stored.owner, task, datetime.now(timezone.utc))
+            self.tasks[task.id] = _Stored(stored.owner, task, datetime.now(timezone.utc), stored.created_at)
             return True
 
     async def retire_context(self, context_id: str) -> list[str]:

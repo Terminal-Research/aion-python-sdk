@@ -5,8 +5,8 @@ see ``aion.server.tasks.admission``. Visibility decides everything the
 extension does:
 
 - ``GetContexts`` lists the caller's bound contexts, most recent first;
-- ``GetContext`` reads a bound context - every participant's messages, not
-  only the caller's own - and treats any other context as absent;
+- ``GetContext`` pages the tasks of all participants in a bound context and
+  treats an inaccessible context as absent;
 - ``DeleteContext`` removes the caller's binding. Removing the last one
   starts the context's deletion: no new work is admitted, active tasks are
   cancelled, and once all of them are terminal the context's tasks, push
@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, Protocol
 
-from a2a.types import Artifact, Message, Task, TaskStatus
+from a2a.types import Task
 
 from aion.core.a2a.content import conversation_messages, is_conversation_message
 from aion.server.tasks.admission import ContextHolder
@@ -56,23 +56,11 @@ class ContextActivity:
 
 @dataclass(frozen=True)
 class ContextPage:
-    """What ``GetContext`` returns for one visible context, before serialization.
-
-    Attributes:
-        history: The selected page of conversation messages, chronological.
-        artifacts: ``(task_id, artifact)`` pairs of the tasks the page of
-            history comes from, every artifact of each - the streamed answer
-            and the thoughts included - newest first.
-        status: Status of the most recently active task; an empty status
-            when the context has no task yet.
-        last_activity_at: Latest task activity, or the caller's binding
-            time when the context has no task yet.
-    """
+    """The caller-visible tasks on one page and the activity of their whole context."""
 
     context_id: str
-    history: list[Message]
-    artifacts: list[tuple[str, Artifact]]
-    status: TaskStatus
+    tasks: list[Task]
+    next_page_token: str
     last_activity_at: datetime
 
 
@@ -133,15 +121,11 @@ class ContextCatalog(Protocol):
         context_id: str,
         member: str,
         *,
-        history_length: int,
-        history_offset: int,
+        page_size: int,
+        before: Optional[tuple[datetime, str]],
+        include_artifacts: bool,
     ) -> Optional[ContextPage]:
-        """One context ``member`` is bound to; ``None`` for any other.
-
-        History is selected newest-relative - ``history_offset`` newest
-        conversation messages skipped, then up to ``history_length`` taken -
-        and returned chronologically.
-        """
+        """Return whole tasks oldest first, or None when the caller cannot see the context."""
 
     async def begin_deletion(self, context_id: str, member: str) -> DeletionTicket:
         """Remove ``member``'s binding, and start the deletion when it was the last one.

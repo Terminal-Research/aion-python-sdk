@@ -4,6 +4,8 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **contexts:** GetContext returns whole tasks. Use pageSize, pageToken and includeArtifacts to load a conversation.
+
 * **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
 * **core:** catch `AionAuthenticationError` when `get_token()` or `get_token_sync()` cannot obtain an access token
 

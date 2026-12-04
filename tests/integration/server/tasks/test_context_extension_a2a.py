@@ -98,8 +98,8 @@ async def test_both_transports_list_and_read_the_same_contexts(server) -> None:
     read_http = await _http(server, "alice", "context:get", {"contextId": context_id})
     assert read_http.status_code == 200
     assert read_http.json() == read_rpc
-    assert [message["parts"][0]["text"] for message in read_rpc["history"]] == ["done"]
-    assert read_rpc["status"]["state"] == "TASK_STATE_COMPLETED"
+    assert [message["parts"][0]["text"] for message in read_rpc["tasks"][0]["history"]] == ["done"]
+    assert read_rpc["tasks"][0]["status"]["state"] == "TASK_STATE_COMPLETED"
 
 
 async def test_errors_keep_their_identity_on_both_transports(server) -> None:
@@ -146,7 +146,7 @@ async def test_deleting_a_context_cancels_its_live_task_and_leaves_nothing(serve
 
     # The ID now starts a new conversation, for whoever uses it first.
     task_of(await _send(server, "bob", "done", context_id))
-    history = (await _rpc(server, "bob", "GetContext", {"contextId": context_id}))["result"]["history"]
+    history = (await _rpc(server, "bob", "GetContext", {"contextId": context_id}))["result"]["tasks"][0]["history"]
     assert len(history) == 1
 
 

@@ -525,27 +525,27 @@ class TestFileLinkScope:
         from datetime import datetime, timezone
 
         from a2a.types import Artifact, Message, Part, Role, TaskState, TaskStatus
-        from aion.core.a2a import ContextArtifact, ContextView
+        from aion.core.a2a import ContextView
+        from a2a.types import Task
 
         def with_part(url):
             return Part(url=url, filename="a.pdf")
 
         view = ContextView(
             context_id="c1",
-            history=[Message(message_id="m1", role=Role.ROLE_USER, parts=[with_part("old-1")])],
-            artifacts=[ContextArtifact(task_id="t1", artifact=Artifact(artifact_id="a1", parts=[with_part("old-2")]))],
-            status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED),
+            next_page_token="", include_artifacts=True,
+            tasks=[Task(id="t1", context_id="c1",
+                        history=[Message(message_id="m1", role=Role.ROLE_USER, parts=[with_part("old-1")])],
+                        artifacts=[Artifact(artifact_id="a1", parts=[with_part("old-2")])],
+                        status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED))],
             last_activity_at=datetime(2026, 11, 10, tzinfo=timezone.utc),
         )
 
         def renewed(contents, context=None):
-            fresh = []
-            for content in contents:
-                if getattr(content, "parts", None):
-                    content = type(content).FromString(content.SerializeToString())
-                    content.parts[0].url = content.parts[0].url.replace("old", "new")
-                fresh.append(content)
-            return fresh
+            task = Task.FromString(contents[0].SerializeToString())
+            task.history[0].parts[0].url = "new-1"
+            task.artifacts[0].parts[0].url = "new-2"
+            return [task]
 
         links = Mock()
         links.refresh_many = AsyncMock(side_effect=renewed)
@@ -554,9 +554,9 @@ class TestFileLinkScope:
 
         answer = await handler.on_get_context(GetContextParams(context_id="c1"), None)
 
-        assert answer.history[0].parts[0].url == "new-1"
-        assert answer.artifacts[0].artifact.parts[0].url == "new-2" and answer.artifacts[0].task_id == "t1"
-        assert view.history[0].parts[0].url == "old-1" and view.artifacts[0].artifact.parts[0].url == "old-2"
+        assert answer.tasks[0].history[0].parts[0].url == "new-1"
+        assert answer.tasks[0].artifacts[0].parts[0].url == "new-2" and answer.tasks[0].id == "t1"
+        assert view.tasks[0].history[0].parts[0].url == "old-1" and view.tasks[0].artifacts[0].parts[0].url == "old-2"
 
 
 class TestDeclaredLinkScope:

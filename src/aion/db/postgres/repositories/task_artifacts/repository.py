@@ -82,7 +82,7 @@ class TaskArtifactsRepository(BaseRepository[TaskArtifactModel, TaskArtifactReco
         return list(result.scalars().all())
 
     async def find_by_task_ids(
-        self, task_ids: Sequence[uuid.UUID]
+        self, task_ids: Sequence[uuid.UUID], *, artifact_ids: Sequence[str] | None = None,
     ) -> Dict[uuid.UUID, List[Artifact]]:
         """Return artifacts for many tasks in one query, keyed by task id.
 
@@ -103,6 +103,8 @@ class TaskArtifactsRepository(BaseRepository[TaskArtifactModel, TaskArtifactReco
                 asc(TaskArtifactModel.artifact_id),
             )
         )
+        if artifact_ids is not None:
+            stmt = stmt.where(TaskArtifactModel.artifact_id.in_(artifact_ids))
         result = await self._session.execute(stmt)
         for task_id, payload in result.all():
             grouped[task_id].append(payload)

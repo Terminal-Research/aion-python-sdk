@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Optional
 
-from a2a.types import TaskStatus
+from aion.core.a2a.request_params import context_page_token
 
 from aion.server.a2a.constants import TERMINAL_TASK_STATES
 from aion.server.tasks.admission import ACTIVE, DELETED, DELETING, InMemoryContextAdmission
@@ -18,7 +19,6 @@ from .catalog import (
     DeletionStep,
     DeletionTicket,
     FinishOutcome,
-    conversation_of,
 )
 
 __all__ = ["InMemoryContextCatalog"]
@@ -62,41 +62,18 @@ class InMemoryContextCatalog:
         context_id: str,
         member: str,
         *,
-        history_length: int,
-        history_offset: int,
+        page_size: int,
+        before: Optional[tuple[datetime, str]],
+        include_artifacts: bool,
     ) -> Optional[ContextPage]:
         async with self._admission.lock:
             entry = self._admission.entries.get(context_id)
             if entry is None or entry.state != ACTIVE or member not in entry.bindings:
                 return None
-            bound_at = entry.bindings[member]
-        tasks = await self._store.tasks_in_context(context_id)
-
-        messages = [(task.id, message) for task, _ in tasks for message in conversation_of(task)]
-        end = len(messages) - history_offset
-        page = messages[max(end - history_length, 0):max(end, 0)]
-        history = [message for _, message in page]
-        page_tasks = {task_id for task_id, _ in page}
-
-        # Each artifact's write time is its task's: the in-memory store keeps
-        # no time per artifact. Later artifacts of one task count as newer.
-        ranked = [
-            ((updated_at, position, task.id, artifact.artifact_id), task.id, artifact)
-            for task, updated_at in tasks
-            if task.id in page_tasks
-            for position, artifact in enumerate(task.artifacts)
-        ]
-        ranked.sort(key=lambda item: item[0], reverse=True)
-        artifacts = [(task_id, artifact) for _, task_id, artifact in ranked]
-
-        latest = max(tasks, key=lambda item: item[1], default=None)
-        return ContextPage(
-            context_id=context_id,
-            history=history,
-            artifacts=artifacts,
-            status=TaskStatus() if latest is None else latest[0].status,
-            last_activity_at=bound_at if latest is None else latest[1],
-        )
+            tasks, next_key, activity = await self._store.context_task_page(
+                context_id, page_size, before, include_artifacts)
+            return ContextPage(context_id, tasks, context_page_token(context_id, *next_key) if next_key else "",
+                               activity or entry.bindings[member])
 
     async def begin_deletion(self, context_id: str, member: str) -> DeletionTicket:
         async with self._admission.lock:

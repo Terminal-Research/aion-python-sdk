@@ -82,7 +82,7 @@ _AT = datetime(2026, 9, 10, 18, 42, 11, 532000, tzinfo=timezone.utc)
 def _conversation() -> ContextView:
     return ContextView(
         context_id="c1",
-        status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED),
+        tasks=[], next_page_token="",
         last_activity_at=_AT,
     )
 
@@ -242,7 +242,7 @@ class TestMethodExtensionRouting:
         "method,params",
         [
             ("GetContexts", {"historyLength": 101}),
-            ("GetContext", {"contextId": "c1", "historyOffset": -1}),
+            ("GetContext", {"contextId": "c1", "pageSize": 0}),
             ("GetContext", {"contextId": " "}),
             ("DeleteContext", {"contextId": ""}),
         ],
