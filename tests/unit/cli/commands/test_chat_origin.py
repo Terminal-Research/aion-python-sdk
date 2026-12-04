@@ -70,5 +70,7 @@ async def test_chat_rejects_workspace_override(monkeypatch, prefix, option):
     monkeypatch.setattr(module, "launch_chat_run", lambda options: calls.append(options) or 0)
     result = await CliRunner().invoke(cli, ["chat", *prefix, *option])
     assert result.exit_code == 2
-    assert "No such option '--workspace'" in result.output
+    # The supported asyncclick releases word the usage error differently
+    # ("No such option: --workspace" and "No such option '--workspace'").
+    assert "No such option" in result.output and "--workspace" in result.output
     assert not calls
