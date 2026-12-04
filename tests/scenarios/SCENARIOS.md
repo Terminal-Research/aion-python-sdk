@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-314 scenarios in 57 files, 705 runs across 2 frameworks: 641 run, 63 skipped, 1 independent of the framework.
+316 scenarios in 58 files, 711 runs across 2 frameworks: 647 run, 63 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -82,7 +82,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `events` | event order, ids, outbox, get_task agreement | 30 | `make tests-scenarios TAGS=events` |
 | `terminal_states` | COMPLETED, FAILED, CANCELED, INPUT_REQUIRED | 12 | `make tests-scenarios TAGS=terminal_states` |
 | `interrupts` | INPUT_REQUIRED and resume | 22 | `make tests-scenarios TAGS=interrupts` |
-| `errors` | failures that must stay reported, not crash the server | 11 | `make tests-scenarios TAGS=errors` |
+| `errors` | failures that must stay reported, not crash the server | 13 | `make tests-scenarios TAGS=errors` |
 | `artifacts` | artifact and card emission | 11 | `make tests-scenarios TAGS=artifacts` |
 | `files` | inline file parts: stored, rejected, or passed through | 20 | `make tests-scenarios TAGS=files` |
 | `extensions` | extension activation and payload delivery | 12 | `make tests-scenarios TAGS=extensions` |
@@ -331,6 +331,15 @@ Interrupt pauses a task for user input; resume delivers the answer.
 | [The resumed turn ends in one terminal FAILED task, and nothing after it.](core/test_interrupts.py#L197 "test_a_crash_on_resume_closes_the_task_as_failed") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
 | [The stored task is FAILED and still says what led up to the crash.](core/test_interrupts.py#L222 "test_a_task_that_failed_on_resume_keeps_its_history") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
 | [The next request is answered normally.](core/test_interrupts.py#L243 "test_a_crash_on_resume_does_not_take_the_agent_with_it") | `interrupts` | `ask-fail` | `default` | ✓ | ✓ |
+
+### `tests/scenarios/core/test_new_messages.py`
+
+A message that starts a task: what the server takes, and what it refuses before the task exists.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A file sent with an empty caption starts a task, and the agent answers it.](core/test_new_messages.py#L39 "test_a_file_with_an_empty_caption_is_answered") | `errors` | — | `default` | ✓ | ✓ |
+| [Only empty text, or a message from the agent, is refused with invalid_payload, and no task is kept.](core/test_new_messages.py#L48 "test_a_message_that_cannot_start_a_task_is_refused_and_leaves_no_task") | `errors` | — | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_outbox.py`
 

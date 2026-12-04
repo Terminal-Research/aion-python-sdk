@@ -1,6 +1,7 @@
 """Framework-agnostic A2A executor: runs every task with the executor the pool gives it."""
 import asyncio
 import logging
+import uuid
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -10,9 +11,9 @@ from a2a.server.agent_execution import AgentExecutor, RequestContext
 from a2a.server.context import ServerCallContext
 from a2a.server.events import Event, EventQueue
 from a2a.server.tasks import TaskUpdater
-from a2a.types import Part, Task, TaskState, TaskStatusUpdateEvent
-from a2a.helpers import new_task_from_user_message
+from a2a.types import Message, Part, Task, TaskState, TaskStatus, TaskStatusUpdateEvent
 from a2a.utils.errors import (
+    A2AError,
     InvalidParamsError,
     TaskNotCancelableError,
     TaskNotFoundError,
@@ -77,6 +78,25 @@ SHUTDOWN_REASON = "The server stopped while the task was running; send the reque
 
 _CANCEL = "cancel"
 _SHUTDOWN = "shutdown"
+
+
+def _new_task(message: Message) -> Task:
+    """The task a message starts: SUBMITTED, with the message as its history.
+
+    It takes the message's task and context ids, which a2a-sdk has filled in
+    by now, or new ones. The message is kept as it arrived. Whether it may
+    start a task was settled before the task existed: the request handler
+    refuses one that does not come from the user, or carries nothing
+    (``aion.server.core.app.handlers.request_handler``). Nothing else about
+    it is judged here - an empty text part, which A2A allows, is no reason to
+    fail a task, and the adapters read no text from it.
+    """
+    return Task(
+        id=message.task_id or str(uuid.uuid4()),
+        context_id=message.context_id or str(uuid.uuid4()),
+        status=TaskStatus(state=TaskState.TASK_STATE_SUBMITTED),
+        history=[message],
+    )
 
 
 def public_reason_of(error: BaseException) -> Optional[str]:
@@ -438,7 +458,16 @@ class AionAgentRequestExecutor(AgentExecutor):
         return self._conversation_turns, context_id, task_id
 
     async def _run_request(self, context: RequestContext, event_queue: EventQueue) -> None:
-        """Run the request's turn: create or resume its task and hand the turn's events on."""
+        """Run the request's turn: create or resume its task and hand the turn's events on.
+
+        Everything between the task and its turn - the runtime context, the
+        route, the announcement of the task, the turn's files and pipeline -
+        is prepared under the same rule as the turn itself: a refusal
+        (an ``A2AError``) is raised to the caller, and anything else is a
+        crash, logged with its traceback and closing the task as FAILED with
+        ``CRASH_REASON`` (``_fail_before_turn``). Raised, it would have
+        a2a-sdk write a FAILED of its own, without a reason.
+        """
         error = self._validate_request(context)
         if error:
             raise InvalidParamsError()
@@ -452,51 +481,61 @@ class AionAgentRequestExecutor(AgentExecutor):
         # concurrent request, so an attribute here would be overwritten by
         # whichever execution started most recently.
         task_updater = TaskUpdater(event_queue, task.id, task.context_id)
+        announced = False
 
         try:
-            response_parameters = await self._setup_runtime_context(context, task)
-        except (ExtensionActivationError, AionAuthenticationError, InvalidPrincipalError) as ex:
-            raise InvalidParamsError(message=str(ex)) from ex
+            try:
+                response_parameters = await self._setup_runtime_context(context, task)
+            except (ExtensionActivationError, AionAuthenticationError, InvalidPrincipalError) as ex:
+                raise InvalidParamsError(message=str(ex)) from ex
 
-        # A new task takes the route the request handler admitted before the
-        # task existed and records it - only the server decides which executor
-        # a task belongs to; a continued task recalls it.
-        uri = self._admitted_route(context) if is_new_task else routed_extension_of(task)
-        executor = self.pool.get(uri)
-        if is_new_task and uri is not None:
-            task.metadata[_ROUTED_EXTENSION] = uri
-        config = self._config(context, task)
+            # A new task takes the route the request handler admitted before the
+            # task existed and records it - only the server decides which executor
+            # a task belongs to; a continued task recalls it.
+            uri = self._admitted_route(context) if is_new_task else routed_extension_of(task)
+            executor = self.pool.get(uri)
+            if is_new_task and uri is not None:
+                task.metadata[_ROUTED_EXTENSION] = uri
+            config = self._config(context, task)
 
-        if is_new_task:
-            logger.info("Created task")
-            await event_queue.enqueue_event(task)
-        else:
-            logger.info("Resuming task")
-            # A resumed task announces nothing of its own, so the turn is
-            # acknowledged here instead of on the agent's first event: the
-            # client learns the task is working without waiting out the model.
-            await task_updater.start_work()
+            if is_new_task:
+                logger.info("Created task")
+                await event_queue.enqueue_event(task)
+            else:
+                logger.info("Resuming task")
+                # A resumed task announces nothing of its own, so the turn is
+                # acknowledged here instead of on the agent's first event: the
+                # client learns the task is working without waiting out the model.
+                await task_updater.start_work()
+            announced = True
 
-        # The turn's files are stored once, whether the pipeline or the
-        # framework's state asks first (``aion.server.files.turn``).
-        files = (
-            TurnFiles(self._file_transformer, context_id=task.context_id, task_id=task.id)
-            if self._file_transformer is not None and self._file_transformer.is_active
-            else None
-        )
-        pipeline = AionEventPipeline(
-            event_queue,
-            task_updater,
-            self._file_transformer,
-            task_started=not is_new_task,
-            response_parameters=response_parameters,
-            prior_message_ids=frozenset(
-                [message.message_id for message in task.history]
-                + ([task.status.message.message_id] if task.status.HasField('message') else [])
-            ),
-            queued_before=0 if is_new_task else 1,
-            turn_uploads=files.uploads if files is not None else None,
-        )
+            # The turn's files are stored once, whether the pipeline or the
+            # framework's state asks first (``aion.server.files.turn``).
+            files = (
+                TurnFiles(self._file_transformer, context_id=task.context_id, task_id=task.id)
+                if self._file_transformer is not None and self._file_transformer.is_active
+                else None
+            )
+            pipeline = AionEventPipeline(
+                event_queue,
+                task_updater,
+                self._file_transformer,
+                task_started=not is_new_task,
+                response_parameters=response_parameters,
+                prior_message_ids=frozenset(
+                    [message.message_id for message in task.history]
+                    + ([task.status.message.message_id] if task.status.HasField('message') else [])
+                ),
+                queued_before=0 if is_new_task else 1,
+                turn_uploads=files.uploads if files is not None else None,
+            )
+        except A2AError:
+            raise
+        except Exception as ex:
+            logger.exception("Task crashed before its turn started: %s", ex)
+            await self._fail_before_turn(task, task_updater, event_queue, announce=is_new_task and not announced)
+            return
+
         turn = _Turn(executor, config)
         self._turns[task.id] = turn
         follower = self._follow_outcome(turn, task.id, pipeline)
@@ -730,6 +769,41 @@ class AionAgentRequestExecutor(AgentExecutor):
         """
         if pipeline.terminal_seen:
             return
+        await AionAgentRequestExecutor._write_outcome(
+            task_updater, task, reason, code=code, retryable=retryable, state=state
+        )
+
+    @staticmethod
+    async def _fail_before_turn(
+            task: Task, task_updater: TaskUpdater, event_queue: EventQueue, *, announce: bool
+    ) -> None:
+        """Close a task whose turn crashed before it started as FAILED with ``CRASH_REASON``.
+
+        A new task the client has not been told about yet is announced first,
+        as every new task is, so its stream reads SUBMITTED, then FAILED.
+        Failures here are logged and swallowed: the crash is already logged.
+        """
+        if announce:
+            try:
+                await event_queue.enqueue_event(task)
+            except Exception:  # noqa: BLE001 - must not mask the original failure
+                logger.exception("Could not announce task %s, whose turn crashed before it started", task.id)
+                return
+        await AionAgentRequestExecutor._write_outcome(
+            task_updater, task, CRASH_REASON.format(task_id=task.id)
+        )
+
+    @staticmethod
+    async def _write_outcome(
+            task_updater: TaskUpdater,
+            task: Task,
+            reason: Optional[str],
+            *,
+            code: str = codes.INTERNAL_ERROR,
+            retryable: Optional[bool] = None,
+            state: int = TaskState.TASK_STATE_FAILED,
+    ) -> None:
+        """Write the task's final state, saying ``reason``, as ``_close_task`` describes."""
         uri = routed_extension_of(task)
         if uri is not None and reason:
             if retryable is None:
@@ -894,8 +968,9 @@ class AionAgentRequestExecutor(AgentExecutor):
         reads it as agent failure, persists FAILED for the whole task and
         propagates the error to every subscriber.
 
-        A new task is built as a2a-sdk builds one, from the user message
-        alone. The request's ``params.metadata`` is not copied into it: it
+        A new task is built from the user message alone (``_new_task``),
+        which the request handler admitted before the task existed. The
+        request's ``params.metadata`` is not copied into it: it
         carries what the caller sent for this turn - the daemon payload with
         its configuration variables among it - and a task's metadata is
         stored, journaled and returned to every reader of the task. The agent
@@ -931,8 +1006,7 @@ class AionAgentRequestExecutor(AgentExecutor):
             context.current_task = current_task
             return current_task, False
 
-        # Create new task
-        task = new_task_from_user_message(context.message)
+        task = _new_task(context.message)
         task.status.timestamp.GetCurrentTime()
         context.current_task = task
 
