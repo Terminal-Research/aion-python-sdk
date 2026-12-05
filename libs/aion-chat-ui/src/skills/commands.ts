@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs, stripVTControlCharacters } from "node:util";
@@ -9,7 +9,7 @@ import { hosts, type Host, Installations } from "./installations.js";
 const help = `skills install <catalog-id-or-name> [options]
 skills update [installed-id-or-name] [options]
 
-  -a, --agent HOST    Repeat for codex, claude-code, deepagents, or select '*' for all.
+  -a, --agent HOST    Repeat for ${hosts.join(", ")}, or select '*' for all.
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
@@ -53,6 +53,12 @@ function parseHosts(raw: string[]): Host[] {
 }
 async function chooseHosts(local: Installations, yes: boolean): Promise<Host[]> {
 	const detected = hosts.filter(h => {
+		if (h === "antigravity") {
+			const gemini = path.join(os.homedir(), ".gemini");
+			return [process.env.AION_ANTIGRAVITY_SKILLS_DIR, path.join(gemini, "config", "skills"),
+				path.join(gemini, "antigravity"), path.join(gemini, "antigravity-cli")]
+				.some(dir => dir && existsSync(dir) && statSync(dir, { throwIfNoEntry: false })?.isDirectory());
+		}
 		const marker = { codex: ".codex", "claude-code": ".claude", deepagents: ".deepagents" }[h];
 		return [local.dirs[h], path.join(process.cwd(), marker), path.join(os.homedir(), marker)].some(p => existsSync(p));
 	});

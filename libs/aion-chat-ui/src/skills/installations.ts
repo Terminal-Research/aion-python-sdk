@@ -6,7 +6,7 @@ import path from "node:path";
 import lockfile from "proper-lockfile";
 import { CatalogRequestError, type ArchiveMember, type CatalogSkill, type SkillCatalog, uuid, validName } from "./catalog.js";
 
-export const hosts = ["codex", "claude-code", "deepagents"] as const;
+export const hosts = ["codex", "claude-code", "deepagents", "antigravity"] as const;
 export type Host = typeof hosts[number];
 export interface Location {
 	hosts: Host[]; origin: string; skillId: string; name: string;
@@ -56,12 +56,13 @@ async function materialize(directory: string, members: ArchiveMember[]) {
 	}
 }
 
-/** Resolve existing ancestors even before a host has created its skills directory. */
+/** Resolve existing ancestors. An unusable host path is checked when that host is selected. */
 function canonicalDirectory(directory: string): string {
 	try { return realpathSync(directory); }
 	catch (error) {
 		const parent = path.dirname(directory);
-		if (!missing(error) || parent === directory) throw error;
+		const code = (error as NodeJS.ErrnoException).code;
+		if (parent === directory || (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EACCES")) throw error;
 		return path.join(canonicalDirectory(parent), path.basename(directory));
 	}
 }
@@ -100,7 +101,9 @@ export function destinations(global: boolean): Record<Host, string> {
 		"claude-code": configured(process.env.AION_CLAUDE_CODE_SKILLS_DIR,
 			global && process.env.CLAUDE_CONFIG_DIR ? path.join(process.env.CLAUDE_CONFIG_DIR, "skills") :
 				path.join(base, ".claude", "skills")),
-		deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared)
+		deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared),
+		antigravity: configured(process.env.AION_ANTIGRAVITY_SKILLS_DIR,
+			global ? path.join(base, ".gemini", "config", "skills") : shared)
 	};
 }
 

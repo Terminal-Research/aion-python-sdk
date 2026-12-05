@@ -270,10 +270,15 @@ The CLI uses the workspace of your login. For unattended use, set
 `AION_USER_API_KEY` to a user API key issued by the workspace.
 
 `aio skills install <skill> -a codex -a claude-code` installs the current
-release in the project. Deep Agents and Codex can share `.agents/skills`.
+release in the project. Deep Agents, Codex and Antigravity share the default
+project destination, `.agents/skills`. Antigravity's global destination is
+`~/.gemini/config/skills`. Select `--agent antigravity` explicitly on a fresh
+machine. The picker suggests it when its user skills directory, an Antigravity
+configuration directory, or its configured skills override exists.
 Use `-g` for user scope or `--copy` for independent host directories.
-Set `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, or
-`AION_DEEPAGENTS_SKILLS_DIR` for a host with a custom skills directory.
+Set `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`,
+`AION_DEEPAGENTS_SKILLS_DIR`, or `AION_ANTIGRAVITY_SKILLS_DIR` for a host with
+a custom skills directory.
 
 The ZIP contains a root `SKILL.md` and the package's relative paths. The CLI
 checks the archive and each member against the release manifest before it

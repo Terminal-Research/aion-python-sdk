@@ -12,6 +12,7 @@
 
 ### Features
 
+* **cli:** install and update Google Antigravity skills with `--agent antigravity` in project or user scope
 * upload a local file to the active workspace or an agent identity with `aio files upload`
 * choose a writable same-name file to replace, or keep both copies, when uploading
 * list workspaces and switch the active login by name or UUID with `aio workspace` or `/workspace` in chat

@@ -13,6 +13,7 @@
 
 ### Features
 
+* **cli:** install and update Google Antigravity skills with `--agent antigravity` in project or user scope
 * **cli:** upload a file to the active workspace or an agent identity with `aion files upload` and `aio files upload`
 * **cli:** choose a writable same-name file to replace, or keep both copies, when uploading
 * **files:** accept workspace-relative filenames for direct and prepared artifact uploads

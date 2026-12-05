@@ -26,6 +26,8 @@ def sha(data):
 class Catalog:
     def __init__(self, directory: Path, aio_launcher: Path):
         self.cwd = directory
+        self.home = directory / "home"
+        self.home.mkdir()
         self.aio_launcher = aio_launcher
         self.workspace, self.skill = str(uuid4()), str(uuid4())
         self.key_workspaces = {"local-fixture": self.workspace, "other-workspace-key": str(uuid4())}
@@ -116,9 +118,11 @@ class Catalog:
         self.thread.start()
         self.origin = f"http://127.0.0.1:{self.server.server_port}"
         self.env = {**os.environ, "AION_USER_API_KEY": "local-fixture",
+                    "HOME": str(self.home), "USERPROFILE": str(self.home),
                     "XDG_CONFIG_HOME": str(directory / "config"),
                     "XDG_STATE_HOME": str(directory / "state")}
-        for name in ("AION_CODEX_SKILLS_DIR", "AION_CLAUDE_CODE_SKILLS_DIR", "AION_DEEPAGENTS_SKILLS_DIR"):
+        for name in ("AION_CODEX_SKILLS_DIR", "AION_CLAUDE_CODE_SKILLS_DIR", "AION_DEEPAGENTS_SKILLS_DIR",
+                     "AION_ANTIGRAVITY_SKILLS_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
             self.env.pop(name, None)
 
     def close(self):
@@ -270,6 +274,7 @@ def test_pin_update_across_clients(catalog, first, other):
         for command in ("install", "update"):
             help_text = c.run(client, "skills", command, "--help")
             assert "pin" in help_text and "--force" in help_text and "--release" in help_text
+            assert "antigravity" in help_text
     c.skills_command(first, "install", "example", "-a", "codex", "-a", "deepagents", "-a", "claude-code", "-y")
     records = c.data["locations"]
     assert {r["archiveSha256"] for r in records} == {c.releases[c.release][0]["archive"]["sha256"]}
@@ -278,7 +283,11 @@ def test_pin_update_across_clients(catalog, first, other):
     roots = [c.cwd / p / "skills/example" for p in (".agents", ".claude")]
     assert roots[0].resolve() == roots[1].resolve()
     assert os.stat(roots[1] / "scripts/example.sh").st_mode & 0o111
+    assert "No matching installation" in c.skills_command(
+        other, "update", c.skill, "-a", "antigravity", ok=False)
     c.skills_command(other, "install", c.skill, "-a", "*", "--release", c.release)
+    shared = next(row for row in c.data["locations"] if "codex" in row["hosts"])
+    assert set(shared["hosts"]) == {"codex", "deepagents", "antigravity"}
     assert {r["pin"] for r in c.data["locations"]} == {c.release}
     old = (roots[0] / "SKILL.md").read_bytes()
     newer = c.publish("second")
@@ -301,8 +310,13 @@ def test_pin_update_across_clients(catalog, first, other):
     assert sum(p[-1] == "archive" for p in c.requests) == before
 
 
-@pytest.mark.parametrize("global_scope", [False, True], ids=["project", "global"])
-def test_adding_a_host_inherits_only_its_destinations_pin(catalog, global_scope):
+@pytest.mark.parametrize(("global_scope", "host", "first", "other"), [
+    (False, "deepagents", "aio", "aion"),
+    (True, "deepagents", "aio", "aion"),
+    (False, "antigravity", "aio", "aion"),
+    (False, "antigravity", "aion", "aio"),
+])
+def test_adding_a_host_inherits_only_its_destinations_pin(catalog, global_scope, host, first, other):
     c = catalog
     scope = ["--global"] if global_scope else []
     shared = c.cwd / ("user-agents" if global_scope else ".agents/skills")
@@ -315,19 +329,19 @@ def test_adding_a_host_inherits_only_its_destinations_pin(catalog, global_scope)
     def locations():
         return {Path(row["directory"]): row for row in json.loads(registry_path.read_text())["locations"]}
 
-    c.skills_command("aio", "install", c.skill, "-a", "codex", "--release", c.release, *scope)
+    c.skills_command(first, "install", c.skill, "-a", "codex", "--release", c.release, *scope)
     entry = locations()[shared]["entryId"]
     c.requests.clear()
-    c.skills_command("aion", "install", c.skill, "-a", "deepagents", *scope)
+    c.skills_command(other, "install", c.skill, "-a", host, *scope)
     attached = locations()[shared]
     assert attached.get("pin") == attached["releaseId"] == c.release
-    assert set(attached["hosts"]) == {"codex", "deepagents"}
+    assert set(attached["hosts"]) == {"codex", host}
     assert attached["entryId"] == entry and not any(req[-1] == "archive" for req in c.requests)
     assert [r[2] for r in c.reports] == [c.release]
 
     newer = c.publish("second")
-    assert "Skipped" in c.skills_command("aio", "update", c.skill, "-a", "deepagents", *scope)
-    c.skills_command("aion", "install", c.skill, "-a", "deepagents", "-a", "claude-code", *scope)
+    assert "Skipped" in c.skills_command(first, "update", c.skill, "-a", host, *scope)
+    c.skills_command(other, "install", c.skill, "-a", host, "-a", "claude-code", *scope)
     assert locations()[shared]["releaseId"] == c.release
     assert locations()[independent]["releaseId"] == newer and "pin" not in locations()[independent]
     assert "first" in (shared / "example/SKILL.md").read_text()
@@ -335,7 +349,7 @@ def test_adding_a_host_inherits_only_its_destinations_pin(catalog, global_scope)
     assert [r[2] for r in c.reports] == [c.release, newer]
 
     latest = c.publish("third")
-    c.skills_command("aio", "update", c.skill, "-a", "deepagents", "--force", *scope)
+    c.skills_command(other, "update", c.skill, "-a", host, "--force", *scope)
     assert locations()[shared]["releaseId"] == locations()[shared]["pin"] == latest
     assert locations()[independent]["releaseId"] == newer and "pin" not in locations()[independent]
 
@@ -447,6 +461,60 @@ def test_unmanaged_and_different_skills_require_force(catalog):
     c.skills_command("aio", "install", other_id, "-a", "codex", "--force")
     assert "other" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
     assert (unmanaged / "SKILL.md").read_text() == "different"
+
+
+def test_unusable_antigravity_directory_leaves_other_global_hosts_available(catalog):
+    c = catalog
+    (c.home / ".gemini").write_text("occupied")
+    (c.home / ".claude").mkdir()
+    c.skills_command("aio", "install", c.skill, "--global", "--yes")
+    assert "first" in (c.home / ".claude/skills/example/SKILL.md").read_text()
+    assert (c.home / ".gemini").read_text() == "occupied"
+
+
+def test_antigravity_detection_requires_a_host_specific_directory(catalog):
+    c = catalog
+    gemini = c.home / ".gemini"
+    gemini.mkdir()
+    (c.cwd / ".agents/skills").mkdir(parents=True)
+    c.skills_command("aio", "install", c.skill, "--yes")
+    assert set(c.data["locations"][0]["hosts"]) == {"codex", "deepagents"}
+
+    (gemini / "antigravity-cli").mkdir()
+    c.skills_command("aion", "install", c.skill, "--yes")
+    assert set(c.data["locations"][0]["hosts"]) == {"codex", "deepagents", "antigravity"}
+    assert len(c.reports) == 1
+
+
+@pytest.mark.parametrize("scope", [[], ["--global"]], ids=["project", "global"])
+def test_antigravity_detects_the_existing_override_and_protects_its_contents(catalog, scope):
+    c = catalog
+    custom = c.cwd / "custom-skills"
+    c.env["AION_ANTIGRAVITY_SKILLS_DIR"] = str(custom)
+    assert "No host detected" in c.skills_command("aio", "install", c.skill, "--yes", *scope, ok=False)
+    skill_dir = custom / "example"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text("my local skill")
+    assert "--force" in c.skills_command("aio", "install", c.skill, "--yes", *scope, ok=False)
+    assert (skill_dir / "SKILL.md").read_text() == "my local skill"
+    c.skills_command("aion", "install", c.skill, "--yes", "--force", *scope)
+    assert "first" in (skill_dir / "SKILL.md").read_text()
+
+
+@pytest.mark.parametrize("mode", [[], ["--copy"]], ids=["link", "copy"])
+def test_antigravity_global_update_preserves_other_destinations(catalog, mode):
+    c = catalog
+    c.skills_command("aio", "install", c.skill, "-a", "antigravity")
+    c.skills_command("aion", "install", c.skill, "-g", "-a", "antigravity", "-a", "claude-code", *mode)
+    target = c.home / ".gemini/config/skills/example"
+    c.publish("new release")
+    c.skills_command("aio", "update", "-g", "-a", "antigravity")
+
+    assert (target.is_symlink() or target.is_junction()) == (not mode)
+    assert "new release" in (target / "SKILL.md").read_text()
+    assert (target / "scripts/example.sh").read_text() == "#!/bin/sh\nexit 0\n"
+    assert "first" in (c.cwd / ".agents/skills/example/SKILL.md").read_text()
+    assert "first" in (c.home / ".claude/skills/example/SKILL.md").read_text()
 
 
 def test_global_scope_and_member_verification(catalog):
