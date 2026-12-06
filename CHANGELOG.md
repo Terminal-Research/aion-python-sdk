@@ -21,6 +21,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** request event streams for chat completions even when an agent supplies a JSON-only Accept header
 * **core:** preserve the active request's executor for GraphQL skill installs and file upload lookups
 * **cli:** renew a rejected sign-in and retry the request once in the same workspace
 * **langgraph:** group the assistant messages in one node write into one ordered multipart A2A reply

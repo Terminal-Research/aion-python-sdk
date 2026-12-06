@@ -55,7 +55,7 @@ class AionModelService:
 
     A request that carries a file of ``REFUSED`` gets ``refusal``; any other
     gets the next of ``answers``, then "ok". ``requests`` holds, for each
-    request, whether it asked for a stream and what its user messages carried.
+    request, its headers, whether it asked for a stream and what its user messages carried.
     """
 
     def __init__(
@@ -84,7 +84,7 @@ class AionModelService:
                 [{"type": "text", "text": message["content"]}] if isinstance(message["content"], str) else message["content"]
             )
         ]
-        self.requests.append({"stream": body.get("stream", False), "content": content})
+        self.requests.append({"stream": body.get("stream", False), "headers": request.headers, "content": content})
         if self.failure is not None:
             events = [{"error": self.failure}]
         elif any(f"data:{REFUSED};" in json.dumps(part) for part in content):
