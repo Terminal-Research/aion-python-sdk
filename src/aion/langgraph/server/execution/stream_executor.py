@@ -10,6 +10,7 @@ from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.runnables.config import merge_configs
+from langgraph.constants import END
 from aion.server.agent.adapters.history import StateMessage
 
 from .event_converter import LangGraphA2AConverter
@@ -33,7 +34,22 @@ STRUCTURED_RESPONSE_KEY = "structured_response"
 
 INTERRUPT_KEY = "__interrupt__"
 """The update under which LangGraph reports what the graph stopped on: its interrupts, or none at a breakpoint."""
-"""Where ``langchain.agents.create_agent`` puts the answer its ``response_format`` asks for."""
+
+STATE_KEYS = ("messages", OUTBOX_KEY, STRUCTURED_RESPONSE_KEY)
+"""Keys of a returned dict that the server reads as a node's write to the graph's state."""
+
+
+def entrypoint_node(graph: Any) -> Optional[str]:
+    """The name of the node a Functional API ``@entrypoint`` runs as, or None for any other graph.
+
+    ``@entrypoint`` builds a ``Pregel`` of one node whose output is the
+    single channel ``__end__``: the value the function returns. A
+    ``StateGraph`` outputs a list of state keys.
+    """
+    nodes = getattr(graph, "nodes", None)
+    if getattr(graph, "output_channels", None) != END or not isinstance(nodes, dict) or len(nodes) != 1:
+        return None
+    return next(iter(nodes))
 
 
 def _internal_call_marker() -> Optional[tuple[str, Any]]:
@@ -109,7 +125,9 @@ class StreamResult:
     outbox — the `a2a_outbox` a node wrote.
     structured_response — the `structured_response` a node wrote: the
         object an agent built by `create_agent` with a `response_format`
-        answers with, or the same key in a graph of the application's own.
+        answers with, or the same key in a graph of the application's own;
+        or the value a Functional API ``@entrypoint`` returned when it is
+        neither text nor a message nor a dict of state keys.
     breakpoint — whether the cycle stopped at a static breakpoint
         (``interrupt_before``/``interrupt_after``): LangGraph reports that
         stop as an ``__interrupt__`` update with no interrupts in it.
@@ -145,6 +163,13 @@ class StreamExecutor:
     model call that failed partway to the converter: such a call's stream
     has no end of its own, and the call a retry or a fallback makes again
     streams under another message id.
+
+    A Functional API ``@entrypoint`` answers with the value it returns,
+    which its node's update carries as is (``_returned_value``): text or an
+    ``AIMessage`` is the run's reply, a dict is read as a node's write to the
+    state when it holds ``messages``, ``a2a_outbox`` or
+    ``structured_response``, None adds nothing, and any other value is the
+    run's structured response - the rule an ADK ``Workflow``'s output follows.
     """
 
     def __init__(
@@ -165,6 +190,7 @@ class StreamExecutor:
         self._converter = converter
         self._preprocessor = preprocessor
         self._stream_modes = STREAM_MODES if streaming else WHOLE_STREAM_MODES
+        self._entrypoint = entrypoint_node(compiled_graph)
         self._outbox: Any = None
         self._structured_response: Any = None
         self._breakpoint = False
@@ -219,11 +245,19 @@ class StreamExecutor:
 
                 # An empty namespace is the graph itself; a subgraph's names the
                 # nodes that lead to it.
+                returned = None
                 if event_type == "updates" and not namespace:
-                    self._track_updates(event_data)
+                    returned = self._returned_value(event_data)
+                    if returned is None:
+                        self._track_updates(event_data)
 
                 if self._preprocessor:
                     self._preprocessor.process(event_type, event_data)
+
+                if returned is not None:
+                    for a2a_event in returned:
+                        yield a2a_event
+                    continue
 
                 if namespace and event_type in ("updates", "values"):
                     continue
@@ -239,6 +273,25 @@ class StreamExecutor:
             for event in self._converter.flush_graph_messages():
                 yield event
             raise
+
+    def _returned_value(self, updates: Any) -> Optional[list[AgentEvent]]:
+        """Read what an ``@entrypoint`` returned, or None when the update is to be read as a state write.
+
+        Text and an ``AIMessage`` become the run's reply through the
+        converter; any other value that is not None, and not a dict of state
+        keys, becomes the structured response. Both give the events to send,
+        which may be none.
+        """
+        if self._entrypoint is None or not isinstance(updates, dict) or self._entrypoint not in updates:
+            return None
+        value = updates[self._entrypoint]
+        if isinstance(value, dict) and any(key in value for key in STATE_KEYS):
+            return None
+        if isinstance(value, (str, AIMessage)):
+            return self._converter.returned_reply(value)
+        if value is not None:
+            self._structured_response = value
+        return []
 
     def _track_updates(self, updates: Any) -> None:
         """Remember an `a2a_outbox` or a `structured_response` written by a node in this cycle, and a breakpoint.

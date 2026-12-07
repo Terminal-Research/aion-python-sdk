@@ -8,7 +8,7 @@ Installed with `pip install "aionto-sdk[langgraph-server]"`, which also brings `
 
 ## Setup
 
-Point an agent in `aion.yaml` at the graph. Nothing declares the framework: the path must resolve to a `StateGraph` instance, a compiled `Pregel`, or a callable that returns one, and the adapter claims what it recognises. The callable may be an `async def`: the server awaits it once at startup, on its own event loop, so a factory can load MCP tools or open a connection while it builds the graph:
+Point an agent in `aion.yaml` at the graph. Nothing declares the framework: the path must resolve to a `StateGraph` instance, a compiled `Pregel` (an `@entrypoint` of the Functional API is one), or a callable that returns one, and the adapter claims what it recognises. The callable may be an `async def`: the server awaits it once at startup, on its own event loop, so a factory can load MCP tools or open a connection while it builds the graph:
 
 ```yaml
 aion:
@@ -161,6 +161,32 @@ agent = create_agent(model, tools=[get_weather], response_format=Forecast)
 How the model answers in the schema decides what else the client sees. With `ToolStrategy` the model calls the schema's tool; that call and the `ToolMessage` closing it are not sent, so the artifact is the whole answer. With `ProviderStrategy` the model's text is the JSON itself, and it streams as `aion:stream-delta` as any answer does: the task holds both, the text for a reader and the object for code. A schema passed as it is lets LangChain choose by the model: `ProviderStrategy` for a model with structured output of its own, `ToolStrategy` otherwise. The artifact is a result of the task, so a task with one gets no `aion:assistant-answer`.
 
 The server reads the value the way it reads `a2a_outbox`: from what a node of the parent graph wrote during the run, never from the checkpoint, which keeps it across turns. Each turn that produces an object sends its own. A graph of your own that writes `structured_response` sends it the same way, so keep a value meant for the graph alone under another key. An agent that runs as a node of a larger graph hands its object over only if the parent's state has the key. A run that writes an `a2a_outbox` answers with the outbox, and the structured response is not sent.
+
+---
+
+## Outbound — what an `@entrypoint` returns
+
+An agent written with LangGraph's Functional API is the `Pregel` an `@entrypoint` builds, and the path in `aion.yaml` names it as it names any graph. It gets the turn's input as a graph does, `{"messages": [HumanMessage(...)]}`, and the value it returns - the `value` of an `entrypoint.final` - is the turn's answer, read by the rule an ADK `Workflow`'s output follows:
+
+- text or an `AIMessage` is the reply: the task's answer and its history, whether the agent streams or not;
+- a dict that holds `messages`, `a2a_outbox` or `structured_response` is read as a node's write to the graph's state, as described above;
+- `None` adds nothing: the task's answer is the last message the run sent, and a run that sent none completes without one;
+- any other value - a dict of other keys, a list, a Pydantic model - is the run's `structured_response` artifact.
+
+```python
+from langgraph.func import entrypoint, task
+
+@task
+def answer(messages):
+    return model.invoke(messages)
+
+@entrypoint()
+def support(inputs):
+    reply = answer(inputs["messages"]).result()
+    return reply.text  # the reply
+```
+
+A model a `@task` calls streams as any model call does. Its answer then reaches the client once, as the stream: what the entrypoint returns is written to the task's history as the answer of the latest section the run streamed - a returned `AIMessage` by its id - without being sent again, as a node's write to `messages` is. A returned text that differs from the streamed one is what the history keeps. An agent that does not stream sends the returned value as a message.
 
 ---
 
@@ -323,6 +349,7 @@ aion.server
         │   ├── StreamExecutor     — calls graph.astream(), yields A2A events
         │   ├── EventConverter     — maps LangGraph events → A2A protocol events
         │   └── ResultHandler      — produces result events from a2a_outbox or structured_response
+        │                            (an @entrypoint's returned value is read by StreamExecutor)
         ├── CheckpointerFactory    — creates PostgreSQL or memory checkpointer
         ├── StoreFactory           — creates PostgreSQL or memory store, kept apart per agent and owner (OwnerScopedStore)
         └── Converters             — bidirectional A2A ↔ LangChain content block conversion

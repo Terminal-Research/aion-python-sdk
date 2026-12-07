@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-316 scenarios in 58 files, 711 runs across 2 frameworks: 647 run, 63 skipped, 1 independent of the framework.
+321 scenarios in 59 files, 721 runs across 2 frameworks: 652 run, 68 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -55,6 +55,7 @@ Features a framework's native agent does not have; a native scenario driving one
 | adk | `store` | ADK has no LangGraph store; its memory across conversations is the memory service, which the `memory-service` scenarios drive |
 | langgraph | `app` | LangGraph has no App that holds a graph with plugins; a graph is compiled with what it runs with |
 | langgraph | `workflow` | LangGraph has no ADK Workflow; a LangGraph graph is a workflow of its own, which every other scenario serves |
+| adk | `entrypoint` | ADK has no Functional API; the agent that ends with a value of its own is a Workflow, which the `workflow` scenarios drive |
 | langgraph | `memory-service` | LangGraph has no memory service; its memory across conversations is the store, which the `store` scenarios drive |
 
 Features a framework gained inside the range the SDK allows; a native scenario driving one runs where the server has that release or a newer one and `skip`s on an older one, such as the oldest releases `make tests-floors` installs:
@@ -94,7 +95,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 91 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 96 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -576,6 +577,18 @@ A native agent served by two instances over one database.
 |---|---|---|---|---|---|
 | [A conversation begun on one instance continues on the other](native/test_distributed.py#L51 "test_a_conversation_begun_on_one_instance_continues_on_the_other") | `native`, `distributed` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [A tool paused on one instance resumes on the other](native/test_distributed.py#L64 "test_a_tool_paused_on_one_instance_resumes_on_the_other") | `native`, `distributed` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+
+### `tests/scenarios/native/test_entrypoint.py`
+
+A LangGraph Functional API agent: the value its ``@entrypoint`` returns is the answer.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [Returned text is the reply](native/test_entrypoint.py#L44 "test_returned_text_is_the_reply") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The value of entrypoint final is the reply](native/test_entrypoint.py#L54 "test_the_value_of_entrypoint_final_is_the_reply") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [Any other value is the structured response](native/test_entrypoint.py#L60 "test_any_other_value_is_the_structured_response") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [None completes without an answer](native/test_entrypoint.py#L72 "test_none_completes_without_an_answer") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A reply streamed in a task is sent once and kept in the history](native/test_entrypoint.py#L80 "test_a_reply_streamed_in_a_task_is_sent_once_and_kept_in_the_history") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
 
 ### `tests/scenarios/native/test_failure_and_cancel.py`
 
