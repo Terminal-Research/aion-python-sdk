@@ -31,8 +31,10 @@ Retry a completed upload with its original bytes. Changed contents return HTTP 4
 ### `aion skills`
 
 `aion skills install <skill> --agent codex` installs a workspace catalog
-release in the current project. Use `aion skills update` to update installed
-release IDs. The command uses your active Python login's workspace. If you set `AION_USER_API_KEY`,
+release in the current project. For Google Antigravity, use `--agent antigravity`
+to install in `.agents/skills/`, or add `--global` to install in
+`~/.gemini/config/skills/`. Use `aion skills update` to update installed
+releases. The command uses your active Python login's workspace. If you set `AION_USER_API_KEY`,
 it uses the workspace that issued the key. Python uses the same verified archive installer and records as
 the standalone npm CLI. See [`aion skills`](https://docs.aion.to/sdk/python/commands/skills) for every option.
 

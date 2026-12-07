@@ -154,14 +154,11 @@ def _file_inlining_chat_openai(chat_openai: Optional[type] = None) -> type:
         call's callbacks: the others fail before their first chunk, and a
         request that checks one file alone is made without callbacks.
 
-        Every request is streamed: Aion's model service answers every
-        request with a stream, a request without one included, and
-        ``ChatOpenAI`` cannot read that as the answer to a call without one.
-        A call without a stream (``invoke`` outside a run that streams the
-        graph's messages, a model with ``disable_streaming``) reads the
-        stream to its end and returns the one answer it makes
-        (``_generate_from_stream``); its callbacks see the answer, not its
-        chunks.
+        Every model request uses a stream and sets ``Accept: text/event-stream``,
+        even when the caller supplies another value. A call without a stream
+        (``invoke`` outside a run that streams the graph's messages, or a model
+        with ``disable_streaming``) reads the stream to its end and returns one
+        answer (``_generate_from_stream``). Its callbacks see the assembled answer.
 
         A call without ``await`` belongs in synchronous code, which LangGraph
         runs in a worker thread. Made on the turn's event loop - ``invoke``
@@ -170,6 +167,16 @@ def _file_inlining_chat_openai(chat_openai: Optional[type] = None) -> type:
         message with a file to read fails the task at once
         (``inline_files_sync``).
         """
+
+        def _get_request_payload(self, input_, *, stop=None, **kwargs):
+            payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+            if payload.get("stream"):
+                headers = payload.get("extra_headers") or {}
+                payload["extra_headers"] = {
+                    **{key: value for key, value in headers.items() if key.lower() != "accept"},
+                    "Accept": "text/event-stream",
+                }
+            return payload
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             if _inner_call.get():

@@ -72,11 +72,12 @@ aio run --agent @team-agent --response-mode a2a "Hello"    # raw A2A JSON
 
 The reply goes to standard output and progress to standard error.
 
-## Add skills to Codex, Claude Code or Deep Agents
+## Add skills to Codex, Claude Code, Deep Agents or Google Antigravity
 
 ```bash
 aio skills install <skill> -a codex -a claude-code   # into the current project
 aio skills install <skill> -a claude-code -g         # for your user
+aio skills install <skill> -a antigravity -g         # into ~/.gemini/config/skills/
 aio skills update                                    # update the installed skills
 ```
 
@@ -90,6 +91,7 @@ Name a skill by its catalog name or ID.
 | `AION_CHAT_HISTORY=0` | Keeps no history of what you send in `aio chat`. |
 | `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
 | `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
+| `AION_ANTIGRAVITY_SKILLS_DIR` | Override Antigravity's skills directory for project or global installs. |
 
 ## Documentation
 

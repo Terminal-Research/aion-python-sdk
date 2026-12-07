@@ -82,6 +82,7 @@ class TestACallWithoutAStream:
 
         assert _model(service).invoke("What is 2+2?").content == "ok"
         assert [request["stream"] for request in service.requests] == [True]
+        assert service.requests[0]["headers"].get_list("Accept") == ["text/event-stream"]
 
     async def test_a_graph_run_that_does_not_stream_its_messages(self) -> None:
         service = AionModelService()
@@ -113,13 +114,19 @@ class TestACallWithoutAStream:
 
         assert [(call["name"], call["args"]) for call in answer.tool_calls] == [("add", {"a": 2, "b": 2})]
 
-    async def test_structured_output(self) -> None:
+    async def test_structured_output_with_a_json_only_accept_header(self) -> None:
         class Answer(BaseModel):
             value: int
 
         service = AionModelService(answers=[text(json.dumps({"value": 4}))])
 
-        assert await _model(service).with_structured_output(Answer).ainvoke("What is 2+2?") == Answer(value=4)
+        model = _model(service, streaming=False, model_kwargs={"extra_headers": {"Accept": "application/json"}})
+
+        assert await model.with_structured_output(Answer, method="json_schema").ainvoke("What is 2+2?") == Answer(value=4)
+        request, = service.requests
+        assert request["stream"] is True
+        assert request["headers"].get_list("Accept") == ["text/event-stream"]
+        assert request["headers"]["Content-Type"] == "application/json"
 
     async def test_the_refused_file_is_left_out(self) -> None:
         service = AionModelService()
@@ -145,9 +152,14 @@ class TestARefusalInTheStream:
     def test_a_synchronous_streamed_call_too(self) -> None:
         service = AionModelService()
 
-        chunks = list(_model(service).stream(_question(REPORT, DATA)))
+        chunks = list(_model(service).stream(
+            _question(REPORT, DATA), extra_headers={"aCcEpT": "application/json", "X-Request-ID": "test-id"}
+        ))
 
         assert "".join(str(chunk.content) for chunk in chunks) == "ok"
+        for request in service.requests:
+            assert request["headers"].get_list("Accept") == ["text/event-stream"]
+            assert request["headers"]["X-Request-ID"] == "test-id"
         assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
 
     async def test_each_file_is_checked_alone_with_a_stream_and_the_one_taken_stays(self) -> None:

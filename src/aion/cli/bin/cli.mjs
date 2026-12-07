@@ -64462,7 +64462,7 @@ async function runHeadless(options2, dependencies = {}) {
 }
 
 // src/skills/commands.ts
-import { existsSync as existsSync2 } from "fs";
+import { existsSync as existsSync2, statSync as statSync3 } from "fs";
 import os5 from "os";
 import path7 from "path";
 import { parseArgs as parseArgs2, stripVTControlCharacters as stripVTControlCharacters4 } from "util";
@@ -65203,7 +65203,7 @@ import { randomUUID as randomUUID7 } from "crypto";
 import { promises as fs3, realpathSync } from "fs";
 import os4 from "os";
 import path6 from "path";
-var hosts = ["codex", "claude-code", "deepagents"];
+var hosts = ["codex", "claude-code", "deepagents", "antigravity"];
 function missing(error) {
   return error.code === "ENOENT";
 }
@@ -65252,7 +65252,8 @@ function canonicalDirectory(directory) {
     return realpathSync(directory);
   } catch (error) {
     const parent = path6.dirname(directory);
-    if (!missing(error) || parent === directory) throw error;
+    const code = error.code;
+    if (parent === directory || code !== "ENOENT" && code !== "ENOTDIR" && code !== "EACCES") throw error;
     return path6.join(canonicalDirectory(parent), path6.basename(directory));
   }
 }
@@ -65287,7 +65288,11 @@ function destinations(global2) {
       process.env.AION_CLAUDE_CODE_SKILLS_DIR,
       global2 && process.env.CLAUDE_CONFIG_DIR ? path6.join(process.env.CLAUDE_CONFIG_DIR, "skills") : path6.join(base, ".claude", "skills")
     ),
-    deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared)
+    deepagents: configured(process.env.AION_DEEPAGENTS_SKILLS_DIR, shared),
+    antigravity: configured(
+      process.env.AION_ANTIGRAVITY_SKILLS_DIR,
+      global2 ? path6.join(base, ".gemini", "config", "skills") : shared
+    )
   };
 }
 var Installations = class {
@@ -65527,7 +65532,7 @@ var Installations = class {
 var help = `skills install <catalog-id-or-name> [options]
 skills update [installed-id-or-name] [options]
 
-  -a, --agent HOST    Repeat for codex, claude-code, deepagents, or select '*' for all.
+  -a, --agent HOST    Repeat for ${hosts.join(", ")}, or select '*' for all.
   -g, --global        Install to user directories. The default is the current project.
   -y, --yes           Skip routine prompts. Occupied unmanaged paths still require --force.
       --copy          Make independent copies in distinct directories.
@@ -65573,6 +65578,15 @@ function parseHosts(raw) {
 }
 async function chooseHosts(local, yes) {
   const detected = hosts.filter((h) => {
+    if (h === "antigravity") {
+      const gemini = path7.join(os5.homedir(), ".gemini");
+      return [
+        process.env.AION_ANTIGRAVITY_SKILLS_DIR,
+        path7.join(gemini, "config", "skills"),
+        path7.join(gemini, "antigravity"),
+        path7.join(gemini, "antigravity-cli")
+      ].some((dir) => dir && existsSync2(dir) && statSync3(dir, { throwIfNoEntry: false })?.isDirectory());
+    }
     const marker = { codex: ".codex", "claude-code": ".claude", deepagents: ".deepagents" }[h];
     return [local.dirs[h], path7.join(process.cwd(), marker), path7.join(os5.homedir(), marker)].some((p) => existsSync2(p));
   });
