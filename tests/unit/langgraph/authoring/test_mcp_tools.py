@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.abc
+import sys
 from types import SimpleNamespace
 
+import pytest
 
 from aion.api.control_plane import (
     AION_PRINCIPAL_SELECTOR_HEADER,
@@ -12,7 +15,9 @@ from aion.api.control_plane import (
     CapabilitySubject,
     RuntimeCapabilityReference,
 )
+from aion.core.exceptions import MissingOptionalDependency
 from aion.langgraph.authoring.mcp import (
+    aion_langgraph_mcp_client,
     aion_langgraph_mcp_server_config_sync,
     load_aion_mcp_tools,
 )
@@ -150,3 +155,79 @@ async def test_load_aion_mcp_tools_uses_client_factory() -> None:
 
     assert tools == ["tool-a", "tool-b"]
     assert "aion_metatools" in captured["config"]
+
+
+class _Uninstalled(importlib.abc.MetaPathFinder):
+    """Import finder that reports a package as not installed."""
+
+    def __init__(self, package: str) -> None:
+        self.package = package
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == self.package or fullname.startswith(f"{self.package}."):
+            raise ModuleNotFoundError(
+                f"No module named {self.package!r}", name=self.package
+            )
+        return None
+
+
+def uninstall(monkeypatch: pytest.MonkeyPatch, package: str) -> None:
+    """Make ``package`` import as if it were not installed, for one test."""
+    for name in [n for n in sys.modules if n == package or n.startswith(f"{package}.")]:
+        monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setattr(sys, "meta_path", [_Uninstalled(package), *sys.meta_path])
+
+
+async def test_load_aion_mcp_tools_names_both_failures_when_no_mcp_library_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify the error shows why each MCP library failed and what to install."""
+    monkeypatch.setitem(sys.modules, "langchain_mcp_adapters.client", None)
+    monkeypatch.setitem(sys.modules, "langchain.mcp", None)
+
+    with pytest.raises(MissingOptionalDependency) as raised:
+        await load_aion_mcp_tools(
+            capability_references=[CapabilityReference.global_mcp()],
+            jwt_manager=FakeAsyncTokenManager(),
+            base_url="https://api.example.test",
+        )
+
+    message = str(raised.value)
+    assert "langchain-mcp-adapters: import of langchain_mcp_adapters.client" in message
+    assert "langchain.mcp: import of langchain.mcp" in message
+    assert 'pip install "langchain[mcp]>=1.4"  # mcp 2' in message
+
+
+async def test_load_aion_mcp_tools_asks_for_the_extra_without_the_adapters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify a missing LangGraph extra is reported as one."""
+    uninstall(monkeypatch, "langchain_mcp_adapters")
+    monkeypatch.setitem(sys.modules, "langchain.mcp", None)
+
+    with pytest.raises(MissingOptionalDependency) as raised:
+        await load_aion_mcp_tools(
+            capability_references=[CapabilityReference.global_mcp()],
+            jwt_manager=FakeAsyncTokenManager(),
+            base_url="https://api.example.test",
+        )
+
+    assert 'pip install "aionto-sdk[langgraph-authoring]"' in str(raised.value)
+
+
+def test_mcp_client_points_to_load_aion_mcp_tools_when_the_adapters_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify the adapter-only client explains the mcp 2 alternative."""
+    monkeypatch.setitem(sys.modules, "langchain_mcp_adapters.client", None)
+
+    with pytest.raises(MissingOptionalDependency) as raised:
+        aion_langgraph_mcp_client(
+            capability_references=[CapabilityReference.global_mcp()],
+            jwt_manager=FakeSyncTokenManager(),
+            base_url="https://api.example.test",
+        )
+
+    message = str(raised.value)
+    assert "MultiServerMCPClient needs langchain-mcp-adapters" in message
+    assert "load_aion_mcp_tools loads the tools through langchain.mcp" in message

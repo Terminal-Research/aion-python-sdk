@@ -276,6 +276,31 @@ jobs:
       - name: Run the scenarios against the oldest allowed dependencies
         run: make tests-floors-scenarios
 
+  mcp2:
+    name: LangGraph MCP on mcp 2
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Every other job resolves mcp 1, because langchain-mcp-adapters, which
+    # the LangGraph extras install, caps it below 2. LangChain's MCP for mcp 2
+    # is langchain.mcp (langchain 1.4+ with its `mcp` extra), and the SDK's
+    # LangGraph MCP helpers use it when the adapters do not import.
+    # `make tests-mcp2` builds `.venv-mcp2` with it and runs the LangGraph
+    # authoring and MCP unit tests there; Python and uv are the whole setup.
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Run the LangGraph MCP tests with mcp 2
+        run: make tests-mcp2
+
   # The one check branch protection should require. It runs even when a job
   # above fails or is cancelled, because a skipped required check can count as
   # passed. No test group may be skipped in this full gate.
@@ -290,6 +315,7 @@ jobs:
       - scenarios-persistence
       - scenarios-distributed
       - floors
+      - mcp2
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

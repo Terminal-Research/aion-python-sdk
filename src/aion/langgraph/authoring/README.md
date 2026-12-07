@@ -91,8 +91,17 @@ tools = await load_aion_mcp_tools(
 )
 ```
 
-The helper builds LangChain `MultiServerMCPClient` configuration with Aion
-Version bearer auth and callback attribution from the current runtime context.
+The helper connects with Aion Version bearer auth and callback attribution
+from the current runtime context, through whichever LangChain MCP library the
+environment can import. `langchain-mcp-adapters` (`MultiServerMCPClient`),
+which the LangGraph extras install, works with `mcp` below 2. With `mcp` 2 it
+cannot import, and the helper uses `langchain.mcp` (`MCPAdapter`) instead,
+which comes with langchain 1.4 or later as `langchain[mcp]`; the tools keep the
+names the MCP servers give them either way. When neither imports, the error
+names each failure and what to install.
+`aion_langgraph_mcp_client` and the server-config helpers produce a
+`MultiServerMCPClient` and its configuration, so they need
+`langchain-mcp-adapters` and `mcp` below 2.
 Use `capability_references` for the SDK-level subject + kind + key shape, such
 as the subjectless global metatools MCP server. Use
 `runtime_capability_references` when the subject must be resolved from the

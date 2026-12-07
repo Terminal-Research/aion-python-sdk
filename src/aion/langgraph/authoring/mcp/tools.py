@@ -1,7 +1,22 @@
-"""LangGraph helpers for loading Aion MCP tools at runtime."""
+"""LangGraph helpers for loading Aion MCP tools at runtime.
+
+LangChain reaches MCP servers through one of two libraries, and which one an
+environment can import depends on the ``mcp`` release installed:
+
+* ``langchain-mcp-adapters`` (``MultiServerMCPClient``) works with mcp below 2.
+  The LangGraph extras install it. Importing it next to mcp 2 fails.
+* ``langchain.mcp`` (``MCPAdapter``), in langchain 1.4 and later with the
+  ``mcp`` extra, is built on FastMCP and requires mcp 2.
+
+:func:`load_aion_mcp_tools` uses whichever of the two imports, so a project may
+hold either mcp generation. The client and config helpers return
+``MultiServerMCPClient`` objects and configuration, so they need
+``langchain-mcp-adapters`` and therefore mcp below 2.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
@@ -11,6 +26,10 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.callback_errors import reraise_callback_error
+from aion.core.utils.optional_deps import (
+    MissingOptionalDependency,
+    missing_extra_error,
+)
 from aion.mcp import (
     AionMcpEndpoint,
     aion_mcp_endpoint,
@@ -18,12 +37,16 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
+from aion.mcp.endpoints import aion_mcp_http_client
 
 if TYPE_CHECKING:
     from aion.core.runtime.context.models import AionRuntimeContext
 
 ClientFactory = Callable[[dict[str, dict[str, Any]]], Any]
 """Factory that creates a LangChain MCP client from server config."""
+
+_FEATURE = "Aion LangGraph MCP helpers"
+_EXTRA = "langgraph-authoring"
 
 
 @dataclass(frozen=True)
@@ -101,10 +124,11 @@ class AionLangGraphMcpResolver:
             context: Optional Aion runtime context. Required when runtime
                 capability references are configured.
             client_factory: Optional test or customization hook for creating
-                the MCP client.
+                the MCP client from a ``MultiServerMCPClient`` config.
 
         Returns:
-            LangChain-compatible tools returned by ``MultiServerMCPClient``.
+            LangChain-compatible tools; see :func:`load_aion_mcp_tools` for
+            the MCP library that loads them.
         """
         return await load_aion_mcp_tools(
             context,
@@ -225,6 +249,10 @@ def aion_langgraph_mcp_client(
 ) -> Any:
     """Create a LangChain ``MultiServerMCPClient`` for Aion endpoints.
 
+    ``MultiServerMCPClient`` comes from ``langchain-mcp-adapters``, which works
+    with mcp below 2. With mcp 2 installed, use :func:`load_aion_mcp_tools`,
+    which loads the tools through ``langchain.mcp``.
+
     Args:
         context: Optional Aion runtime context. Required when runtime
             capability references are supplied.
@@ -242,6 +270,10 @@ def aion_langgraph_mcp_client(
 
     Returns:
         A LangChain MCP client instance.
+
+    Raises:
+        MissingOptionalDependency: ``langchain-mcp-adapters`` is not installed,
+            or fails to import, as it does next to mcp 2.
     """
     config = aion_langgraph_mcp_server_config_sync(
         context,
@@ -265,6 +297,13 @@ async def load_aion_mcp_tools(
 ) -> list[Any]:
     """Load LangChain tools from Aion MCP endpoints.
 
+    The tools come from ``langchain-mcp-adapters``' ``MultiServerMCPClient``
+    when it imports (mcp below 2), and otherwise from ``langchain.mcp``'s
+    ``MCPAdapter`` (langchain 1.4 or later with mcp 2). Both connect through
+    :func:`aion.mcp.endpoints.aion_mcp_http_client`, so a missing daemon
+    identity raises :class:`aion.core.exceptions.AionDaemonIdentityRequired`
+    either way.
+
     Args:
         context: Optional Aion runtime context. Required when runtime
             capability references are supplied.
@@ -278,25 +317,85 @@ async def load_aion_mcp_tools(
         jwt_manager: Optional async JWT manager.
         base_url: Optional Aion API base URL.
         client_factory: Optional test or customization hook for creating the
-            MCP client.
+            MCP client from a ``MultiServerMCPClient`` config. When given, it
+            is used whichever MCP library is installed.
 
     Returns:
-        LangChain-compatible tools returned by ``MultiServerMCPClient``.
+        LangChain-compatible tools.
+
+    Raises:
+        MissingOptionalDependency: Neither MCP library imports. The message
+            names each import failure and what to install.
     """
-    config = await aion_langgraph_mcp_server_config(
+    endpoints = await _endpoints(
         context,
         capability_references=capability_references,
         runtime_capability_references=runtime_capability_references,
         jwt_manager=jwt_manager,
         base_url=base_url,
     )
-    factory = client_factory or _default_multi_server_client
-    client = factory(config)
+    if client_factory is not None:
+        return await _get_tools(client_factory(_multi_server_config(endpoints)))
+    try:
+        from langchain_mcp_adapters.client import MultiServerMCPClient
+    except ImportError as adapters_error:
+        return await _load_tools_with_langchain_mcp(endpoints, adapters_error)
+    return await _get_tools(MultiServerMCPClient(_multi_server_config(endpoints)))
+
+
+async def _get_tools(client: Any) -> list[Any]:
     try:
         return await client.get_tools()
     except Exception as error:
         reraise_callback_error(error)
         raise
+
+
+async def _load_tools_with_langchain_mcp(
+    endpoints: list[AionMcpEndpoint],
+    adapters_error: ImportError,
+) -> list[Any]:
+    """Load tools through ``langchain.mcp``, the MCP library for mcp 2.
+
+    Each endpoint becomes a FastMCP client over streamable HTTP with the same
+    URL, headers and HTTP client the ``MultiServerMCPClient`` config carries,
+    and gets an ``MCPAdapter`` of its own. A FastMCP ``ClientGroup`` would
+    prefix every tool name with its server's name; one adapter per endpoint
+    keeps the names the MCP servers give, as ``MultiServerMCPClient`` does.
+    The endpoints load concurrently and their tools follow the endpoint order.
+    The tools keep their adapter's client and stay callable after loading.
+    """
+    try:
+        from langchain_core._api import suppress_langchain_beta_warning
+
+        # langchain.mcp warns on import that its API is in beta. The SDK chose
+        # the module here, not the agent author, so the warning is not theirs.
+        with suppress_langchain_beta_warning():
+            from langchain.mcp import MCPAdapter
+        from fastmcp import Client
+        from fastmcp.client.transports import StreamableHttpTransport
+    except ImportError as langchain_mcp_error:
+        raise _no_mcp_library_error(
+            adapters_error, langchain_mcp_error
+        ) from langchain_mcp_error
+    adapters = [
+        MCPAdapter(
+            Client(
+                StreamableHttpTransport(
+                    endpoint.url,
+                    headers=dict(endpoint.headers),
+                    httpx_client_factory=aion_mcp_http_client,
+                )
+            )
+        )
+        for endpoint in endpoints
+    ]
+    try:
+        loaded = await asyncio.gather(*(adapter.list_tools() for adapter in adapters))
+    except Exception as error:
+        reraise_callback_error(error)
+        raise
+    return [tool for tools in loaded for tool in tools]
 
 
 async def _endpoints(
@@ -374,10 +473,49 @@ def _default_multi_server_client(config: dict[str, dict[str, Any]]) -> Any:
     try:
         from langchain_mcp_adapters.client import MultiServerMCPClient
     except ImportError as exc:
-        raise ImportError(
-            "Aion LangGraph MCP helpers require langchain-mcp-adapters."
+        if _not_installed(exc):
+            raise missing_extra_error(_FEATURE, _EXTRA, exc) from exc
+        raise MissingOptionalDependency(
+            f"MultiServerMCPClient needs langchain-mcp-adapters, which failed "
+            f"to import: {exc}\n"
+            "langchain-mcp-adapters works with mcp below 2. With mcp 2, "
+            "load_aion_mcp_tools loads the tools through langchain.mcp "
+            "(langchain 1.4 or later).",
+            name=exc.name,
         ) from exc
     return MultiServerMCPClient(config)
+
+
+def _not_installed(adapters_error: ImportError) -> bool:
+    return (
+        isinstance(adapters_error, ModuleNotFoundError)
+        and adapters_error.name == "langchain_mcp_adapters"
+    )
+
+
+def _no_mcp_library_error(
+    adapters_error: ImportError,
+    langchain_mcp_error: ImportError,
+) -> MissingOptionalDependency:
+    """Explain why neither MCP library loads, and what to install.
+
+    Without ``langchain-mcp-adapters`` the LangGraph extra itself is missing.
+    Otherwise the adapters are installed but cannot import, which happens next
+    to mcp 2, and ``langchain.mcp`` is what that mcp needs.
+    """
+    if _not_installed(adapters_error):
+        return missing_extra_error(_FEATURE, _EXTRA, adapters_error)
+    return MissingOptionalDependency(
+        f"{_FEATURE} found no MCP library that imports:\n"
+        f"  langchain-mcp-adapters: {adapters_error}\n"
+        f"  langchain.mcp: {langchain_mcp_error}\n"
+        "langchain-mcp-adapters works with mcp below 2; langchain.mcp "
+        "(langchain 1.4 or later) works with mcp 2. Install the one that "
+        "matches your mcp:\n"
+        '  pip install "langchain[mcp]>=1.4"  # mcp 2\n'
+        '  pip install "mcp<2"                # mcp 1, langchain-mcp-adapters',
+        name=langchain_mcp_error.name,
+    )
 
 
 __all__ = [

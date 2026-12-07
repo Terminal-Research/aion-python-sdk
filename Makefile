@@ -26,7 +26,7 @@ POSTGRES_TEST_URL_IS_EXTERNAL := $(filter environment command line,$(origin POST
 
 .PHONY: help tests tests-unit tests-integration tests-full tests-scenarios tests-scenarios-persistence \
 	tests-scenarios-pg tests-scenarios-distributed \
-	tests-scenarios-dist tests-floors tests-floors-scenarios tests-unit-python tests-unit-versions scenarios-matrix lint-imports release-prepare release-check release check-env chat-bundle-check tests-chat chat-pack-check \
+	tests-scenarios-dist tests-floors tests-floors-scenarios tests-mcp2 tests-unit-python tests-unit-versions scenarios-matrix lint-imports release-prepare release-check release check-env chat-bundle-check tests-chat chat-pack-check \
 	dist-build dist-check dist-smoke pg-test-up pg-test-down
 
 # `make help` lists targets in file order, under the `##@` heading above them.
@@ -229,7 +229,7 @@ tests-scenarios-distributed: ## Run the distributed scenarios against a real dat
 
 # Everything the repository tests, in one run: what CI checks on a pull
 # request - the unit suite on every TEST_PYTHONS version and at the oldest
-# allowed dependencies, the layer contract, the scenario matrix, integration
+# allowed dependencies, the LangGraph MCP helpers on mcp 2, the layer contract, the scenario matrix, integration
 # and every scenario group, the build and the packaging contract - followed by
 # what the release workflow adds before an upload: clean installs of the built
 # files and the scenarios against the wheel. The quick groups go first, so a
@@ -247,6 +247,7 @@ tests-full: ## Run every test and check of CI and the release workflow
 	$(MAKE) tests-unit-versions TEST_PATHS= ARGS=
 	$(MAKE) tests-floors ARGS=
 	$(MAKE) tests-floors-scenarios TAGS= FRAMEWORK= ARGS=
+	$(MAKE) tests-mcp2 ARGS=
 	$(MAKE) tests-integration TEST_PATHS= ARGS=
 	$(MAKE) tests-scenarios TAGS= FRAMEWORK= ARGS=
 	$(MAKE) tests-scenarios-persistence FRAMEWORK= ARGS=
@@ -384,6 +385,34 @@ tests-floors-scenarios: ## Run the scenarios in the .venv-floors tests-floors bu
 		exit 2; \
 	}
 	$(FLOORS_PY) -m pytest tests/scenarios -m "$(SCENARIO_EXPR)" $(SCENARIO_XDIST) $(FRAMEWORK_FILTER) $(ARGS)
+
+# LangGraph's Aion MCP helpers on mcp 2. LangChain reaches MCP through
+# langchain-mcp-adapters, which the LangGraph extras install and which works
+# with mcp below 2, or through langchain.mcp (langchain 1.4+ with its `mcp`
+# extra), which is built on FastMCP and requires mcp 2. The development
+# environment and every other job hold mcp 1, so this one builds
+# `.venv-mcp2` with `langchain[mcp]` beside the LangGraph extra and runs the
+# LangGraph authoring and MCP unit tests there, against a real FastMCP server
+# on localhost. It fails before the tests when the resolution did not take
+# mcp 2, so the langchain.mcp tests cannot pass by being skipped.
+MCP2_PYTHON ?= 3.13
+MCP2_VENV := .venv-mcp2
+MCP2_PY := $(MCP2_VENV)/bin/python
+MCP2_UV_PIP = $(UV) pip install --python $(MCP2_PY)
+
+tests-mcp2: UV := $(DEV_UV)
+tests-mcp2: ## Install langchain[mcp] (mcp 2) in .venv-mcp2 and run the LangGraph MCP unit tests there
+	@test -n "$(UV)" || { \
+		echo "tests-mcp2 needs uv: run 'poetry install --with dev', or see https://docs.astral.sh/uv/getting-started/installation/" >&2; \
+		exit 2; \
+	}
+	$(UV) venv --clear --seed --python $(MCP2_PYTHON) $(MCP2_VENV)
+	$(MCP2_UV_PIP) packaging
+	$(MCP2_PY) ./scripts/packaging/floors.py --test-requirements > $(MCP2_VENV)/test-requirements.txt
+	$(MCP2_UV_PIP) -r $(MCP2_VENV)/test-requirements.txt
+	$(MCP2_UV_PIP) -e ".[langgraph-authoring]" "langchain[mcp]>=1.4"
+	$(MCP2_PY) -c 'import importlib.metadata as m, importlib.util as u, sys; v = m.version("mcp"); sys.exit(None if v.startswith("2.") and u.find_spec("fastmcp") else f"tests-mcp2 resolved mcp {v}; it needs mcp 2 with fastmcp")'
+	$(MCP2_PY) -m pytest -n $(UNIT_WORKERS) tests/unit/langgraph/authoring tests/unit/mcp $(ARGS)
 
 ##@ Distribution
 
