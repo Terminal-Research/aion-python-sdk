@@ -19,6 +19,7 @@ from aion.adk.authoring.invocation.event_metadata import (
     get_aion_routing,
     get_aion_user_metadata,
 )
+from aion.adk.server.constants import MODEL_ERROR_ANSWER_KEY
 from aion.adk.server.transformers import A2ATransformer
 from aion.core.a2a import ArtifactId, ArtifactName, question_metadata
 from aion.core.a2a.deltas import stream_delta_chunk, stream_delta_end, thinking_delta
@@ -68,6 +69,14 @@ class ADKToA2AEventConverter:
     the order the streams started. Each answer reaches the client whole, and
     the task keeps the section that ended last, as it does after model calls
     made one after another.
+
+    A model call that fails while it streams leaves its section unfinished.
+    The response an ``on_model_error_callback`` gives in its place comes as
+    the agent's next whole event, marked by the server's plugin
+    (``runner.ModelErrorAnswers``): it does not end that section as the
+    call's own whole response would, since it did not stream. The section
+    stays without the end mark, as one a failing model leaves, and the
+    response is a message.
     """
 
     def __init__(
@@ -115,7 +124,9 @@ class ADKToA2AEventConverter:
 
         An event that only reports an error (``error_code`` with no content)
         says nothing to the client: the turn's failure does. A section it
-        interrupted stays unfinished, as it does when the model raises.
+        interrupted stays unfinished, as it does when the model raises, and
+        as it does before the response an ``on_model_error_callback`` gives
+        in place of the call that streamed it.
         """
         if adk_event.partial and not adk_event.content:
             return []
@@ -128,6 +139,8 @@ class ADKToA2AEventConverter:
         if key in self._waiting:
             self._waiting[key].append(adk_event)
             return []
+        if not adk_event.partial and self._live == key and self._answers_failed_call(adk_event):
+            self._close_section(end_mark=False)
 
         held = self._live not in (None, key) and self._section_open and not self._section_ended
         if not adk_event.partial:
@@ -138,6 +151,11 @@ class ADKToA2AEventConverter:
         events = self._close_section() if self._live != key else []
         self._live = key
         return events + self._convert_partial(adk_event)
+
+    @staticmethod
+    def _answers_failed_call(adk_event: Event) -> bool:
+        """Whether the event is the response an ``on_model_error_callback`` gave in place of a failed model call."""
+        return bool((adk_event.custom_metadata or {}).get(MODEL_ERROR_ANSWER_KEY))
 
     @staticmethod
     def _is_beside_the_answer(adk_event: Event) -> bool:
@@ -206,16 +224,18 @@ class ADKToA2AEventConverter:
             routing=None if append else self._section_routing,
         )]
 
-    def _close_section(self) -> list[AgentEvent]:
+    def _close_section(self, *, end_mark: bool = True) -> list[AgentEvent]:
         """End the open section of ``aion:stream-delta`` with the end mark, if one is open.
 
         A section whose last chunk did not say so gets the mark
-        (``stream_delta_end``); its text is not sent again.
+        (``stream_delta_end``); its text is not sent again. Without
+        ``end_mark`` the section ends unfinished, as the section of a model
+        call that failed does.
         """
         self._live = None
         if not self._section_open:
             return []
-        owes_end = not self._section_ended
+        owes_end = end_mark and not self._section_ended
         self._section_open = False
         self._section_ended = False
         self._section_routing = None

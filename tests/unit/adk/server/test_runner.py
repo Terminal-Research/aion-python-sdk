@@ -38,6 +38,7 @@ from aion.adk.server.execution.runner import (
     WHOLE_RUN_CONFIG,
     AionRunner,
     MemoryOwnerUnavailableError,
+    ModelErrorAnswers,
     TurnMemoryService,
     TurnSessionService,
     build_runner,
@@ -76,11 +77,11 @@ def test_the_runner_keeps_artifacts_in_the_servers_service() -> None:
 
 
 def test_the_runner_is_given_no_other_service_or_plugin_of_adks_own() -> None:
-    """No credentials, no plugins, no cache or compaction, no sessions created on its own."""
+    """No credentials, no plugin but the server's own, no cache or compaction, no sessions created on its own."""
     runner = _runner()
 
     assert runner.credential_service is None
-    assert list(runner.plugin_manager.plugins) == []
+    assert [type(plugin) for plugin in runner.plugin_manager.plugins] == [ModelErrorAnswers]
     assert runner.context_cache_config is None
     assert runner.app.events_compaction_config is None
     assert runner.auto_create_session is False
@@ -134,7 +135,8 @@ def test_an_app_given_as_the_agent_runs_with_its_plugins_compaction_and_cache() 
     runner = build_runner(app, app_name="agent-1", session_service=InMemorySessionService(), artifact_service=None)
 
     assert runner.agent is app.root_agent
-    assert list(runner.plugin_manager.plugins) == [plugin]
+    assert [type(p) for p in runner.plugin_manager.plugins] == [ModelErrorAnswers, BasePlugin]
+    assert runner.plugin_manager.plugins[1] is plugin
     assert runner.app.events_compaction_config == compaction
     assert runner.context_cache_config == cache
     assert (runner.app_name, runner.app.name) == ("agent-1", APP_NAME)

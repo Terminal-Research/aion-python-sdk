@@ -15,6 +15,10 @@ The sub-agents of a ``ParallelAgent`` stream at once, each on a branch of its
 own, and their events arrive interleaved. The task has one streamed answer at
 a time, so the streams take turns: the one that started first goes out live,
 the other waits with all its events and follows as a section of its own.
+
+A model call that fails while it streams leaves its section unfinished. The
+response an ``on_model_error_callback`` gives in its place, which the server's
+plugin marks, is a message and does not end that section.
 """
 
 from __future__ import annotations
@@ -23,13 +27,19 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 from a2a.types import Role, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from google.adk.agents import LlmAgent
 from google.adk.events import Event
+from google.adk.models.base_llm import BaseLlm
+from google.adk.models.llm_response import LlmResponse
+from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from aion.adk.authoring.invocation import emit_thinking
+from aion.adk.server.constants import MODEL_ERROR_ANSWER_KEY
 from aion.adk.server.execution.adk_executor import ADKExecutor
 from aion.adk.server.execution.event_converter import ADKToA2AEventConverter
-from aion.adk.server.execution.stream_executor import ADKStreamResult
+from aion.adk.server.execution.runner import build_runner
+from aion.adk.server.execution.stream_executor import ADKStreamExecutor, ADKStreamResult
 from aion.core.a2a import ArtifactId
 from aion.server.agent.adapters.history import StateMessage
 
@@ -453,3 +463,98 @@ async def test_an_agent_left_waiting_goes_out_when_the_run_ends() -> None:
     events = await converter.finalize_stream()
 
     assert _deltas(events) == [("", True, True), ("right", False, False), ("", True, True)]
+
+
+ANSWERS_FAILED_CALL = {MODEL_ERROR_ANSWER_KEY: True}
+
+
+async def test_the_answer_given_in_place_of_a_failed_call_is_a_message_and_leaves_its_section_unfinished() -> None:
+    events = await _convert(
+        _text("Hel"),
+        _text("lo wo"),
+        _text("Sorry, try again.", partial=False, custom_metadata=ANSWERS_FAILED_CALL),
+    )
+
+    assert _deltas(events) == [("Hel", False, False), ("lo wo", True, False)]
+    assert _messages(events) == ["Sorry, try again."]
+    assert _replies(events) == []
+    [message] = [event.status.message for event in events if isinstance(event, TaskStatusUpdateEvent)]
+    assert not message.metadata
+
+
+async def test_an_agent_waiting_behind_a_failed_call_goes_out_after_the_answer_given_in_its_place() -> None:
+    answer = _of("left", "Sorry, try again.", partial=False)
+    answer.custom_metadata = ANSWERS_FAILED_CALL
+
+    events = await _convert(
+        _of("left", "Hel"),
+        _of("right", "right0 "),
+        answer,
+        _of("right", "right1"),
+        _of("right", "right0 right1", partial=False),
+    )
+
+    assert _deltas(events) == [
+        ("Hel", False, False),
+        ("right0 ", False, False),
+        ("right1", True, False),
+        ("", True, True),
+    ]
+    assert _messages(events) == ["Sorry, try again."]
+    assert _replies(events) == ["right0 right1"]
+
+
+async def test_a_waiting_agent_whose_call_failed_keeps_its_section_unfinished_when_its_turn_comes() -> None:
+    answer = _of("right", "Sorry, try again.", partial=False)
+    answer.custom_metadata = ANSWERS_FAILED_CALL
+
+    events = await _convert(
+        _of("left", "left0 "),
+        _of("right", "Hel"),
+        answer,
+        _of("left", "left0 ", partial=False),
+    )
+
+    assert _deltas(events) == [("left0 ", False, False), ("", True, True), ("Hel", False, False)]
+    assert _messages(events) == ["Sorry, try again."]
+    assert _replies(events) == ["left0 "]
+
+
+class _DropsMidStream(BaseLlm):
+    """Streams part of an answer and fails."""
+
+    model: str = "drops-mid-stream"
+
+    async def generate_content_async(self, llm_request, stream=False):
+        for piece in ("Hel", "lo wo"):
+            yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text=piece)]), partial=True)
+        raise ConnectionError("stream dropped")
+
+
+def _sorry(callback_context, llm_request, error) -> LlmResponse:
+    return LlmResponse(content=types.Content(role="model", parts=[types.Part(text="Sorry, try again.")]))
+
+
+async def test_a_real_run_sends_the_answer_an_on_model_error_callback_gives_as_a_message() -> None:
+    """ADK's Runner under the server's plugin: the answer is marked, in the session too."""
+    sessions = InMemorySessionService()
+    agent = LlmAgent(name="writer", model=_DropsMidStream(), on_model_error_callback=_sorry)
+    runner = build_runner(agent, app_name="agent-1", session_service=sessions, artifact_service=None)
+    converter = _converter()
+    session = await sessions.create_session(app_name="agent-1", user_id="user-1")
+
+    events = [
+        event
+        async for event in ADKStreamExecutor(runner, converter).execute(
+            user_id="user-1",
+            session_id=session.id,
+            new_message=types.Content(role="user", parts=[types.Part(text="hi")]),
+        )
+    ]
+    events += await converter.finalize_stream()
+
+    assert _deltas(events) == [("Hel", False, False), ("lo wo", True, False)]
+    assert _messages(events) == ["Sorry, try again."]
+    session = await sessions.get_session(app_name="agent-1", user_id="user-1", session_id=session.id)
+    [answer] = [event for event in session.events if event.author == "writer" and event.content]
+    assert answer.custom_metadata == ANSWERS_FAILED_CALL
