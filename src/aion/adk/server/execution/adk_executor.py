@@ -29,6 +29,7 @@ from aion.adk.server.session import SessionServiceFactory
 from aion.adk.server.transformers.a2a_to_adk import ADKTransformer
 from aion.server.a2a.replies import reply_mismatch
 from aion.server.a2a.utils import empty_input_warning, extract_input_preview
+from aion.server.agent.adapters.history import StateMessage
 from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
@@ -61,7 +62,7 @@ LONG_RUNNING_UNSUPPORTED = (
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 logger = logging.getLogger(__name__)
 

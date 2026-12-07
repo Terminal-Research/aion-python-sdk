@@ -118,7 +118,7 @@ async def test_nothing_arrives_after_the_failure(client: ScenarioClient) -> None
     assert stored_texts(after) == stored_texts(before)
 
 
-async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient, framework: Framework) -> None:
+async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient) -> None:
     """What the model had fully said arrived whole; the task keeps the section it failed in.
 
     The model says a sentence, calls a tool, and fails a few words into the
@@ -143,7 +143,7 @@ async def test_a_section_ended_before_the_failure_reached_the_client_whole(clien
     streamed = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
     assert streamed is not None and text_of_parts(streamed.parts) == "word0 word1 "
     texts = stored_texts(stored)
-    assert texts.count(WEATHER_PREAMBLE) == (1 if framework.commits_streamed_reply else 0)
+    assert texts.count(WEATHER_PREAMBLE) == 1
     assert not any(text.startswith("word") for text in texts)
 
 

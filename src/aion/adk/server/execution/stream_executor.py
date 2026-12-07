@@ -17,6 +17,7 @@ from aion.adk.authoring.invocation.context_vars import (
     set_adk_emitter,
 )
 from aion.core.a2a import A2AOutbox
+from aion.server.agent.adapters.history import StateMessage
 from google.adk.agents.run_config import RunConfig
 from google.adk.events import Event
 from google.adk.runners import Runner
@@ -31,7 +32,7 @@ from .workflow import NO_OUTPUT, run_output
 
 logger = logging.getLogger(__name__)
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 
 @dataclass(frozen=True)

@@ -448,14 +448,14 @@ A streamed answer: chunks of a section, then the mark that ends it.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [Chunks arrive as stream-delta updates, then the empty end mark.](core/test_streaming.py#L42 "test_a_streamed_answer_arrives_as_chunks_then_its_whole_text") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [Every chunk arrives once, in order, and they add up to the section's whole text.](core/test_streaming.py#L59 "test_the_chunks_are_the_answer_broken_up") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [One artifact: the first chunk opens it, the rest append, the end mark appends nothing and ends it.](core/test_streaming.py#L68 "test_the_first_chunk_opens_the_section_and_the_rest_append") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [The agent's own generation marks its last chunk: that chunk ends the section, and no empty mark follows.](core/test_streaming.py#L85 "test_a_section_whose_last_chunk_says_so_needs_no_end_mark") | `streaming` | `stream-marked` | `default` | ✓ | [skip](#frameworks) |
-| [`stream 1` keeps the same shape: one chunk, then the end mark.](core/test_streaming.py#L99 "test_one_chunk_is_still_a_section") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [Only the chunks carry live text. The closing and fetched tasks include the reply if the agent saved it.](core/test_streaming.py#L118 "test_the_task_records_a_streamed_reply_the_agent_saved") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [The stored stream-delta artifact is the section's whole text joined into one part, and it is the task's result.](core/test_streaming.py#L132 "test_the_task_keeps_the_whole_text_of_the_section") | `streaming` | `stream` | `default` | ✓ | ✓ |
-| [`SendMessage` without a stream answers once: the task, completed, the reply on its status.](core/test_streaming.py#L155 "test_a_unary_send_answers_with_the_completed_task") | `streaming` | `echo` | `default` | ✓ | ✓ |
+| [Chunks arrive as stream-delta updates, then the empty end mark.](core/test_streaming.py#L41 "test_a_streamed_answer_arrives_as_chunks_then_its_whole_text") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [Every chunk arrives once, in order, and they add up to the section's whole text.](core/test_streaming.py#L58 "test_the_chunks_are_the_answer_broken_up") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [One artifact: the first chunk opens it, the rest append, the end mark appends nothing and ends it.](core/test_streaming.py#L67 "test_the_first_chunk_opens_the_section_and_the_rest_append") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [The agent's own generation marks its last chunk: that chunk ends the section, and no empty mark follows.](core/test_streaming.py#L84 "test_a_section_whose_last_chunk_says_so_needs_no_end_mark") | `streaming` | `stream-marked` | `default` | ✓ | [skip](#frameworks) |
+| [`stream 1` keeps the same shape: one chunk, then the end mark.](core/test_streaming.py#L98 "test_one_chunk_is_still_a_section") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [Only the chunks carry live text. The closing and fetched tasks include the reply the agent saved.](core/test_streaming.py#L117 "test_the_task_records_a_streamed_reply_the_agent_saved") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [The stored stream-delta artifact is the section's whole text joined into one part, and it is the task's result.](core/test_streaming.py#L130 "test_the_task_keeps_the_whole_text_of_the_section") | `streaming` | `stream` | `default` | ✓ | ✓ |
+| [`SendMessage` without a stream answers once: the task, completed, the reply on its status.](core/test_streaming.py#L153 "test_a_unary_send_answers_with_the_completed_task") | `streaming` | `echo` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_thoughts.py`
 
@@ -547,10 +547,10 @@ The answer an agent keeps after its model, through `aion serve`.
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
 | [The answer the agent keeps after the model streamed](native/test_answer_after_the_model.py#L62 "test_the_answer_the_agent_keeps_after_the_model_streamed") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [An agent that does not stream says so on its card](native/test_answer_after_the_model.py#L84 "test_an_agent_that_does_not_stream_says_so_on_its_card") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [A client that does not read the card asks for a stream anyway, and is refused in the stream it opened.](native/test_answer_after_the_model.py#L90 "test_an_agent_that_does_not_stream_refuses_a_streaming_request") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [An agent that does not stream answers whole](native/test_answer_after_the_model.py#L100 "test_an_agent_that_does_not_stream_answers_whole") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [An agent that does not stream keeps only the answer after its model](native/test_answer_after_the_model.py#L111 "test_an_agent_that_does_not_stream_keeps_only_the_answer_after_its_model") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream says so on its card](native/test_answer_after_the_model.py#L79 "test_an_agent_that_does_not_stream_says_so_on_its_card") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A client that does not read the card asks for a stream anyway, and is refused in the stream it opened.](native/test_answer_after_the_model.py#L85 "test_an_agent_that_does_not_stream_refuses_a_streaming_request") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream answers whole](native/test_answer_after_the_model.py#L95 "test_an_agent_that_does_not_stream_answers_whole") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [An agent that does not stream keeps only the answer after its model](native/test_answer_after_the_model.py#L106 "test_an_agent_that_does_not_stream_keeps_only_the_answer_after_its_model") | `native` | — | `no-streaming` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_app.py`
 
@@ -627,13 +627,13 @@ An ordinary agent's answer, tool call and inputs, through `aion serve`.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The ordinary answer: tokens as they come, then the whole of it, once, as the task's artifact.](native/test_model_and_tools.py#L62 "test_the_answer_streams_as_chunks_then_its_whole_text") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [Only the model's words reach the client; the tool round-trip does not.](native/test_model_and_tools.py#L89 "test_the_tool_call_and_its_result_do_not_reach_the_client") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The answer after the tool is a section of its own, ended with its own whole text.](native/test_model_and_tools.py#L105 "test_two_model_calls_are_two_sections") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [No empty reply, no empty chunk: a silent tool request is silent.](native/test_model_and_tools.py#L121 "test_a_model_call_that_only_calls_a_tool_says_nothing") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [Contract: a file arrives as a file, a data part as its JSON text.](native/test_model_and_tools.py#L129 "test_a_file_and_a_data_part_reach_the_model_in_the_agreed_form") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The model's reasoning streams first and is left out: a LangGraph reasoning](native/test_model_and_tools.py#L155 "test_the_models_reasoning_is_not_sent") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The model asks once, and the tool runs once.](native/test_model_and_tools.py#L166 "test_the_tool_runs_once_per_request") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The ordinary answer: tokens as they come, then the whole of it, once, as the task's artifact.](native/test_model_and_tools.py#L61 "test_the_answer_streams_as_chunks_then_its_whole_text") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [Only the model's words reach the client; the tool round-trip does not.](native/test_model_and_tools.py#L87 "test_the_tool_call_and_its_result_do_not_reach_the_client") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The answer after the tool is a section of its own, ended with its own whole text.](native/test_model_and_tools.py#L103 "test_two_model_calls_are_two_sections") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [No empty reply, no empty chunk: a silent tool request is silent.](native/test_model_and_tools.py#L119 "test_a_model_call_that_only_calls_a_tool_says_nothing") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [Contract: a file arrives as a file, a data part as its JSON text.](native/test_model_and_tools.py#L127 "test_a_file_and_a_data_part_reach_the_model_in_the_agreed_form") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The model's reasoning streams first and is left out: a LangGraph reasoning](native/test_model_and_tools.py#L153 "test_the_models_reasoning_is_not_sent") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The model asks once, and the tool runs once.](native/test_model_and_tools.py#L164 "test_the_tool_runs_once_per_request") | `native` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_parallel_streams.py`
 
@@ -704,7 +704,7 @@ A stored file reaches the model by its content, and the framework's state by its
 | [An image and a document, each with every byte and no address left in the request.](native/test_stored_files.py#L76 "test_the_model_receives_the_bytes_of_a_file_the_server_stored") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [Content goes into the model request only: what is stored is the address.](native/test_stored_files.py#L87 "test_the_task_still_holds_the_address_and_no_bytes") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 | [One upload: the state holds the address the task holds, and no bytes.](native/test_stored_files.py#L100 "test_a_file_the_model_answers_with_is_kept_in_the_state_as_the_address_the_client_got") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [A tools image is kept as a link and reaches the model as its content](native/test_stored_files.py#L129 "test_a_tools_image_is_kept_as_a_link_and_reaches_the_model_as_its_content") | `native`, `files` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.7.0 |
+| [A tools image is kept as a link and reaches the model as its content](native/test_stored_files.py#L127 "test_a_tools_image_is_kept_as_a_link_and_reaches_the_model_as_its_content") | `native`, `files` | — | `default` | [skip](#frameworks) | ✓ `adk_native`, [skip](#frameworks) before google-adk 2.7.0 |
 
 ### `tests/scenarios/native/test_structured_response.py`
 
@@ -810,7 +810,7 @@ The streamed answer as PostgreSQL keeps it.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [Three chunks and the end mark on the wire; one part with the whole text in the database.](persistence/test_streamed_answer.py#L22 "test_the_stored_task_keeps_the_streamed_answer_in_one_part") | `persistence` | `stream` | `default` | ✓ | ✓ |
+| [Three chunks and the end mark on the wire; one part with the whole text in the database.](persistence/test_streamed_answer.py#L21 "test_the_stored_task_keeps_the_streamed_answer_in_one_part") | `persistence` | `stream` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/persistence/test_workflow_restart.py`
 
