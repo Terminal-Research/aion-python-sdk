@@ -29,6 +29,7 @@ __all__ = [
     "TRANSFER_AGENTS",
     "APP_AGENTS",
     "WORKFLOW_AGENTS",
+    "ENTRYPOINT_AGENTS",
     "NATIVE_UNSUPPORTED",
     "native_unsupported_reason",
     "Since",
@@ -321,6 +322,19 @@ WORKFLOW_AGENTS: dict[str, Framework] = {
 }
 
 
+ENTRYPOINT_AGENTS: dict[str, Framework] = {
+    # A LangGraph Functional API agent - an ``@entrypoint`` with a ``@task``
+    # - served as its own agent: `native/test_entrypoint.py`. What the
+    # entrypoint returns is the turn's answer, as a workflow's output is.
+    "langgraph": Framework(
+        name="langgraph",
+        agent_package="tests.scenarios.agents.langgraph_entrypoint",
+        agent_entry="agent.py:support",
+        sdk_extras=("langgraph-server",),
+    ),
+}
+
+
 NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     # (framework name, capability) -> why the framework has no such thing.
     #
@@ -377,6 +391,10 @@ NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     ("langgraph", "workflow"): (
         "LangGraph has no ADK Workflow; a LangGraph graph is a workflow of its own, "
         "which every other scenario serves"
+    ),
+    ("adk", "entrypoint"): (
+        "ADK has no Functional API; the agent that ends with a value of its own is "
+        "a Workflow, which the `workflow` scenarios drive"
     ),
     ("langgraph", "memory-service"): (
         "LangGraph has no memory service; its memory across conversations is the store, "

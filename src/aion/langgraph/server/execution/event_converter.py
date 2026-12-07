@@ -119,6 +119,10 @@ class LangGraphA2AConverter:
         # An explicit delivery already has a public ID (and possibly a destination).
         self._explicit_messages: dict[str, MessageCustomEvent] = {}
         self._recorded_replies: dict[str, Message] = {}
+        # Message id of the stream that opened the latest section of
+        # `aion:stream-delta`: the reply a value returned by the graph
+        # stands for when the run streamed (`returned_reply`).
+        self._latest_section_source: Optional[str] = None
 
     def convert(self, event_type: str, event_data: Any) -> list[A2AAgentEvent]:
         """Convert a LangGraph event to zero or more A2A events.
@@ -195,6 +199,24 @@ class LangGraphA2AConverter:
                 if isinstance(write, dict) and "messages" in write:
                     events.extend(self._saved_replies(written_ai_messages(write["messages"])))
         return events
+
+    def returned_reply(self, reply: str | AIMessage) -> list[A2AAgentEvent]:
+        """Record what a graph returned as its answer - the value of a Functional API ``@entrypoint``.
+
+        The value is the run's reply, as a node's write to ``messages`` is
+        for a ``StateGraph``, and goes the same way: a message the run did
+        not stream goes out as a message; one it streamed is written to the
+        task's history without being sent again. A returned ``AIMessage`` is
+        matched to its stream by its id. Text is the answer of the latest
+        section the run streamed, when there is one, and keeps the text the
+        graph returned should it differ from what was streamed.
+
+        Args:
+            reply: The text or the message the graph returned.
+        """
+        if isinstance(reply, str):
+            reply = AIMessage(content=reply, id=self._latest_section_source)
+        return self._saved_replies(written_ai_messages(reply))
 
     def _saved_replies(self, messages: list[AIMessage]) -> list[A2AAgentEvent]:
         if not messages:
@@ -411,6 +433,8 @@ class LangGraphA2AConverter:
             return []
 
         append = self._section_open
+        if not append:
+            self._latest_section_source = message.id
         self._section_open = True
         self._section_ended = is_last
         return [stream_delta_chunk(
