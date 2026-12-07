@@ -355,7 +355,7 @@ class TestStreamRouting:
 
         [first] = await converter.convert(make_routed_partial_event("one ", routing))
         [second] = await converter.convert(make_routed_partial_event("two", routing))
-        [end] = await converter.convert(make_text_event("one two", routing))
+        [end, _reply] = await converter.convert(make_text_event("one two", routing))
 
         assert (_contents(first), _routed(first)) == (["one "], True)
         assert list(first.artifact.extensions) == [MESSAGING_EXTENSION_URI_V1]
@@ -363,15 +363,27 @@ class TestStreamRouting:
         assert (_contents(end), _routed(end)) == ([""], False)
         assert (end.append, end.last_chunk) == (True, True)
 
-    async def test_a_section_the_whole_response_replaces_keeps_its_target(self):
+    async def test_the_reply_of_a_routed_section_keeps_its_target(self):
         converter = make_converter()
         routing = make_routing()
 
         await converter.convert(make_routed_partial_event("one ", routing))
-        [replaced] = await converter.convert(make_text_event("one [redacted]", routing))
+        [end, reply] = await converter.convert(make_text_event("one [redacted]"))
 
-        assert (_contents(replaced), _routed(replaced)) == (["one [redacted]"], True)
-        assert (replaced.append, replaced.last_chunk) == (False, True)
+        assert (_contents(end), _routed(end)) == ([""], False)
+        message = reply.message
+        assert [part.text for part in message.parts if not MessageActionPayload.is_part(part)] == ["one [redacted]"]
+        assert message.parts[-1] == routing.to_part()
+        assert list(message.extensions) == [MESSAGING_EXTENSION_URI_V1]
+
+    async def test_the_reply_of_a_section_without_a_target_takes_its_events(self):
+        converter = make_converter()
+        routing = make_routing()
+
+        await converter.convert(make_partial_event("one "))
+        [_end, reply] = await converter.convert(make_text_event("one", routing))
+
+        assert reply.message.parts[-1] == routing.to_part()
 
     async def test_a_routed_section_the_run_left_open_ends_with_the_end_mark(self):
         converter = make_converter()

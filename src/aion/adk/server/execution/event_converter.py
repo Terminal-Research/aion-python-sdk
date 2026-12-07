@@ -26,6 +26,7 @@ from aion.core.a2a.extensions.messaging import MessageActionPayload, ReactionAct
 from aion.core.agent.invocation.card import Card
 from aion.core.agent.invocation.card.utils import build_card_a2a_part
 from aion.core.constants import CARDS_EXTENSION_URI_V1, MESSAGING_EXTENSION_URI_V1, REACTION_ACTION_PAYLOAD_SCHEMA_V1
+from aion.server.agent.adapters.history import StateMessage
 from google.adk.events import Event
 from google.protobuf import json_format, struct_pb2
 from pydantic_core import to_jsonable_python
@@ -35,7 +36,7 @@ from aion.adk.server.artifacts.backends.a2a import A2AArtifactService
 
 from .pause import PendingCall
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 logger = logging.getLogger(__name__)
 
@@ -47,15 +48,15 @@ class ADKToA2AEventConverter:
 
     Partial ADK events are the chunks of a section of ``aion:stream-delta``.
     The non-partial event ADK sends after them carries the section's whole
-    text again: it ends the section, and its text is not made a message.
-    When that text is the one the chunks carried, the section ends with the
-    end mark and the text is not sent again. When it is not - an
+    text again, and it is the event ADK keeps in its session: the chunks are
+    not kept there. It ends the section with the end mark, and its content
+    is the reply the task keeps in its history (``StateMessage``), its text
+    not sent to the client again, as a LangGraph reply that streamed is.
+    That text is the session's even where it differs from the chunks - an
     ``after_model_callback`` changed the whole response, which ADK calls
-    with each chunk and again with the joined response - the text the
-    session keeps replaces the streamed one: it goes out as a section of its
-    own, one chunk that starts the artifact over and is its last. A
-    non-partial event that ends no section is a message, a ``WORKING``
-    status update the task keeps in its history.
+    with each chunk and again with the joined response - while the section
+    keeps what streamed. A non-partial event that ends no section is a
+    message, a ``WORKING`` status update the task keeps in its history.
 
     A task has one streamed answer at a time: ``aion:stream-delta`` is one
     artifact with one open section. Agents that stream at once - the
@@ -81,9 +82,7 @@ class ADKToA2AEventConverter:
         # Whether a section of `aion:stream-delta` is open.
         self._section_open = False
         self._section_ended = False
-        # The text the open section's chunks carried, and the routing target
-        # its first chunk carried.
-        self._section_text: list[str] = []
+        # The routing target the open section's first chunk carried.
         self._section_routing: MessageActionPayload | None = None
         # The stream the open section belongs to, by author and branch.
         self._live: tuple | None = None
@@ -194,9 +193,7 @@ class ADKToA2AEventConverter:
 
         append = self._section_open
         if not append:
-            self._section_text = []
             self._section_routing = get_aion_routing(adk_event)
-        self._section_text.extend(_texts(parts))
         self._section_open = True
         self._section_ended = is_last
         return [stream_delta_chunk(
@@ -221,32 +218,58 @@ class ADKToA2AEventConverter:
         owes_end = not self._section_ended
         self._section_open = False
         self._section_ended = False
-        self._section_text = []
         self._section_routing = None
         if not owes_end:
             return []
         return [stream_delta_end(task_id=self._task_id, context_id=self._context_id)]
 
-    def _close_section_with(self, text: str, adk_event: Event) -> list[AgentEvent]:
-        """End the open section with the whole text of the response its chunks streamed.
+    def _close_section_with_reply(self, parts: list[Part], adk_event: Event) -> list[AgentEvent]:
+        """End the open section and keep the whole response its chunks streamed as a reply in the task's history.
 
-        The same text ends it with the end mark (``_close_section``). Another
-        text replaces the streamed one: one chunk that starts the artifact
-        over, carries the section's routing target and is its last.
+        The section ends as it does with no reply (``_close_section``). The
+        response - the event ADK keeps in its session, its text and any file
+        or data beside it - becomes one reply, recorded silently
+        (``StateMessage``): the client has read its text in the chunks. What
+        did not stream, a file the model answered with, say, goes to the
+        client first as a message under the same ID, which the reply then
+        completes, as a LangGraph reply with parts that did not stream is
+        sent and kept. The reply carries the section's routing target, or the
+        event's when the section had none, and the agent's metadata of the
+        event.
         """
-        if text == "".join(self._section_text):
-            return self._close_section()
-        routing = self._section_routing
-        self._close_section()
-        return [stream_delta_chunk(
-            task_id=self._task_id,
+        routing = self._section_routing or get_aion_routing(adk_event)
+        events = self._close_section()
+        message_id = str(uuid.uuid4())
+        unstreamed = [part for part in parts if part.WhichOneof("content") != "text"]
+        if unstreamed:
+            events.append(TaskStatusUpdateEvent(
+                task_id=self._task_id,
+                context_id=self._context_id,
+                status=TaskStatus(
+                    state=TaskState.TASK_STATE_WORKING,
+                    message=self._reply(message_id, unstreamed, routing, adk_event),
+                ),
+            ))
+        events.append(StateMessage(self._reply(message_id, parts, routing, adk_event)))
+        return events
+
+    def _reply(
+            self, message_id: str, parts: list[Part], routing: MessageActionPayload | None, adk_event: Event,
+    ) -> Message:
+        """An agent message of this task with ``parts``, the routing target as a part of its own."""
+        extensions = []
+        if routing is not None:
+            parts = [*parts, routing.to_part()]
+            extensions = [MESSAGING_EXTENSION_URI_V1]
+        return Message(
             context_id=self._context_id,
-            parts=[Part(text=text)],
-            append=False,
-            last_chunk=True,
+            task_id=self._task_id,
+            message_id=message_id,
+            role=Role.ROLE_AGENT,
+            parts=parts,
+            extensions=extensions or None,
             metadata=get_aion_user_metadata(adk_event),
-            routing=routing,
-        )]
+        )
 
     def _build_reaction_event(self, reaction: ReactionActionPayload) -> AgentEvent:
         proto_value = struct_pb2.Value()
@@ -271,11 +294,12 @@ class ADKToA2AEventConverter:
         output - a reaction, a thought, a card - instead of the default path.
 
         An event that follows the chunks of a section carries the section's
-        whole text: it ends the section, replacing the streamed text when
-        it differs (``_close_section_with``), and the rest of its content,
-        if any, becomes a message. An event with no text there - one an
-        agent's own code yields after its chunks, say - ends the section as
-        it is. Any other event's
+        whole text: it ends the section, and its content is the reply the
+        task keeps in its history, its text not sent again
+        (``_close_section_with_reply``). An event with no text there - one
+        an agent's own code yields after its chunks, say - ends the section
+        as it is, and the rest of its content, if any, becomes a message.
+        Any other event's
         content becomes a message: a TaskStatusUpdateEvent (state=working)
         the client receives while the task is still running and the task
         keeps in its history. Finally, artifacts from artifact_delta are
@@ -336,9 +360,11 @@ class ADKToA2AEventConverter:
         content_parts = A2ATransformer.transform_content(adk_event.content) if adk_event.content else []
         routing = get_aion_routing(adk_event)
         if self._section_open and not beside:
-            texts = _texts(content_parts)
-            results.extend(self._close_section_with("".join(texts), adk_event) if texts else self._close_section())
-            content_parts = [part for part in content_parts if part.WhichOneof("content") != "text"]
+            if any(part.WhichOneof("content") == "text" for part in content_parts):
+                results.extend(self._close_section_with_reply(content_parts, adk_event))
+                content_parts = []
+            else:
+                results.extend(self._close_section())
 
         if content_parts:
             extensions = []
@@ -550,8 +576,3 @@ class ADKToA2AEventConverter:
 
 
 __all__ = ["ADKToA2AEventConverter"]
-
-
-def _texts(parts: list[Part]) -> list[str]:
-    """The text of each text part, in order."""
-    return [part.text for part in parts if part.WhichOneof("content") == "text"]

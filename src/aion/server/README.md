@@ -726,15 +726,15 @@ and push subscribers all get them:
   streams to a distribution carries its routing target as one more part on
   its first chunk, and the target stays beside the joined text.
 
-  The streamed text has reached the client as it was streamed. When a
-  LangGraph node or middleware rewrites the model's message after its
-  chunks went out, the section keeps the streamed text and the task's
-  history holds the message as the graph keeps it. When an ADK
-  `after_model_callback` changes the answer after its chunks went out, the
-  adapter sends the text the agent keeps as a new section: one chunk with
-  `append` unset and `lastChunk` set, so the task's answer is the kept
-  text. An agent that must not show a text to the client changes it before
-  it is streamed. An agent whose `capabilities.streaming` in `aion.yaml` is
+  The streamed text has reached the client as it was streamed, and the
+  section keeps it. The task's history holds the reply as the agent keeps
+  it, recorded without being sent again: a LangGraph node's message as the
+  graph keeps it, and an ADK response as the session keeps it - the event
+  ADK keeps after the chunks, with any change an `after_model_callback`
+  made. A file or data part of that ADK response did not stream: it goes
+  to the client as a message, which the recorded reply completes under the
+  same ID. An agent that must not show a text to the client changes it
+  before it is streamed. An agent whose `capabilities.streaming` in `aion.yaml` is
   false does not stream: each section reaches the task and push
   subscribers as one chunk once it has ended (`whole_sections`).
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code
