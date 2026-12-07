@@ -22,6 +22,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** stream the answer of a model call a retry or a fallback makes again after it failed partway, in a section that replaces the unfinished one; it and every later stream reached the client only at the end of the turn
 * **server:** start a task from a message with an empty text part, such as a file sent with an empty caption; the task failed without a reason. A message that would start a task but is not the user's, or holds only empty text, is refused with `invalid_payload` and creates no task, and a failure while a turn is prepared fails its task with the reason that the agent stopped on an unexpected error ([#246](https://github.com/Terminal-Research/aion-python-sdk/pull/246))
 * **adk:** fail a task that pauses on a long-running tool call on google-adk before 2.0, with a reason that names google-adk 2.0, and warn at startup about such tools; the reply reached the session but not the model, and the task completed without an answer ([#245](https://github.com/Terminal-Research/aion-python-sdk/pull/245))
 * **adk:** keep a streamed reply in the task's history as ADK keeps it in its session, with any change an `after_model_callback` made after the chunks went out, as LangGraph keeps the replies nodes write to `messages`; the history held only the request ([#247](https://github.com/Terminal-Research/aion-python-sdk/pull/247))
