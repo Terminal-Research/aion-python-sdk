@@ -201,6 +201,26 @@ aion.cli
 
 ## Dependencies and generated files
 
+- `aionto-sdk` is a public library installed into existing projects, and
+  every bound it declares becomes a bound on those projects. Prefer ranges as
+  wide as the code can reasonably support. The points below are defaults to
+  follow where they make sense, not absolute rules; when the cost of
+  following one outweighs what it gives, depart from it and say why in the
+  bound's comment:
+  - Prefer not to raise a floor to use a newer feature or to simplify code.
+    Use the feature when the installed release has it, keep the older path,
+    and document the release the feature needs (scenarios gate such cases
+    with `frameworks.NATIVE_SINCE`).
+  - Prefer not to add a ceiling that rules out one broken combination when
+    it also rules out releases a project may need. When a dependency moves to
+    an incompatible generation (a new major version, or an API that replaces
+    a package), consider supporting both generations, chosen by what is
+    installed. When no fix is possible on our side, make the error name the
+    real cause and the fix.
+  - Pin exactly only what the code cannot follow across releases, such as
+    the a2a-sdk internals the server copies.
+  - Every bound narrower than the dependency's own range carries a comment in
+    `pyproject.toml` that says why and when it can go.
 - Put dependencies required by the base install in
   `[project].dependencies`. Put optional dependencies in the owning extra;
   mirror them in the explicitly listed `langgraph-server` and `adk-server`
@@ -272,7 +292,7 @@ do not.
   `tests/scenarios/SCENARIOS.md`; commit the generated matrix with the tests.
 - Complete validation: `make tests-full` runs everything CI checks on a pull
   request - unit on every Python of the CI matrix and at the oldest allowed
-  dependencies, the layer contract, the scenario matrix, integration, every
+  dependencies, the LangGraph MCP helpers on mcp 2, the layer contract, the scenario matrix, integration, every
   scenario group, the build and the packaging contract - and then the
   release workflow's checks of the built files: clean-install smoke and the
   scenarios against the wheel. It clears narrowing selectors. Run it
