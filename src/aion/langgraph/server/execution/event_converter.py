@@ -70,6 +70,12 @@ class LangGraphA2AConverter:
     section of its own, in the order the streams started. Each answer
     reaches the client whole, and the task keeps the section that ended
     last, as it does after model calls made one after another.
+
+    A model call that fails partway ends its stream as well, once every
+    chunk it sent has arrived (``call_failed``). Its section gets no end
+    mark: what it streamed is not an answer, and the next section - the
+    call made again by a retry or a fallback, or the next stream - starts
+    the artifact over and replaces it.
     """
 
     def __init__(self, task_id: str, context_id: str):
@@ -88,6 +94,12 @@ class LangGraphA2AConverter:
         # What the streams that wait for the live one sent, by stream, in the
         # order the streams started.
         self._waiting: dict[str, list[Any]] = {}
+        # Model calls that failed after they streamed, by message id: how many
+        # chunks each sent before it failed. Such a call never sends its last
+        # chunk; its stream has ended once that many of its chunks arrived,
+        # as counted in `_chunks_seen`.
+        self._failed_calls: dict[str, int] = {}
+        self._chunks_seen: dict[str, int] = {}
         # Ids of the messages that ended a section. A node that keeps such a
         # message in the graph's state makes LangGraph send it again on the
         # "messages" stream; that copy is the same answer, not a new reply.
@@ -118,10 +130,15 @@ class LangGraphA2AConverter:
         Returns:
             List of A2A events (may be empty for skipped event types).
         """
+        # A model call can fail between two events (`call_failed`): the
+        # streams that waited for it go out before anything that came later.
+        events = self._release_waiting()
         if event_type == "messages":
-            return self._convert_graph_message(event_data) + self._release_waiting()
+            if isinstance(event_data, AIMessageChunk) and event_data.id:
+                self._chunks_seen[event_data.id] = self._chunks_seen.get(event_data.id, 0) + 1
+            return events + self._convert_graph_message(event_data) + self._release_waiting()
         elif event_type == "custom":
-            events = self._convert_custom(event_data) + self._release_waiting()
+            events += self._convert_custom(event_data) + self._release_waiting()
             for event in events:
                 if isinstance(event, TaskStatusUpdateEvent) and event.status.HasField("message"):
                     reply = event.status.message
@@ -129,15 +146,15 @@ class LangGraphA2AConverter:
                         self._recorded_replies[reply.message_id] = reply
             return events
         elif event_type == "updates":
-            return self._state_messages(event_data)
+            return events + self._state_messages(event_data)
         elif event_type == "values":
-            events = self.flush_graph_messages()
+            events += self.flush_graph_messages()
             self._callback_runs.clear()
             self._state_replies.observe_state(event_data)
             return events
         else:
             logger.warning(f"Unknown LangGraph event type: {event_type}")
-            return []
+            return events
 
     def graph_message(self, message: AIMessage, node_run: str) -> list[A2AAgentEvent]:
         """Forward tokens live. Hold complete callbacks for the write that supplies their grouping."""
@@ -233,9 +250,27 @@ class LangGraphA2AConverter:
             events.extend(self._close_section())
         return events
 
+    def call_failed(self, message_id: str, chunks: int) -> None:
+        """Note that the model call streaming under ``message_id`` failed after it sent ``chunks`` chunks.
+
+        A call that fails never sends the chunk that marks its end
+        (``chunk_position="last"``), and its stream would hold every other
+        one to the end of the run. The failure is reported from the call's
+        callbacks, which can run before the graph's "messages" stream has
+        carried all of the call's chunks here, so its stream ends once that
+        many of them arrived.
+        """
+        self._failed_calls[message_id] = chunks
+
     def _held(self) -> bool:
-        """Whether a stream is live and has not ended, so that another has to wait."""
-        return self._live is not None and not self._live_done
+        """Whether a stream is live and has not ended, so that another has to wait.
+
+        A model call that failed has ended once every chunk it sent arrived.
+        """
+        if self._live is None or self._live_done:
+            return False
+        sent = self._failed_calls.get(self._live)
+        return sent is None or self._chunks_seen.get(self._live, 0) < sent
 
     def _release_waiting(self) -> list[A2AAgentEvent]:
         """Let the next waiting streams out once the live one has ended.
@@ -392,13 +427,15 @@ class LangGraphA2AConverter:
         """End the open section of ``aion:stream-delta``, if one is open.
 
         A section whose last chunk did not say so gets the end mark
-        (``stream_delta_end``); its text is not sent again.
+        (``stream_delta_end``); its text is not sent again. The section of a
+        model call that failed gets none: the next section replaces it.
         """
+        failed = self._live in self._failed_calls
         self._live = None
         self._live_done = False
         if not self._section_open:
             return []
-        owes_end = not self._section_ended
+        owes_end = not self._section_ended and not failed
         self._section_open = False
         self._section_ended = False
         if not owes_end:

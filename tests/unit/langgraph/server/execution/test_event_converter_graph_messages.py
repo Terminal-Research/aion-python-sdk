@@ -18,7 +18,9 @@ from __future__ import annotations
 
 from typing import Optional
 
+import pytest
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -27,7 +29,9 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
+from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.types import RetryPolicy
 
 from unittest.mock import Mock, patch
 
@@ -349,6 +353,63 @@ def test_a_call_left_waiting_goes_out_when_the_run_ends() -> None:
     assert _deltas(events) == [("left", False, False), ("", True, True), ("right", False, False), ("", True, True)]
 
 
+def test_a_call_made_again_after_it_failed_partway_replaces_its_section() -> None:
+    """A failed call never sends its last chunk. The section it opened gets no end
+    mark; the call made again starts the artifact over and streams live."""
+    converter = _converter()
+
+    events = _feed(converter, ("messages", _chunk("Let me che", "run-1")))
+    converter.call_failed("run-1", 1)
+    events += _feed(converter, ("messages", _chunk("Answer.", "run-2")), ("messages", _last("run-2")))
+
+    assert _deltas(events) == [("Let me che", False, False), ("Answer.", False, False), ("", True, True)]
+
+
+def test_a_failed_call_stays_live_until_every_chunk_it_sent_arrived() -> None:
+    """The failure is reported from the call's callbacks, which can run before the
+    graph's stream has carried all of its chunks."""
+    converter = _converter()
+
+    events = _feed(converter, ("messages", _chunk("left0 ", "run-L")), ("messages", _chunk("right", "run-R")))
+    converter.call_failed("run-L", 2)
+    assert _deltas(events) == [("left0 ", False, False)]
+
+    events = _feed(converter, ("messages", _chunk("left1", "run-L")))
+
+    assert _deltas(events) == [("left1", True, False), ("right", False, False)]
+
+
+def test_calls_waiting_behind_a_failed_one_go_out_before_its_retry() -> None:
+    converter = _converter()
+
+    events = _feed(converter, ("messages", _chunk("left", "run-L")), ("messages", _chunk("right", "run-R")))
+    converter.call_failed("run-L", 1)
+    events += _feed(
+        converter,
+        ("messages", _chunk("left again", "run-L2")),
+        ("messages", _last("run-L2")),
+        ("messages", _last("run-R")),
+    )
+
+    assert _deltas(events) == [
+        ("left", False, False),
+        ("right", False, False),
+        ("", True, True),
+        ("left again", False, False),
+        ("", True, True),
+    ]
+
+
+def test_the_section_of_a_call_that_failed_last_gets_no_end_mark() -> None:
+    converter = _converter()
+
+    events = _feed(converter, ("messages", _chunk("Let me che", "run-1")))
+    converter.call_failed("run-1", 1)
+    events += converter.close_stream()
+
+    assert _deltas(events) == [("Let me che", False, False)]
+
+
 def test_a_message_beside_a_running_stream_leaves_its_section_alone() -> None:
     """A node next to the streaming one replies: a message at once, and the section goes on."""
     converter = _converter()
@@ -666,6 +727,59 @@ async def test_a_streaming_model_in_a_node_ends_on_its_marked_last_chunk() -> No
     assert _messages(events) == []
     [reply] = _state_replies(events)
     assert reply.parts[0].text == "It is sunny."
+
+
+class _DropsFirstStream(BaseChatModel):
+    """Streams part of an answer and fails on its first call, answers whole on the next."""
+
+    calls: int = 0
+
+    @property
+    def _llm_type(self) -> str:
+        return "drops-first-stream"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        raise NotImplementedError
+
+    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+        self.calls += 1
+        if self.calls == 1:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="Let me che"))
+            raise ConnectionError("stream dropped")
+        yield ChatGenerationChunk(message=AIMessageChunk(content="Answer."))
+
+
+def _retried_by_the_node(model: BaseChatModel):
+    async def answer(state):
+        return {"messages": [await model.ainvoke(state["messages"])]}
+
+    return {"retry_policy": RetryPolicy(max_attempts=2, initial_interval=0, jitter=False)}, answer
+
+
+def _retried_by_the_model(model: BaseChatModel):
+    retried = model.with_retry(stop_after_attempt=2, wait_exponential_jitter=False)
+
+    async def answer(state):
+        return {"messages": [await retried.ainvoke(state["messages"])]}
+
+    return {}, answer
+
+
+@pytest.mark.parametrize("retry", [_retried_by_the_node, _retried_by_the_model])
+async def test_a_model_call_made_again_after_it_failed_partway_streams_live(retry) -> None:
+    """A real graph: the call made again goes out as it streams, not at the end of
+    the run, and replaces what the failed call streamed."""
+    options, answer = retry(_DropsFirstStream())
+    builder = StateGraph(_PlanState)
+    builder.add_node("answer", answer, **options)
+    builder.add_edge(START, "answer")
+    converter = _converter()
+    executor = StreamExecutor(builder.compile(), converter)
+
+    events = [event async for event in executor.execute({"messages": [HumanMessage(content="hi")]}, {})]
+
+    assert _deltas(events) == [("Let me che", False, False), ("Answer.", False, False), ("", True, True)]
+    assert _deltas(converter.close_stream()) == []
 
 
 async def test_the_saved_reply_keeps_the_nodes_edits_under_an_a2a_message_id() -> None:

@@ -4,9 +4,12 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Optional
+from uuid import UUID
 
 from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
-from langchain_core.messages import AIMessage
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.runnables.config import merge_configs
 from aion.server.agent.adapters.history import StateMessage
 
 from .event_converter import LangGraphA2AConverter
@@ -62,6 +65,38 @@ def is_internal_call(metadata: Any) -> bool:
     return metadata.get(key) == token
 
 
+class _ModelCallFailures(BaseCallbackHandler):
+    """Tells the converter which model call failed after it streamed chunks.
+
+    langchain-core ends a model call's stream with a chunk marked
+    ``chunk_position="last"`` only when the call succeeds; a call that fails
+    partway - one a retry or a fallback then makes again - just stops. This
+    handler counts the chunks each call sends, under each message id, as
+    LangGraph's "messages" stream gets them, and reports the counts when the
+    call fails (``LangGraphA2AConverter.call_failed``). It runs inline, as
+    the handler of that stream does.
+    """
+
+    run_inline = True
+
+    def __init__(self, converter: LangGraphA2AConverter):
+        self._converter = converter
+        self._streamed: dict[UUID, dict[str, int]] = {}
+
+    def on_llm_new_token(self, token: str, *, chunk: Any = None, run_id: UUID, **kwargs: Any) -> None:
+        message = getattr(chunk, "message", None)
+        if isinstance(message, AIMessageChunk) and message.id:
+            sent = self._streamed.setdefault(run_id, {})
+            sent[message.id] = sent.get(message.id, 0) + 1
+
+    def on_llm_end(self, response: Any, *, run_id: UUID, **kwargs: Any) -> None:
+        self._streamed.pop(run_id, None)
+
+    def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        for message_id, chunks in self._streamed.pop(run_id, {}).items():
+            self._converter.call_failed(message_id, chunks)
+
+
 @dataclass(frozen=True)
 class StreamResult:
     """Accumulated state after one stream cycle.
@@ -105,6 +140,11 @@ class StreamExecutor:
     stream (``WHOLE_STREAM_MODES``): its model calls answer whole, and a
     node's reply reaches the task from the node's write to ``messages``,
     as the graph's "updates" stream reports it.
+
+    An agent that streams runs with a callback handler that reports each
+    model call that failed partway to the converter: such a call's stream
+    has no end of its own, and the call a retry or a fallback makes again
+    streams under another message id.
     """
 
     def __init__(
@@ -160,6 +200,8 @@ class StreamExecutor:
         kwargs = {}
         if runtime_context is not None:
             kwargs["context"] = runtime_context
+        if "messages" in self._stream_modes:
+            config = merge_configs(config, {"callbacks": [_ModelCallFailures(self._converter)]})
 
         stream = self._graph.astream(
             inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs
