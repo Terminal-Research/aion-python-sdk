@@ -137,6 +137,9 @@ class ADKStreamExecutor:
         self._last_agent_events: deque[Event] = deque(maxlen=2)
         self._error: Optional[ErrorResponse] = None
         self._structured_response: Any = None
+        # Agents whose model call failed and has no response in its place yet
+        # (`runner.ModelErrorAnswers`).
+        self.failed_model_calls: set[tuple[str, Optional[str]]] = set()
 
     @property
     def result(self) -> ADKStreamResult:
