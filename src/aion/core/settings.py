@@ -10,6 +10,8 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from aion.core.utils.env_settings import load_env_settings
+
 __all__ = [
     "BaseEnvSettings",
     "ApiSettings",
@@ -251,9 +253,5 @@ class FileSettings(BaseEnvSettings):
         )
 
 
-try:
-    api_settings = ApiSettings()
-    file_settings = FileSettings()
-except Exception as ex:
-    print(f"Error loading configuration: {ex}")
-    raise
+api_settings = load_env_settings(ApiSettings)
+file_settings = load_env_settings(FileSettings)

@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 
 from aion.core.settings import PLATFORM_SUPPLIED, BaseEnvSettings
 from aion.core.deployment import RuntimeIdentity
+from aion.core.utils.env_settings import load_env_settings
 from aion.core.utils.optional_deps import server_extras_hint
 
 __all__ = ["AppSettings", "app_settings"]
@@ -286,8 +287,4 @@ class AppSettings(BaseEnvSettings):
         )
 
 
-try:
-    app_settings = AppSettings()
-except Exception as ex:
-    print(f"Error loading application configuration: {ex}")
-    raise
+app_settings = load_env_settings(AppSettings)

@@ -9,6 +9,8 @@ from collections.abc import Iterator
 from opentelemetry import context, trace
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from aion.core.exceptions import ConfigurationError
+
 from .tracing import init_tracing
 
 logger = logging.getLogger(__name__)
@@ -89,7 +91,9 @@ class StartupSpan:
                 self.span.set_status(trace.StatusCode.ERROR)
                 if error is not None:
                     self.span.record_exception(error)
-                logger.error("%s failed", self.name, exc_info=error)
+                # A configuration error says what to change; its traceback adds nothing.
+                logger.error("%s failed", self.name,
+                             exc_info=None if isinstance(error, ConfigurationError) else error)
             else:
                 if outcome == "ready":
                     self.span.set_status(trace.StatusCode.OK)
