@@ -39,11 +39,16 @@ configured `AION_CLIENT_ID` and `AION_CLIENT_SECRET`. With
 settings instead. Any other keyword arguments are passed through to LangChain.
 Look up available model IDs in the Aion control plane model catalog.
 
-The model these helpers build streams each request and sets
-`Accept: text/event-stream` even if you supply a different header value.
-`astream` and graph runs that stream messages receive chunks as they arrive.
-Outside such a run, `invoke` and `ainvoke` assemble those chunks into one
-answer. A model with `configurable_fields` or `config_prefix` is LangChain's own
+Aion's model service answers every request with a stream, a request that asks
+for none included, which `ChatOpenAI` cannot read as the answer to such a
+request. The model these helpers build streams every request it makes and
+sets `Accept: text/event-stream` even if you supply a different header value:
+`astream`, and a run that streams the graph's messages as `aion serve` does
+for an agent that streams, get the chunks as they come, and a call without a
+stream - `invoke` or `ainvoke` outside such a run, a model with
+`disable_streaming`, a run of an agent whose `capabilities.streaming` is
+false - gets the one answer the chunks make. A model with
+`configurable_fields` or `config_prefix` is LangChain's own
 `ChatOpenAI`, built per call, and like any other client of the service it has
 to be called with a stream.
 
@@ -86,8 +91,17 @@ tools = await load_aion_mcp_tools(
 )
 ```
 
-The helper builds LangChain `MultiServerMCPClient` configuration with Aion
-Version bearer auth and callback attribution from the current runtime context.
+The helper connects with Aion Version bearer auth and callback attribution
+from the current runtime context, through whichever LangChain MCP library the
+environment can import. `langchain-mcp-adapters` (`MultiServerMCPClient`),
+which the LangGraph extras install, works with `mcp` below 2. With `mcp` 2 it
+cannot import, and the helper uses `langchain.mcp` (`MCPAdapter`) instead,
+which comes with langchain 1.4 or later as `langchain[mcp]`; the tools keep the
+names the MCP servers give them either way. When neither imports, the error
+names each failure and what to install.
+`aion_langgraph_mcp_client` and the server-config helpers produce a
+`MultiServerMCPClient` and its configuration, so they need
+`langchain-mcp-adapters` and `mcp` below 2.
 Use `capability_references` for the SDK-level subject + kind + key shape, such
 as the subjectless global metatools MCP server. Use
 `runtime_capability_references` when the subject must be resolved from the

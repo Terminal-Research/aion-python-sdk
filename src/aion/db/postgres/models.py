@@ -198,9 +198,12 @@ class ContextReservationModel(BaseModel):
     reservations were introduced and is admitted into by nobody.
 
     The row outlives the context's tasks, because the framework state it
-    guards does. It changes in exactly two ways: ``DeleteContext`` moves it
-    through ``deleting`` to ``deleted``, and the next request into a
-    ``deleted`` context reserves it afresh for that request's holder.
+    guards does. Its holder and lifecycle change in exactly two ways:
+    ``DeleteContext`` moves it through ``deleting`` to ``deleted``, and the
+    next request into a ``deleted`` context reserves it afresh for that
+    request's holder. ``turn_task_id`` and ``turn_taken_at`` name the turn
+    that answers in the context, one at a time
+    (``aion.server.tasks.turns``).
     """
 
     __tablename__ = CONTEXT_RESERVATIONS_TABLE
@@ -235,6 +238,12 @@ class ContextReservationModel(BaseModel):
         Text, nullable=True, doc="``owner_scope`` of the caller whose request started the deletion."
     )
     deleted_at = Column(DateTime(timezone=True), nullable=True, doc="When the deletion finished.")
+    turn_task_id = Column(
+        Text, nullable=True, doc="The task whose turn answers in the context now; NULL when no turn does."
+    )
+    turn_taken_at = Column(
+        DateTime(timezone=True), nullable=True, doc="When that turn took the context, on the database's clock."
+    )
 
 
 class ContextBindingModel(BaseModel):

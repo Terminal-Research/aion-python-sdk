@@ -166,17 +166,21 @@ class ScenarioClient:
             agent_id: str,
             *,
             subject: str = DEFAULT_SUBJECT,
+            token: Optional[str] = None,
     ) -> "ScenarioClient":
         """Fetch the agent card through the proxy and build the clients.
 
         Every request the clients make carries an anonymous session token for
         ``subject``, signed by the scenarios' stand-in control plane. Clients
         of one subject are one caller to the server; a scenario about
-        isolation connects two with different subjects.
+        isolation connects two with different subjects. ``token`` replaces
+        that session token - an invocation token of the control plane's
+        (``invocation_token``), for a scenario about the participants of a
+        gateway conversation.
         """
         http_client = httpx.AsyncClient(
             timeout=REQUEST_TIMEOUT_SECONDS,
-            headers={"Authorization": f"Bearer {control_plane().token(subject)}"},
+            headers={"Authorization": f"Bearer {token or control_plane().token(subject)}"},
         )
         agent_url = f"{base_url.rstrip('/')}/agents/{agent_id}"
         try:

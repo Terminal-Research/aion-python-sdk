@@ -13,7 +13,8 @@ What stays the server's is everything the Runner is given:
   conversation (``memory_owner``);
 - the agent runs in an ADK ``App``: the agent's own, when the agent was
   given as one - its plugins, events compaction and context cache run with
-  it - or one the server makes around the agent;
+  it - or one the server makes around the agent; the server's plugin
+  ``ModelErrorAnswers`` runs first in either;
 - every write to the session goes through ``TurnSessionService``, where the
   turn in progress decides whether an event is kept and prepares it, and
   where a file the event carries inline is stored and kept by its address
@@ -21,7 +22,8 @@ What stays the server's is everything the Runner is given:
 - the invocation context is ``AionInvocationContext``, carrying the Aion
   runtime context of the request;
 - the run configuration and resumability are fixed by ``build_runner`` and
-  ``RUN_CONFIG``, not left to ADK's defaults.
+  ``run_config``, not left to ADK's defaults: the model streams its answer
+  unless the agent's ``capabilities.streaming`` is false.
 """
 
 from __future__ import annotations
@@ -32,28 +34,37 @@ from contextvars import ContextVar
 from typing import Any, Optional, Protocol, Union
 
 from aion.adk.authoring.invocation import AionInvocationContext
+from aion.adk.server.constants import MODEL_ERROR_ANSWER_KEY
 from aion.adk.server.execution.session_files import kept_in_session, with_content_of
 from aion.core.exceptions import AionError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.adapters import memory_owner
+from aion.server.tasks.turns import check_turn_holds_context
 from google.adk.agents import BaseAgent
+from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.run_config import RunConfig, StreamingMode
 from google.adk.apps import App, ResumabilityConfig
 from google.adk.artifacts import BaseArtifactService
 from google.adk.events import Event
 from google.adk.memory import BaseMemoryService
+from google.adk.models.llm_request import LlmRequest
+from google.adk.models.llm_response import LlmResponse
+from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, Session
 
 __all__ = [
     "APP_NAME",
     "RUN_CONFIG",
+    "WHOLE_RUN_CONFIG",
     "AionRunner",
     "MemoryOwnerUnavailableError",
+    "ModelErrorAnswers",
     "Turn",
     "TurnMemoryService",
     "TurnSessionService",
     "build_runner",
+    "run_config",
     "running_turn",
     "server_app",
 ]
@@ -68,7 +79,19 @@ RUN_CONFIG = RunConfig(
     response_modalities=["TEXT"],
     streaming_mode=StreamingMode.SSE,
 )
-"""How every invocation runs: text out, streamed as the model produces it."""
+"""How every invocation of a streaming agent runs: text out, streamed as the model produces it."""
+
+WHOLE_RUN_CONFIG = RunConfig(
+    response_modalities=["TEXT"],
+    streaming_mode=StreamingMode.NONE,
+)
+"""How every invocation of an agent that does not stream runs
+(``capabilities.streaming: false``): text out, each model response whole."""
+
+
+def run_config(*, streaming: bool) -> RunConfig:
+    """The run configuration of an agent that streams its answer, or does not."""
+    return RUN_CONFIG if streaming else WHOLE_RUN_CONFIG
 
 
 class Turn(Protocol):
@@ -83,6 +106,10 @@ class Turn(Protocol):
     @property
     def session_id(self) -> Optional[str]:
         """The session the turn runs in - its A2A context - once the Runner has started it."""
+
+    @property
+    def failed_model_calls(self) -> set[tuple[str, Optional[str]]]:
+        """The agents, by name and branch, whose model call failed and has no response in its place yet."""
 
 
 _TURN: ContextVar[Optional[Turn]] = ContextVar("aion_adk_turn", default=None)
@@ -114,6 +141,10 @@ class TurnSessionService(BaseSessionService):
     of the event with its inline files stored and named by their address
     (``kept_in_session``); the event goes back to the writer as it was, and
     the invocation's session goes on with its content (``with_content_of``).
+
+    A turn that no longer holds its context is stopped before an event is
+    stored (``aion.server.tasks.turns.check_turn_holds_context``); a partial
+    event, which no session service stores, is not checked.
     """
 
     def __init__(self, inner: BaseSessionService) -> None:
@@ -160,6 +191,8 @@ class TurnSessionService(BaseSessionService):
         turn = _TURN.get()
         if turn is not None and not turn.keeps(event):
             return event
+        if not event.partial:
+            await check_turn_holds_context()
         kept = await kept_in_session(event)
         appended = await self._inner.append_event(session=session, event=kept)
         if kept is event:
@@ -183,6 +216,8 @@ class TurnSessionService(BaseSessionService):
             if turn is None or turn.keeps(event)
         ]
         kept = [copy for _, copy in written]
+        if any(not copy.partial for copy in kept):
+            await check_turn_holds_context()
         append_events = getattr(self._inner, "append_events", None)
         if append_events is not None:
             appended = await append_events(session=session, events=kept) if kept else []
@@ -332,12 +367,71 @@ def server_app(agent: Union[BaseAgent, App, Any]) -> App:
 
     An App given as the agent is kept whole - its root agent, plugins,
     events compaction and context cache, and whatever else ADK adds to it -
-    except its name, ``APP_NAME``, and resumability, which is always on.
-    An agent or a Workflow given alone runs in an App of its own with
-    nothing else set: ADK runs a Workflow root as it runs one given to the
-    Runner as its ``node``.
+    except its name, ``APP_NAME``, and resumability, which is always on;
+    the server's plugin ``ModelErrorAnswers`` goes before its own plugins.
+    An agent or a Workflow given alone runs in an App of its own with that
+    plugin and nothing else set: ADK runs a Workflow root as it runs one
+    given to the Runner as its ``node``.
     """
     resumable = ResumabilityConfig(is_resumable=True)
     if isinstance(agent, App):
-        return agent.model_copy(update={"name": APP_NAME, "resumability_config": resumable})
-    return App(name=APP_NAME, root_agent=agent, resumability_config=resumable)
+        return agent.model_copy(update={
+            "name": APP_NAME,
+            "resumability_config": resumable,
+            "plugins": [ModelErrorAnswers(), *agent.plugins],
+        })
+    return App(name=APP_NAME, root_agent=agent, resumability_config=resumable, plugins=[ModelErrorAnswers()])
+
+
+class ModelErrorAnswers(BasePlugin):
+    """Marks the response an ``on_model_error_callback`` gives in place of a model call that failed.
+
+    When a model call fails, ADK calls the ``on_model_error_callback``
+    callbacks of its plugins and of the agent, and the response one of them
+    returns takes the call's place: ADK hands it on as the agent's next whole
+    event, as it does the response that ends a call that streamed. The
+    server's converter tells the two apart by this mark
+    (``MODEL_ERROR_ANSWER_KEY`` in the event's ``custom_metadata``, which the
+    session keeps with the event). The response passes the
+    ``after_model_callback`` callbacks as a model's does, and this plugin
+    marks it there; an agent's ``after_model_callback`` that returns a
+    response of its own instead gives the converter an unmarked one.
+
+    The plugin runs first of the App's plugins, as ADK stops at the first
+    plugin callback that returns something, and returns nothing itself. What
+    it notes between the two callbacks is the turn's
+    (``Turn.failed_model_calls``).
+    """
+
+    def __init__(self) -> None:
+        super().__init__(name="aion_model_error_answers")
+
+    async def on_model_error_callback(
+            self, *, callback_context: CallbackContext, llm_request: LlmRequest, error: Exception,
+    ) -> Optional[LlmResponse]:
+        turn = _TURN.get()
+        if turn is not None:
+            turn.failed_model_calls.add(_agent_run(callback_context))
+        return None
+
+    async def after_model_callback(
+            self, *, callback_context: CallbackContext, llm_response: LlmResponse,
+    ) -> Optional[LlmResponse]:
+        turn = _TURN.get()
+        if turn is None or llm_response.partial:
+            return None
+        agent_run = _agent_run(callback_context)
+        if agent_run in turn.failed_model_calls:
+            turn.failed_model_calls.discard(agent_run)
+            llm_response.custom_metadata = {**(llm_response.custom_metadata or {}), MODEL_ERROR_ANSWER_KEY: True}
+        return None
+
+
+def _agent_run(callback_context: CallbackContext) -> tuple[str, Optional[str]]:
+    """The agent a callback runs for, by name and branch, as its events carry them.
+
+    google-adk 1 gives a callback no public ``branch``; the branch is the
+    invocation context's either way.
+    """
+    invocation = getattr(callback_context, "_invocation_context", None)
+    return callback_context.agent_name, getattr(invocation, "branch", None)

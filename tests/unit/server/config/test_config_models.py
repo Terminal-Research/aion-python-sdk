@@ -53,6 +53,19 @@ class TestAgentConfigModes:
             AgentConfig(path="my.module:Agent", input_modes=[])
 
 
+class TestAgentConfigCapabilities:
+    def test_an_agent_streams_by_default(self):
+        assert AgentConfig(path="m:agent").capabilities.streaming is True
+
+    def test_an_agent_may_say_it_does_not_stream(self):
+        config = AgentConfig(path="m:agent", capabilities={"streaming": False})
+        assert config.capabilities.streaming is False
+
+    def test_an_unknown_capability_is_refused(self):
+        with pytest.raises(ValidationError, match="push_notifications"):
+            AgentConfig(path="m:agent", capabilities={"push_notifications": False})
+
+
 class TestAgentConfigSkills:
     def test_unique_skill_ids_accepted(self):
         """AgentConfig accepts a list of skills with unique IDs."""

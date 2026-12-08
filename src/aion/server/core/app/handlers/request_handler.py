@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import logging
 from a2a import plugins as a2a_plugins
+from a2a.plugins.otel import OpenTelemetryPlugin
 from a2a.server.agent_execution import RequestContext
 from a2a.server.agent_execution.active_task import ActiveTask
 from a2a.server.cluster.task_store import LegacyTaskStoreAdapter
@@ -22,6 +23,8 @@ from a2a.types import (
     ListTaskPushNotificationConfigsResponse,
     ListTasksRequest,
     ListTasksResponse,
+    Message,
+    Role,
     SendMessageRequest,
     SubscribeToTaskRequest,
     Task,
@@ -71,6 +74,7 @@ from aion.server.files.storage import UploadContext, resolve_upload_context
 from aion.server.tasks.abandoned import AbandonedTasks
 from aion.server.tasks.admission import ContextAdmission, InMemoryContextAdmission, holder_of
 from aion.server.tasks.push_sender import send_with_link_scope
+from aion.server.tasks.turns import TAKEN_TURN_STATE_KEY, TAKES_TURN_STATE_KEY
 from aion.server.tasks.stores import BaseTaskStore
 from aion.server.contexts import ContextService, ContextStateDeleter
 from aion.server.tasks.contexts import ContextCatalog, InMemoryContextCatalog
@@ -160,6 +164,38 @@ def _require_reply(message, task: Task) -> None:
         raise InvalidParamsError(message=mismatch, data=refusal_data(codes.INVALID_PAYLOAD))
 
 
+def _require_new_task_message(message: Message) -> None:
+    """Refuse a message that would start a task but is not the user's, or carries nothing.
+
+    A task starts from a user's message. A message carries nothing when
+    every part of it is an empty text, or a part with no content at all: it
+    is as empty as a message without parts, which a2a-sdk refuses as it
+    reads the request. An empty text part beside anything else is kept - A2A
+    allows it, and the adapters read no text from it, so a file sent with
+    an empty caption reaches the agent as the file.
+
+    Raises:
+        InvalidParamsError: ``invalid_payload``: the message's role is not
+            ``ROLE_USER``, or it carries nothing.
+    """
+    if message.role != Role.ROLE_USER:
+        raise InvalidParamsError(
+            message="A message that starts a task must come from the user (ROLE_USER)",
+            data=refusal_data(codes.INVALID_PAYLOAD),
+        )
+    if all(_carries_nothing(part) for part in message.parts):
+        raise InvalidParamsError(
+            message="The message carries nothing: each of its parts is an empty text",
+            data=refusal_data(codes.INVALID_PAYLOAD),
+        )
+
+
+def _carries_nothing(part) -> bool:
+    """Whether a part holds no content: an empty text, or no content set."""
+    kind = part.WhichOneof("content")
+    return kind is None or (kind == "text" and not part.text)
+
+
 def _require_individual_access(context: ServerCallContext | None, task_id: str) -> None:
     """Refuse a caller without individual access as if ``task_id`` did not exist.
 
@@ -208,13 +244,19 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         the usage attribution the request activated. Omitted, an answer
         carries the links its task was stored with.
 
-        a2a-sdk's plugins (``a2a.plugins``) are not run: the handler gets an
-        empty plugin manager rather than the global one. Aion's registry,
-        task manager and push sender stand where a2a-sdk runs the execution,
-        task and push hooks, so a manager set with ``a2a.plugins.set_global``
-        would otherwise run only the hooks around each request.
+        The handler's plugin manager (``a2a.plugins``) holds a2a-sdk's
+        ``OpenTelemetryPlugin`` alone: it opens the span of each A2A method
+        (``SendMessage``, ``GetTask``, ...) inside the request's span
+        (``TracingMiddleware``) and gives it the task and context ids.
+        Creating it switches a2a-sdk's deprecated per-method tracing off for
+        the process. It uses only the hooks around each request, which this
+        handler runs. Other a2a-sdk plugins are not run: the handler does not
+        take the global manager, as Aion's registry, task manager and push
+        sender stand where a2a-sdk runs the execution, task and push hooks,
+        so a manager set with ``a2a.plugins.set_global`` would run only the
+        hooks around each request.
         """
-        super().__init__(*args, plugins=a2a_plugins.sequential(), **kwargs)
+        super().__init__(*args, plugins=a2a_plugins.sequential(OpenTelemetryPlugin()), **kwargs)
         self._file_links = file_links
         self._warned_undeclared_attribution = False
         self._active_task_registry = AionActiveTaskRegistry(
@@ -232,7 +274,7 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         if (admission is None) != (context_catalog is None):
             raise ValueError("admission and context_catalog are chosen together; pass both or neither")
         if admission is None:
-            admission = InMemoryContextAdmission()
+            admission = InMemoryContextAdmission(self._tasks)
             context_catalog = InMemoryContextCatalog(self._tasks, admission)
         self._admission = admission
         self._contexts = ContextService(
@@ -267,6 +309,10 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         A message into an abandoned task settles the task first
         (``_settle_if_abandoned``), and is then refused like any message into
         a task that has an outcome.
+
+        A turn of the framework executor takes its context while a2a-sdk
+        sets the task up (``AionRequestContextBuilder.build``); a setup that
+        fails after that gives the context up again (``withdraw_turn``).
         """
         named_task = await self._admit(params, call_context)
         if named_task is not None:
@@ -288,8 +334,19 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         try:
             return await super()._setup_active_task(params, call_context)
         except Exception:
+            await self._withdraw_turn(call_context)
             await self._rollback_preprocessors(len(self._preprocessors))
             raise
+
+    async def _withdraw_turn(self, call_context: ServerCallContext) -> None:
+        """Give up the context the failed setup took for its turn; a failure to is logged."""
+        withdraw_turn = getattr(self._request_context_builder, "withdraw_turn", None)
+        if withdraw_turn is None:
+            return
+        try:
+            await withdraw_turn(call_context)
+        except Exception:  # noqa: BLE001 - the setup's own error is what the caller gets
+            logger.exception("Could not give up the context of a message whose setup failed")
 
     async def _admit(self, params: SendMessageRequest, call_context: ServerCallContext) -> Task | None:
         """Admit the caller into the message's context, or refuse it as if the task did not exist.
@@ -387,7 +444,14 @@ class AionRequestHandler(DefaultRequestHandlerV2):
           own or does not match the question's ``responseSchema``
           (``_require_reply``);
         * any other message starts a task, and the extension it is routed
-          to, if any, is kept on the call context for the request executor.
+          to, if any, is kept on the call context for the request executor;
+          one that is not the user's, or carries nothing, is refused with
+          ``invalid_payload`` (``_require_new_task_message``).
+
+        A message to the framework executor - a new task without an
+        extension, or a continued task routed to none - is marked on the call
+        context as one whose turn takes its context
+        (``aion.server.tasks.turns``).
 
         A refusal here is a JSON-RPC error, and no task is created or
         changed. The route of a new task belongs to this request alone: a
@@ -398,6 +462,8 @@ class AionRequestHandler(DefaultRequestHandlerV2):
             a2a.utils.errors.A2AError: The route refused the request.
         """
         call_context.state.pop(EXTENSION_ROUTE_STATE_KEY, None)
+        call_context.state.pop(TAKES_TURN_STATE_KEY, None)
+        call_context.state.pop(TAKEN_TURN_STATE_KEY, None)
         executor = self.agent_executor
         route = getattr(executor, "route", None)
         uri = route(extensions) if route is not None else None
@@ -407,9 +473,14 @@ class AionRequestHandler(DefaultRequestHandlerV2):
             if admit_continuation is not None:
                 admit_continuation(task)
             _require_reply(params.message, task)
+            if routed_extension_of(task) is None:
+                call_context.state[TAKES_TURN_STATE_KEY] = True
             return
+        _require_new_task_message(params.message)
         if uri is not None:
             call_context.state[EXTENSION_ROUTE_STATE_KEY] = uri
+        else:
+            call_context.state[TAKES_TURN_STATE_KEY] = True
 
     async def _continued_task(
             self,

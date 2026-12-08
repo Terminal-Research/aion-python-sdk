@@ -223,7 +223,7 @@ async def test_context_history_is_open_to_its_owner_only(server, callers) -> Non
         assert await contexts(bob) == set()
 
     owners = (await _call(server, alice, "GetContext", {"contextId": first_only}))["result"]
-    assert state_of(owners) == "TASK_STATE_COMPLETED"
+    assert state_of(owners["tasks"][-1]) == "TASK_STATE_COMPLETED"
     others = await _call(server, bob, "GetContext", {"contextId": first_only})
     assert others["error"]["code"] == 1000
 

@@ -1,13 +1,19 @@
 """OpenTelemetry tracing setup and span introspection utilities for the Aion server."""
 
+import asyncio
 import logging
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Optional, Union
 
 from opentelemetry import trace
 from opentelemetry.context import Context
 from opentelemetry.sdk.trace import TracerProvider, ReadableSpan
-from opentelemetry.trace import SpanContext, TraceFlags, NonRecordingSpan, INVALID_SPAN_ID
+from opentelemetry.trace import INVALID_SPAN_ID, NonRecordingSpan, Span, SpanContext, SpanKind, StatusCode, TraceFlags
+
+TRACER_NAME = "aion.server"
+"""Instrumentation scope of the spans the server opens itself."""
 
 
 def init_tracing():
@@ -81,6 +87,45 @@ def generate_request_span_context(
     except Exception as ex:
         logger.exception(f"Failed to generate span context: {ex}")
         return None
+
+
+@contextmanager
+def traced(
+        name: str,
+        *,
+        kind: SpanKind = SpanKind.INTERNAL,
+        attributes: Optional[Mapping[str, Optional[str]]] = None,
+) -> Iterator[Span]:
+    """Run the block in a new current span: ``OK`` when it ends, ``ERROR`` when it raises.
+
+    A cancelled block is recorded on the span but is not an error: a turn
+    stopped by a cancel, or a request whose client went away, ended as asked.
+    An attribute whose value is ``None`` is left off the span.
+
+    Every log line written inside the block names this span
+    (``AionLogFilter``), so the name is part of what the logs show.
+    """
+    tracer = trace.get_tracer(TRACER_NAME)
+    present = {key: value for key, value in (attributes or {}).items() if value is not None}
+    # The span's status is set here, so OpenTelemetry must not set it too: it
+    # would mark a cancel as an error and record every exception twice.
+    with tracer.start_as_current_span(
+            name,
+            kind=kind,
+            attributes=present,
+            record_exception=False,
+            set_status_on_exception=False,
+    ) as span:
+        try:
+            yield span
+        except asyncio.CancelledError as error:
+            span.record_exception(error)
+            raise
+        except Exception as error:
+            span.record_exception(error)
+            span.set_status(StatusCode.ERROR, str(error))
+            raise
+        span.set_status(StatusCode.OK)
 
 
 @dataclass

@@ -29,6 +29,7 @@ __all__ = [
     "TRANSFER_AGENTS",
     "APP_AGENTS",
     "WORKFLOW_AGENTS",
+    "ENTRYPOINT_AGENTS",
     "NATIVE_UNSUPPORTED",
     "native_unsupported_reason",
     "Since",
@@ -55,14 +56,12 @@ class Framework:
         agent_entry: ``<file>:<factory>`` inside that package, as
             ``aion.yaml`` spells it.
         sdk_extras: SDK extras this framework's server side needs.
-        commits_streamed_reply: Whether this scenario agent writes its streamed answer to graph messages.
     """
 
     name: str
     agent_package: str
     agent_entry: str
     sdk_extras: tuple[str, ...]
-    commits_streamed_reply: bool = False
 
     @property
     def package_dir(self) -> Path:
@@ -87,7 +86,6 @@ FRAMEWORKS: tuple[Framework, ...] = (
         agent_package="tests.scenarios.agents.langgraph_core",
         agent_entry="graph.py:create_graph",
         sdk_extras=("langgraph-server",),
-        commits_streamed_reply=True,
     ),
     Framework(
         name="adk",
@@ -112,7 +110,6 @@ NATIVE_AGENTS: tuple[Framework, ...] = (
         agent_package="tests.scenarios.agents.langgraph_native",
         agent_entry="graph.py:create_graph",
         sdk_extras=("langgraph-server",),
-        commits_streamed_reply=True,
     ),
     Framework(
         name="adk",
@@ -133,6 +130,18 @@ PREBUILT_AGENTS: dict[str, Framework] = {
         name="langgraph",
         agent_package="tests.scenarios.agents.langgraph_native",
         agent_entry="graph.py:create_prebuilt_agent",
+        sdk_extras=("langgraph-server",),
+    ),
+}
+
+
+SUMMARIZING_AGENTS: dict[str, Framework] = {
+    # The prebuilt agent with langchain's SummarizationMiddleware, which calls
+    # the model for itself: `native/test_prebuilt_agent.py`.
+    "langgraph": Framework(
+        name="langgraph",
+        agent_package="tests.scenarios.agents.langgraph_native",
+        agent_entry="graph.py:create_summarizing_agent",
         sdk_extras=("langgraph-server",),
     ),
 }
@@ -313,6 +322,19 @@ WORKFLOW_AGENTS: dict[str, Framework] = {
 }
 
 
+ENTRYPOINT_AGENTS: dict[str, Framework] = {
+    # A LangGraph Functional API agent - an ``@entrypoint`` with a ``@task``
+    # - served as its own agent: `native/test_entrypoint.py`. What the
+    # entrypoint returns is the turn's answer, as a workflow's output is.
+    "langgraph": Framework(
+        name="langgraph",
+        agent_package="tests.scenarios.agents.langgraph_entrypoint",
+        agent_entry="agent.py:support",
+        sdk_extras=("langgraph-server",),
+    ),
+}
+
+
 NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     # (framework name, capability) -> why the framework has no such thing.
     #
@@ -321,6 +343,9 @@ NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     # @pytest.mark.capability(key) and skips on the framework listed here.
     ("langgraph", "credential-request"): (
         "LangGraph has no credential request of its own; a graph would ask through interrupt()"
+    ),
+    ("langgraph", "long-running-tool"): (
+        "LangGraph has no long-running tool; a tool waits for the user through interrupt(), which `confirm` drives"
     ),
     ("langgraph", "tool-confirmation"): (
         "LangGraph has no tool confirmation of its own; a graph asks through interrupt() and reads the answer itself"
@@ -367,6 +392,10 @@ NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
         "LangGraph has no ADK Workflow; a LangGraph graph is a workflow of its own, "
         "which every other scenario serves"
     ),
+    ("adk", "entrypoint"): (
+        "ADK has no Functional API; the agent that ends with a value of its own is "
+        "a Workflow, which the `workflow` scenarios drive"
+    ),
     ("langgraph", "memory-service"): (
         "LangGraph has no memory service; its memory across conversations is the store, "
         "which the `store` scenarios drive"
@@ -408,6 +437,14 @@ NATIVE_SINCE: dict[tuple[str, str], Since] = {
         reason=(
             "ADK before 2.0 has no Workflow, and the server reads a workflow's output from "
             "events that name it, which 2.12 is the first release tested with"
+        ),
+    ),
+    ("adk", "long-running-tool"): Since(
+        distribution="google-adk",
+        version="2.0.0",
+        reason=(
+            "ADK before 2.0 does not resume a run with the reply to a long-running call, "
+            "so the server fails the task on the pause instead of asking"
         ),
     ),
     ("adk", "tool-media"): Since(

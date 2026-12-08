@@ -16,11 +16,12 @@ from aion.core.utils.optional_deps import (
 
 @click.group(name="db")
 def db() -> None:
-    """Apply or check the migrations of the database at POSTGRES_URL, or clean its data.
+    """Apply or check the migrations of the database at POSTGRES_URL.
 
     A server applies the migrations itself when it starts, unless
     DB_MIGRATE_ON_START is false; then run `aion db migrate` before the servers
-    start.
+    start. Every command works in the schemas POSTGRES_SCHEMA_PREFIX names, as
+    the servers do.
     """
 
 
@@ -36,7 +37,7 @@ async def migrate() -> None:
             await database.migrate_database(db_manager)
         except Exception as error:
             raise click.ClickException(f"Database migration failed: {error}") from error
-    click.echo("Database migrations applied.")
+    click.echo(f"Database migrations applied in schemas {_schemas()}.")
 
 
 @db.command(name="check")
@@ -51,39 +52,18 @@ async def check() -> None:
 
     async with _connected("aion db check") as db_manager:
         checks = await database.check_database(db_manager)
+    click.echo(f"Schemas: {_schemas()}")
     for item in checks:
         click.echo(f"{item.name}: {item.state.value} ({item.detail})")
     if any(item.state is SchemaState.BEHIND for item in checks):
         raise click.ClickException("The database is behind this SDK version; run `aion db migrate`.")
 
 
-@db.command(name="strip-request-metadata")
-@click.option(
-    "--apply",
-    "apply_changes",
-    is_flag=True,
-    help="Remove the keys. Without it the command only reports what it would remove.",
-)
-async def strip_request_metadata(apply_changes: bool) -> None:
-    """Remove inbound extension payloads from stored tasks and the task journal.
+def _schemas() -> str:
+    """The deployment's schemas, quoted as SQL names them."""
+    from aion.db.schema_names import quote_identifier, schema_names
 
-    A task's metadata is the server's; the payloads a request carries in its
-    metadata - daemon, distribution, cron, traceability - belong to the
-    request. This finds them in `tasks` and in the task snapshots of
-    `task_events` and, with --apply, removes them; every other key stays.
-    Without --apply nothing is changed.
-    """
-    command = "aion db strip-request-metadata"
-    request_metadata = _server_module(command, "aion.server.tasks.request_metadata")
-    keys = request_metadata.request_metadata_keys()
-    async with _connected(command) as db_manager:
-        findings = await request_metadata.strip_request_metadata(db_manager, apply=apply_changes)
-    click.echo(f"Request metadata keys: {', '.join(keys)}")
-    for finding in findings:
-        action = "removed" if apply_changes else "to remove"
-        click.echo(f"{finding.table}: {finding.keys} keys {action} in {finding.rows} rows")
-    if not apply_changes and any(finding.rows for finding in findings):
-        click.echo("Nothing was changed; run with --apply to remove them.")
+    return ", ".join(quote_identifier(name) for name in schema_names().all())
 
 
 def _server_module(command: str, name: str):

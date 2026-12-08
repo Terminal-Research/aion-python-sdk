@@ -35,11 +35,14 @@ from aion.adk.server.execution.adk_executor import ADKExecutor
 from aion.adk.server.execution.runner import (
     APP_NAME,
     RUN_CONFIG,
+    WHOLE_RUN_CONFIG,
     AionRunner,
     MemoryOwnerUnavailableError,
+    ModelErrorAnswers,
     TurnMemoryService,
     TurnSessionService,
     build_runner,
+    run_config,
     running_turn,
 )
 from aion.core.config.models import AgentConfig
@@ -74,11 +77,11 @@ def test_the_runner_keeps_artifacts_in_the_servers_service() -> None:
 
 
 def test_the_runner_is_given_no_other_service_or_plugin_of_adks_own() -> None:
-    """No credentials, no plugins, no cache or compaction, no sessions created on its own."""
+    """No credentials, no plugin but the server's own, no cache or compaction, no sessions created on its own."""
     runner = _runner()
 
     assert runner.credential_service is None
-    assert list(runner.plugin_manager.plugins) == []
+    assert [type(plugin) for plugin in runner.plugin_manager.plugins] == [ModelErrorAnswers]
     assert runner.context_cache_config is None
     assert runner.app.events_compaction_config is None
     assert runner.auto_create_session is False
@@ -132,7 +135,8 @@ def test_an_app_given_as_the_agent_runs_with_its_plugins_compaction_and_cache() 
     runner = build_runner(app, app_name="agent-1", session_service=InMemorySessionService(), artifact_service=None)
 
     assert runner.agent is app.root_agent
-    assert list(runner.plugin_manager.plugins) == [plugin]
+    assert [type(p) for p in runner.plugin_manager.plugins] == [ModelErrorAnswers, BasePlugin]
+    assert runner.plugin_manager.plugins[1] is plugin
     assert runner.app.events_compaction_config == compaction
     assert runner.context_cache_config == cache
     assert (runner.app_name, runner.app.name) == ("agent-1", APP_NAME)
@@ -239,6 +243,54 @@ def test_a_run_streams_text() -> None:
     assert RUN_CONFIG.streaming_mode == StreamingMode.SSE
     assert RUN_CONFIG.response_modalities == ["TEXT"]
     assert RUN_CONFIG.save_input_blobs_as_artifacts is False
+
+
+def test_a_run_of_an_agent_that_does_not_stream_takes_each_response_whole() -> None:
+    assert run_config(streaming=True) is RUN_CONFIG
+    whole = run_config(streaming=False)
+    assert whole is WHOLE_RUN_CONFIG
+    assert whole.streaming_mode == StreamingMode.NONE
+    assert whole.response_modalities == ["TEXT"]
+
+
+class _StreamFlagLlm(BaseLlm):
+    """A model that records whether ADK asked it to stream."""
+
+    model: str = "flag"
+    asked: list[bool] = []
+
+    async def generate_content_async(self, llm_request: LlmRequest, stream: bool = False):
+        self.asked.append(stream)
+        yield LlmResponse(content=types.Content(role="model", parts=[types.Part(text="done")]), partial=False)
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_the_model_streams_as_the_agents_capabilities_say(streaming: bool) -> None:
+    model = _StreamFlagLlm(asked=[])
+    executor = ADKExecutor(
+        LlmAgent(name="flag", model=model),
+        AgentConfig(path="m:agent", capabilities={"streaming": streaming}),
+        session_service=InMemorySessionService(),
+        artifact_service=A2AArtifactService(),
+        memory_service=InMemoryMemoryService(),
+    )
+    AionRuntimeContextRegistry.set_provider(RequestScopeRuntimeContextProvider())
+    AionRuntimeContextRegistry.set_current_context(AionRuntimeContext())
+    try:
+        request = Mock(
+            task_id="t-1",
+            context_id="ctx-1",
+            message=Message(message_id="m-1", role=Role.ROLE_USER, parts=[Part(text="hello")]),
+        )
+        config = ExecutionConfig(
+            task_id="t-1", context_id="ctx-1", state_scope=StateScope(agent_id="agent-1", owner_scope="owner")
+        )
+        [event async for event in executor.stream(request, config)]
+    finally:
+        AionRuntimeContextRegistry.set_current_context(None)
+        AionRuntimeContextRegistry.clear_provider()
+
+    assert model.asked == [streaming]
 
 
 async def test_the_invocation_context_carries_the_runtime_context(monkeypatch) -> None:

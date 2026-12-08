@@ -8,6 +8,8 @@ mechanism, and each has to come out of the adapter as the A2A equivalent.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.scenarios.agents.native_script import (
@@ -46,6 +48,18 @@ async def test_a_tool_asking_for_credentials_fails_the_task_with_the_reason(clie
     assert closing.text == CREDENTIALS_UNSUPPORTED
 
 
+@pytest.mark.capability("credential-request")
+async def test_the_next_turn_after_a_credential_request_is_answered(client: ScenarioClient) -> None:
+    """The request for credentials a failed task left in the context does not stop the next turn."""
+    closing = final_task(await client.send("sign-in mail"))
+    assert closing.state == "FAILED"
+
+    events = await client.send("say still here", context_id=closing.context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
 @pytest.mark.capability("artifact-service")
 async def test_an_artifact_a_tool_saves_reaches_the_client(client: ScenarioClient) -> None:
     """``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer."""
@@ -58,6 +72,16 @@ async def test_an_artifact_a_tool_saves_reaches_the_client(client: ScenarioClien
     assert [
         artifact.name for artifact in stored.artifacts if artifact.artifact_id != STREAM_DELTA_ARTIFACT_ID
     ] == [REPORT_FILENAME]
+
+
+@pytest.mark.capability("artifact-service")
+async def test_the_artifacts_the_agent_lists_are_the_ones_it_kept(client: ScenarioClient) -> None:
+    """``tool_context.list_artifacts`` names what the agent saved, not the artifacts the SDK fills with its answers."""
+    first = final_task(await client.send("report Q3"))
+
+    events = await client.send("artifacts", context_id=first.context_id)
+
+    assert section_texts(events) == [json.dumps([REPORT_FILENAME])]
 
 
 @pytest.mark.capability("session-state")

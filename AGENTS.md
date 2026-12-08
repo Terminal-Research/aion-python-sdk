@@ -95,7 +95,8 @@ contracts; reconcile this file with them when behavior changes.
     the test and the mapping table;
   - check whether upstream now offers what cluster mode lacks here - a wait
     hook in `DatabaseTaskEventStream`, remote cancellation that runs
-    `AgentExecutor.cancel`, detection of a dead instance (Aion settles a
+    `AgentExecutor.cancel` (Aion follows the task's journal while a turn
+    runs, `aion.server.tasks.outcomes`), detection of a dead instance (Aion settles a
     running task idle past `AION_STALE_TASK_TIMEOUT`,
     `aion.server.tasks.abandoned`), journal cleanup - and adopt it rather
     than writing an Aion version;
@@ -112,6 +113,14 @@ contracts; reconcile this file with them when behavior changes.
   schema (`aion_langgraph`, `aion_adk`) and come from its plugin's
   `migrate_database`. The SDK's tables for ADK come from
   `aion.adk.server.tables`, whose migrations only add as well.
+- `POSTGRES_SCHEMA_PREFIX` renames all three schemas of a deployment, so
+  code takes a schema's name from `aion.db.schema_names` (`sdk_schema()`,
+  `langgraph_schema()`, `adk_schema()`) at the moment it uses it, never from
+  a literal `aion` or a module-level constant, and writes it into SQL only
+  quoted (`quote_identifier`, `qualified`, `search_path_option`): the name
+  keeps its case. A migration that names another schema's table builds the
+  name the same way; a lock over a schema's tables is that schema's
+  (`aion.db.postgres.schemas`). The `aion.db` README describes both.
   The previous release must keep working on the new schema: servers roll out
   one at a time, and a release can be rolled back onto a migrated database.
   Removing a table or column takes two releases - one where the code stops
@@ -200,6 +209,26 @@ aion.cli
 
 ## Dependencies and generated files
 
+- `aionto-sdk` is a public library installed into existing projects, and
+  every bound it declares becomes a bound on those projects. Prefer ranges as
+  wide as the code can reasonably support. The points below are defaults to
+  follow where they make sense, not absolute rules; when the cost of
+  following one outweighs what it gives, depart from it and say why in the
+  bound's comment:
+  - Prefer not to raise a floor to use a newer feature or to simplify code.
+    Use the feature when the installed release has it, keep the older path,
+    and document the release the feature needs (scenarios gate such cases
+    with `frameworks.NATIVE_SINCE`).
+  - Prefer not to add a ceiling that rules out one broken combination when
+    it also rules out releases a project may need. When a dependency moves to
+    an incompatible generation (a new major version, or an API that replaces
+    a package), consider supporting both generations, chosen by what is
+    installed. When no fix is possible on our side, make the error name the
+    real cause and the fix.
+  - Pin exactly only what the code cannot follow across releases, such as
+    the a2a-sdk internals the server copies.
+  - Every bound narrower than the dependency's own range carries a comment in
+    `pyproject.toml` that says why and when it can go.
 - Put dependencies required by the base install in
   `[project].dependencies`. Put optional dependencies in the owning extra;
   mirror them in the explicitly listed `langgraph-server` and `adk-server`
@@ -271,7 +300,7 @@ do not.
   `tests/scenarios/SCENARIOS.md`; commit the generated matrix with the tests.
 - Complete validation: `make tests-full` runs everything CI checks on a pull
   request - unit on every Python of the CI matrix and at the oldest allowed
-  dependencies, the layer contract, the scenario matrix, integration, every
+  dependencies, the LangGraph MCP helpers on mcp 2, the layer contract, the scenario matrix, integration, every
   scenario group, the build and the packaging contract - and then the
   release workflow's checks of the built files: clean-install smoke and the
   scenarios against the wheel. It clears narrowing selectors. Run it

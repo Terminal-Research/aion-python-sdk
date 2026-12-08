@@ -50,7 +50,6 @@ from tests.scenarios.harness import (
     stored_texts,
     thought_texts,
 )
-from tests.scenarios.frameworks import Framework
 
 pytestmark = pytest.mark.native
 
@@ -59,7 +58,7 @@ DATA = {"order": 42, "items": ["tea", "cake"]}
 DATA_METADATA = {"source": "crm-export"}
 
 
-async def test_the_answer_streams_as_chunks_then_its_whole_text(client: ScenarioClient, framework: Framework) -> None:
+async def test_the_answer_streams_as_chunks_then_its_whole_text(client: ScenarioClient) -> None:
     """The ordinary answer: tokens as they come, then the whole of it, once, as the task's artifact.
 
     The stand-in model produces its tokens at once, faster than the server
@@ -81,8 +80,7 @@ async def test_the_answer_streams_as_chunks_then_its_whole_text(client: Scenario
     stored = await client.get_task(closing.task_id)
     streamed = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
     assert streamed is not None and [part.text for part in streamed.parts] == [answer]
-    expected = [f"say {answer}", answer] if framework.commits_streamed_reply else [f"say {answer}"]
-    assert stored_texts(stored) == expected
+    assert stored_texts(stored) == [f"say {answer}", answer]
     assert stored_artifact(stored, ASSISTANT_ANSWER_ARTIFACT_ID) is None
 
 

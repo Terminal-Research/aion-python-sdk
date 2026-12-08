@@ -84,7 +84,7 @@ async def test_files_forwards_paths_options_and_exit_status(monkeypatch) -> None
 
     files_module = importlib.import_module("aion.cli.commands.files")
     monkeypatch.setattr(files_module, "launch_chat_command", launch)
-    args = ["files", "upload", "--tag", "nfl", "--tag", "Draft Notes", "--", "-stats.csv"]
+    args = ["files", "upload", "--tag", "sales", "--tag", "Draft Notes", "--", "-stats.csv"]
     result = await CliRunner().invoke(cli, args)
     assert calls == [args]
     assert result.exit_code == 9

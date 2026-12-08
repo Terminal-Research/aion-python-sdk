@@ -5,7 +5,7 @@ from a2a.types import Artifact, Part, TaskArtifactUpdateEvent
 from aion.core.a2a import ArtifactId
 
 from aion.langgraph.server.execution.event_converter import LangGraphA2AConverter
-from aion.langgraph.server.execution.stream_executor import StreamExecutor
+from aion.langgraph.server.execution.stream_executor import STREAM_MODES, WHOLE_STREAM_MODES, StreamExecutor
 
 TASK_ID = "task-1"
 CONTEXT_ID = "ctx-1"
@@ -113,6 +113,27 @@ class TestExecute:
         _, kwargs = graph.astream.call_args
         assert kwargs.get("context") is runtime_ctx
 
+    async def test_an_agent_that_streams_its_answer_runs_with_the_messages_stream(self):
+        graph = Mock()
+        graph.astream.return_value = make_astream()
+        executor = StreamExecutor(compiled_graph=graph, converter=Mock(spec=LangGraphA2AConverter))
+
+        [e async for e in executor.execute({}, {})]
+
+        assert graph.astream.call_args.kwargs["stream_mode"] == STREAM_MODES
+        assert "messages" in STREAM_MODES
+
+    async def test_an_agent_that_does_not_stream_its_answer_runs_without_the_messages_stream(self):
+        graph = Mock()
+        graph.astream.return_value = make_astream()
+        executor = StreamExecutor(compiled_graph=graph, converter=Mock(spec=LangGraphA2AConverter), streaming=False)
+
+        [e async for e in executor.execute({}, {})]
+
+        assert graph.astream.call_args.kwargs["stream_mode"] == WHOLE_STREAM_MODES
+        assert "messages" not in WHOLE_STREAM_MODES
+        assert set(WHOLE_STREAM_MODES) == set(STREAM_MODES) - {"messages"}
+
     async def test_no_runtime_context_omits_context_kwarg(self):
         """Without runtime_context, 'context' kwarg is not passed to astream."""
         graph = Mock()
@@ -183,3 +204,45 @@ class TestOutbox:
             (("worker:1",), "updates", {"inner": {"a2a_outbox": inner}}),
             ("updates", {"worker": {"a2a_outbox": returned}}),
         ) is returned
+
+
+class TestInternalModelCalls:
+    """A model call a langchain middleware makes for itself is not the agent's answer."""
+
+    @staticmethod
+    def _internal_call_metadata():
+        module = pytest.importorskip(
+            "langchain.agents.middleware.internal_call_transformer",
+            reason="langchain marks a middleware's own model calls from 1.3.15",
+        )
+        return module.internal_call_metadata()
+
+    async def test_a_call_langchain_marks_internal_is_left_out(self):
+        """A summary of the history streams before the answer; only the answer is converted."""
+        summary, answer = Mock(), Mock()
+        graph = Mock()
+        graph.astream.return_value = make_astream(
+            ("messages", (summary, {"langgraph_node": "SummarizationMiddleware.before_model", **self._internal_call_metadata()})),
+            ("messages", (answer, {"langgraph_node": "model"})),
+        )
+        converter = Mock(spec=LangGraphA2AConverter)
+        converter.convert.return_value = []
+        preprocessor = Mock()
+
+        [e async for e in make_executor(converter=converter, graph=graph, preprocessor=preprocessor).execute({}, {})]
+
+        converter.convert.assert_called_once_with("messages", answer)
+        preprocessor.process.assert_called_once_with("messages", answer)
+
+    async def test_the_marker_with_a_value_of_the_callers_own_does_not_hide_a_call(self):
+        """The marker's value is a token of the process, so metadata a user sets cannot hide the answer."""
+        (key,) = self._internal_call_metadata()
+        answer = Mock()
+        graph = Mock()
+        graph.astream.return_value = make_astream(("messages", (answer, {key: "set by the user"})))
+        converter = Mock(spec=LangGraphA2AConverter)
+        converter.convert.return_value = []
+
+        [e async for e in make_executor(converter=converter, graph=graph).execute({}, {})]
+
+        converter.convert.assert_called_once_with("messages", answer)

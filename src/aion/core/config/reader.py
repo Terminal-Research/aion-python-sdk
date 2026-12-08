@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from aion.core.utils.path import get_config_path
 
 from .exceptions import ConfigurationError
-from .models import AgentConfig, AionConfig, McpConfig
+from .models import AgentCapabilitiesConfig, AgentConfig, AionConfig, McpConfig
 
 
 class AionConfigReader:
@@ -105,9 +105,12 @@ class AionConfigReader:
         config, and either way the useful half of the message is what could
         have stood there instead. The location tells which model was being
         validated: an unknown key directly under `aion` is the top level, one
-        two levels down under `agents` is an agent.
+        two levels down under `agents` is an agent, and one under an agent's
+        `capabilities` is a capability.
         """
-        if len(location) >= 3 and location[0] == "agents":
+        if len(location) >= 4 and location[0] == "agents" and location[2] == "capabilities":
+            model = AgentCapabilitiesConfig
+        elif len(location) >= 3 and location[0] == "agents":
             model = AgentConfig
         elif len(location) >= 2 and location[0] == "mcp":
             model = McpConfig

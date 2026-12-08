@@ -1,4 +1,4 @@
-"""An executable extension's tasks in PostgreSQL: a refusal, a message into a running task, an abandoned turn.
+"""An executable extension's tasks in PostgreSQL: a refusal, a message into a running task, a turn ended elsewhere.
 
 The request path is the real one, as ``AppFactory`` wires it, with the
 scripted executor registered and created the way the server creates its
@@ -12,8 +12,10 @@ either, before a2a-sdk sees it, and a message into an extension's task on a
 server without the extension is refused with the task left as it was. A task
 abandoned by the server running it - nothing written for longer than the
 timeout - is settled by a message into it, which is then refused like one
-into a finished task; and the server still running the turn stops it at its
-next write.
+into a finished task. A turn whose task another server ended - a cancel there,
+or that settlement - is stopped by the server running it as a cancel there
+would stop it, without waiting for the turn to write, and nothing more is
+written into the task.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from aion.server.agent.execution import AionAgentRequestExecutor
 from aion.server.agent.execution.context.providers import RequestScopeRuntimeContextProvider
 from aion.server.agent.execution.extensions import create_extension_executors, register_extensions
 from aion.server.agent.execution.request_context_builder import AionRequestContextBuilder
+from aion.server.agent.execution.request_executor import CANCEL_GRACE_SECONDS
 from aion.server.auth import JwksKeySource, TokenVerifier
 from aion.server.core.app.handlers import AionJsonRpcDispatcher, AionRequestHandler
 from aion.server.core.middlewares.aion_context import AionContextMiddleware
@@ -56,6 +59,7 @@ from aion.server.tasks.context_artifacts import PostgresContextArtifacts
 from aion.server.tasks.context_runs import PostgresContextRuns
 from aion.server.tasks.contexts import PostgresContextCatalog
 from aion.server.tasks.conversation import StoredConversations
+from aion.server.tasks.outcomes import ClusterTaskOutcomes
 
 from tests.support.aion_tokens import CLIENT_ID, ISSUER, SigningKey
 from tests.support.executors import FakeFrameworkExecutor, agent_of
@@ -73,7 +77,12 @@ AGENT_ID = "extension-agent"
 class ExtensionServer:
     """A JSON-RPC server over PostgreSQL whose request executor serves one executable extension."""
 
-    def __init__(self, executor: AionAgentRequestExecutor, abandoned_tasks: Optional[AbandonedTasks] = None) -> None:
+    def __init__(
+            self,
+            executor: AionAgentRequestExecutor,
+            abandoned_tasks: Optional[AbandonedTasks] = None,
+            event_stream: Optional[DatabaseTaskEventStream] = None,
+    ) -> None:
         self.executor = executor
         store, handler_store = stores(AGENT_ID)
         card = Mock()
@@ -82,9 +91,7 @@ class ExtensionServer:
         self.handler = AionRequestHandler(
             agent_executor=executor,
             task_store=handler_store,
-            event_stream=DatabaseTaskEventStream(
-                db_manager.get_engine(), create_table=False, poll_interval_s=0.05
-            ),
+            event_stream=event_stream or journal(),
             agent_card=card,
             admission=PostgresContextAdmission(store.agent_id, db_manager),
             context_catalog=PostgresContextCatalog(store.agent_id, db_manager),
@@ -194,10 +201,17 @@ def registry(isolated_registry):
     return isolated_registry
 
 
+def journal() -> DatabaseTaskEventStream:
+    """The task event stream a server follows, polled faster than a server's half second."""
+    return DatabaseTaskEventStream(db_manager.get_engine(), create_table=False, poll_interval_s=0.05)
+
+
 async def _server(
         _database, extension=SCRIPTED, *, fresh: bool = True, stale_timeout: float = 0
 ) -> ExtensionServer:
     """A server that registers the executable extension ``extension`` and serves it.
+
+    Its turns follow their task's outcome, as ``AppFactory`` builds them.
 
     ``extension`` None is a server without it. ``fresh`` empties the
     database first; a second server of the same agent keeps what is there.
@@ -209,12 +223,14 @@ async def _server(
     if fresh:
         await truncate()
     task_store, versioned_store = stores(AGENT_ID)
+    event_stream = journal()
     abandoned_tasks = AbandonedTasks(
-        PostgresStaleTasks(AGENT_ID, db_manager, versioned_store), timeout=stale_timeout
+        PostgresStaleTasks(AGENT_ID, db_manager, versioned_store, event_stream), timeout=stale_timeout
     )
+    outcomes = ClusterTaskOutcomes(versioned_store, event_stream)
     agent = agent_of(FakeFrameworkExecutor())
     if extension is None:
-        return ExtensionServer(AionAgentRequestExecutor(agent), abandoned_tasks)
+        return ExtensionServer(AionAgentRequestExecutor(agent, outcomes=outcomes), abandoned_tasks, event_stream)
     enabled = register_extensions(
         AgentConfig(path="agent:graph", enabled_extensions=[extension.uri]), executables=[extension]
     )
@@ -225,9 +241,9 @@ async def _server(
         owner_resolver=agent.owner_resolver,
     )
     executor = AionAgentRequestExecutor(
-        agent, extensions=create_extension_executors(enabled), conversations=conversations
+        agent, extensions=create_extension_executors(enabled), conversations=conversations, outcomes=outcomes
     )
-    return ExtensionServer(executor, abandoned_tasks)
+    return ExtensionServer(executor, abandoned_tasks, event_stream)
 
 
 @pytest_asyncio.fixture(loop_scope="module")
@@ -414,33 +430,50 @@ async def test_a_message_into_an_abandoned_task_settles_it_and_is_refused(_datab
         await second.aclose()
 
 
-async def test_the_server_still_running_an_abandoned_turn_stops_it_at_its_next_write(_database, registry) -> None:
-    """Its write meets the settlement's version: the turn is torn down, the executor asked to stop, nothing overwritten."""
+async def test_the_server_still_running_an_abandoned_turn_stops_it_as_a_cancel_would(_database, registry) -> None:
+    """The turn writes nothing while it waits; its server follows the task and asks the executor to stop."""
     first = await _server(_database, stale_timeout=STALE_TIMEOUT)
     second = await _server(_database, fresh=False, stale_timeout=STALE_TIMEOUT)
     context_id = str(uuid.uuid4())
     token = SIGNER.session_token()
-    running = asyncio.create_task(
-        first.send(
-            {**WORKING_UNTIL_CANCELLED, "tick_seconds": 0.3}, context_id=context_id, token=token
-        )
-    )
+    running = asyncio.create_task(first.send(WORKING_UNTIL_CANCELLED, context_id=context_id, token=token))
     try:
         blocking = await working_task_in(context_id)
-        settled = None
-        for _ in range(20):
-            await age(blocking)
-            settled = await second.handler._abandoned_tasks.settle(blocking)
-            if settled is not None:
-                break
-        assert settled is not None, "a tick landed between every aging and its settlement"
+        await age(blocking)
+        assert await second.handler._abandoned_tasks.settle(blocking) is not None
+        _state, settled_at = await stored_task(blocking)
 
-        await asyncio.wait_for(running, 10)
-        await asyncio.sleep(0.6)
+        answer = await asyncio.wait_for(running, 5)
 
-        assert (blocking, None) in first.executor.pool.extensions[URI].cancels
-        assert (await stored_task(blocking))[0] == "TASK_STATE_FAILED"
+        assert first.executor.pool.extensions[URI].cancels == [(blocking, CANCEL_GRACE_SECONDS)]
+        assert answer["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
+        assert await stored_task(blocking) == ("TASK_STATE_FAILED", settled_at), "the stopped turn wrote into the task"
         assert await settled_reason(blocking) == "task_abandoned"
+    finally:
+        running.cancel()
+        await first.aclose()
+        await second.aclose()
+
+
+async def test_a_cancel_on_another_server_stops_the_turn_as_a_cancel_here_would(_database, registry) -> None:
+    """The turn writes nothing while it waits, so only its server following the task can learn of the cancel."""
+    first = await _server(_database)
+    second = await _server(_database, fresh=False)
+    context_id = str(uuid.uuid4())
+    token = SIGNER.session_token()
+    running = asyncio.create_task(first.send(WORKING_UNTIL_CANCELLED, context_id=context_id, token=token))
+    try:
+        blocking = await working_task_in(context_id)
+
+        cancelled = await second.call("CancelTask", {"id": blocking}, token=token)
+        assert cancelled["result"]["status"]["state"] == "TASK_STATE_CANCELED"
+        _state, cancelled_at = await stored_task(blocking)
+        answer = await asyncio.wait_for(running, 5)
+
+        assert first.executor.pool.extensions[URI].cancels == [(blocking, CANCEL_GRACE_SECONDS)]
+        assert second.executor.pool.extensions[URI].cancels == []
+        assert answer["result"]["task"]["status"]["state"] == "TASK_STATE_CANCELED"
+        assert await stored_task(blocking) == ("TASK_STATE_CANCELED", cancelled_at), "the stopped turn wrote into the task"
     finally:
         running.cancel()
         await first.aclose()

@@ -10,10 +10,14 @@ Two artifacts carry what happens while a task runs, one of each per task:
     The text is never sent a second time. When the task stops, the server
     joins the text the task holds into one part (:func:`join_stream_delta`),
     so a later section replaces the earlier one and the task keeps the last.
-    The streamed text never becomes a message. A section the agent sends
-    somewhere in particular (``Thread.reply`` to a distribution) carries its
-    routing target as one more part on its first chunk, and the target stays
-    beside the joined text.
+    The reply the agent keeps - the message a LangGraph node writes to its
+    graph's messages, the response an ADK agent keeps in its session - is
+    recorded in the task's history without being sent again, with any
+    change the agent made after the model streamed it; the section keeps the
+    streamed text. A section the agent sends somewhere in particular
+    (``Thread.reply`` to a distribution) carries its routing target as one
+    more part on its first chunk, and the target stays beside the joined
+    text.
 
 ``aion:thinking-delta``
     The agent's thoughts, which only the agent's own code sends. Every thought

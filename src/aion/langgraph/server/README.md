@@ -8,7 +8,7 @@ Installed with `pip install "aionto-sdk[langgraph-server]"`, which also brings `
 
 ## Setup
 
-Point an agent in `aion.yaml` at the graph. Nothing declares the framework: the path must resolve to a `StateGraph` instance, a compiled `Pregel`, or a callable that returns one, and the adapter claims what it recognises. The callable may be an `async def`: the server awaits it once at startup, on its own event loop, so a factory can load MCP tools or open a connection while it builds the graph:
+Point an agent in `aion.yaml` at the graph. Nothing declares the framework: the path must resolve to a `StateGraph` instance, a compiled `Pregel` (an `@entrypoint` of the Functional API is one), or a callable that returns one, and the adapter claims what it recognises. The callable may be an `async def`: the server awaits it once at startup, on its own event loop, so a factory can load MCP tools or open a connection while it builds the graph:
 
 ```yaml
 aion:
@@ -28,6 +28,8 @@ When an inbound A2A `Message` arrives, the server populates the `messages` state
 ### `messages` — LangChain message history
 
 If the graph declares a `messages` field, the server injects a `HumanMessage` built from every part of the inbound A2A message, in order: a text part becomes a text block, a file becomes the block LangChain has for its kind - an image, audio or video block by its media type, a file block otherwise - with its media type and its name, and a structured data part becomes a text block holding its JSON. LangChain has no structured block for a user turn, and text is what every model accepts. The part's metadata is not passed on. A graph whose input has no `messages` field gets nothing from this: LangGraph drops the key, and the graph reads the message from the turn's context, `Thread.from_context(runtime.context).message`. The server says so in its log at startup.
+
+A tool call an earlier turn of the context left without a result - the turn was cancelled while the tool ran or waited on `interrupt()`, or the tool raised an exception the graph did not turn into a result - is answered ahead of the `HumanMessage`: the input holds a `ToolMessage` with `status="error"` for each such call, with the call's id and name and the text "The tool call did not finish: the turn that made it ended before the tool returned a result." (`execution.unfinished_calls`). Model services refuse a conversation in which a call has no result before the next message - OpenAI with HTTP 400 - so without it every later turn of the context would fail. The results reach the state only through a `messages` field with a reducer, such as `add_messages`: a field without one takes the turn's input in place of what it held, and no call is left to answer. A message that answers an `interrupt()` resumes the graph and adds nothing.
 
 On a deployment that stores files, a file block holds the file's address, not its bytes, and that is what the graph's state and its checkpoints keep. The block names the stored file too, under `aion:file` in `extras`, and the file is read by that name, through a link issued for the turn's sender. A model is sent the content: `aion_chat_openai` and `aion_chat_model` replace every file block that carries an address with the file's content in each request, and a graph with a model of its own calls `inline_files` on the messages it sends (`aion.langgraph.authoring.files`). The address is that of the deployment's storage, which works only with its authorization, so a provider cannot fetch it, and OpenAI's Chat Completions takes no file by address at all. A turn reads each file once, and the files of one model request at once: what a turn reads and stores is kept for the turn and goes with it (`aion.core.a2a.file_contents`), and the files its request brought are not downloaded back. A later turn reads a file from storage again, for as long as the file is kept. Every file of the messages is sent on every call, so a graph that should stop sending an old file leaves its message out. A file goes with its own media type; which types a model takes is for the model service and the provider to decide, and the SDK keeps no list of its own. The message with a file stays in the graph's state, so a file the model does not take would fail every later call too. The model `aion_chat_openai` and `aion_chat_model` build leaves such a file out (`aion.core.agent.left_out_files`): a call the model refuses on what its request carries - status 400, 413, 415 or 422 from the model service - Aion's model service answers with HTTP 200 and a stream, and names the provider's status at the start of the stream's `api_error` event - or a block LangChain cannot send, such as a video - is made again without one file, the newest first, and when no single file explains the refusal, each file is checked alone in a short request, streamed whatever the call is: the service answers only with a stream. A text note takes the place of each file the model refused, `[File "clip.mp4" (video/mp4) was not accepted by the model and was left out]`, and later calls to the same model leave it out from the start, for as long as the server runs; a warning in the log names the file and the model. Only the call that goes through reaches the graph's callbacks and the client; the state keeps the messages as they were. A refusal no file explains, and any other failure, fails the call as before, and the error, left uncaught, fails the task with a reason that says the agent stopped on an unexpected error. A graph with a model of its own sees the refusal as its model's error: it catches the error in its node and replaces the message with the file, under the same id, with one without it. A file larger than `AION_MODEL_FILE_MAX_BYTES` (default 20 MiB) is not read: a note says so in its place, `inline_files` included. A file the storage does not make available to the turn's sender - in a conversation several people share, one another participant stored - is not read either: `[File "a.pdf" (application/pdf) is not available to this sender and was left out]` takes its place, and the turn goes on. A file that is no longer stored is not read either: the SDK stores the files of a conversation for 30 days from their upload, and once the retention deadline its reference records has passed, or the storage says the file no longer exists, `[File "report.pdf" (application/pdf) is no longer available and was left out]` takes its place, and the turn goes on; a warning in the log names the file once a turn. Any other file that cannot be read fails the task and says so. A message may name a file by any address, so a file is downloaded from public addresses only, every redirect included: a host that resolves to a private, loopback, link-local or other non-public address is refused, and the connection goes to the address that was checked (`aion.core.http.file_transport`). The Aion API host (`AION_API_HOST`) is always allowed; `AION_FILE_TRUSTED_HOSTS` lists other hosts, comma-separated, that an agent is meant to reach on an internal address. These downloads take no proxy from the environment.
 
@@ -78,9 +80,17 @@ async def planner(state: State) -> dict:
     return {"plan": plan.text}  # a string, not an AIMessage
 ```
 
+A model call a langchain middleware makes for itself is not the agent speaking, and the server leaves its `messages` events out, as langchain leaves them out of its own stream of a run's messages: `SummarizationMiddleware` summarizing the history, `LLMToolSelectorMiddleware` picking the tools and `LLMToolEmulator` emulating a tool mark their calls with `internal_call_metadata()` (`langchain.agents.middleware.internal_call_transformer`, from langchain 1.3.15), a token of the process a user cannot set. A middleware of the application's own marks a call the same way, by merging that metadata into the call's `config["metadata"]`. With an earlier langchain no call is marked, and these calls stream as sections of their own.
+
 Each model call streams under its own message id, and LangGraph does not repeat a message once its chunks went out. A call's section of `aion:stream-delta` ends on the chunk langchain-core marks last, and the next call opens a section of its own. The streamed text stays that artifact; it is never sent as a reply.
 
-A task has one streamed answer at a time, so model calls that run at once - parallel nodes, `Send`, subgraphs side by side - take turns. The call that started first streams live; the chunks of the others are held, and each follows as a section of its own once the one before it has ended, in the order the calls started. A `thread.reply()` stream beside a model call waits the same way. Every answer reaches the client whole. The task keeps the section that ended last, as it does after calls made one after another: that is the call that *started* last, whichever finished first. A graph whose branches each stream an answer should end in a node that gives the turn's answer, or have the branches reply with whole messages, which the task keeps all of. A message, card or artifact a node sends while another node's call is streaming goes out at once and leaves that section alone.
+A node after the model call may change the model's message and keep it in the state under the same id - an `after_model` middleware does, `PIIMiddleware` among them. The client has the streamed text by then, and `aion:stream-delta` keeps it; the task's history holds the message as the graph keeps it. A text the client must not see - a phone number a PII filter masks, say - is changed before it reaches the client: in the node that calls the model, under the message's id, before the node writes it to `messages`, in an agent that does not stream (below).
+
+### An agent that does not stream
+
+An agent whose `capabilities.streaming` is `false` in `aion.yaml` is streamed without the `messages` mode (`WHOLE_STREAM_MODES`): no model call is streamed to the client - LangGraph's handler of that mode is what makes a model stream - and a node gets the whole message. A node's reply goes out when the node writes it to the parent graph's `messages`, with the content the node wrote; a later node that changes it changes the task's history only. What the graph sends through the thread and the `emit_*` calls goes out as it does in a streaming agent, and a `thread.reply()` stream reaches the task as one chunk, once it has ended.
+
+A task has one streamed answer at a time, so model calls that run at once - parallel nodes, `Send`, subgraphs side by side - take turns. The call that started first streams live; the chunks of the others are held, and each follows as a section of its own once the one before it has ended, in the order the calls started. A model call that fails partway through its answer gives way as well, once every chunk it sent has gone out: its section gets no end mark, and the next section - the call a retry or a fallback makes again - starts the artifact over and replaces it. A `thread.reply()` stream beside a model call waits the same way. Every answer reaches the client whole. The task keeps the section that ended last, as it does after calls made one after another: that is the call that *started* last, whichever finished first. A graph whose branches each stream an answer should end in a node that gives the turn's answer, or have the branches reply with whole messages, which the task keeps all of. A message, card or artifact a node sends while another node's call is streaming goes out at once and leaves that section alone.
 
 The graph is streamed together with its subgraphs, so *whichever node* includes the nodes of a subgraph, and of a graph a node invokes itself: a model call there streams as deltas while it runs, and `thread.reply()` and the `emit_*` calls deliver from there as they do from a node of the parent graph. The `a2a_outbox` the server reads is the parent graph's: a subgraph that shares the key hands it over when its node returns.
 
@@ -154,6 +164,32 @@ The server reads the value the way it reads `a2a_outbox`: from what a node of th
 
 ---
 
+## Outbound — what an `@entrypoint` returns
+
+An agent written with LangGraph's Functional API is the `Pregel` an `@entrypoint` builds, and the path in `aion.yaml` names it as it names any graph. It gets the turn's input as a graph does, `{"messages": [HumanMessage(...)]}`, and the value it returns - the `value` of an `entrypoint.final` - is the turn's answer, read by the rule an ADK `Workflow`'s output follows:
+
+- text or an `AIMessage` is the reply: the task's answer and its history, whether the agent streams or not;
+- a dict that holds `messages`, `a2a_outbox` or `structured_response` is read as a node's write to the graph's state, as described above;
+- `None` adds nothing: the task's answer is the last message the run sent, and a run that sent none completes without one;
+- any other value - a dict of other keys, a list, a Pydantic model - is the run's `structured_response` artifact.
+
+```python
+from langgraph.func import entrypoint, task
+
+@task
+def answer(messages):
+    return model.invoke(messages)
+
+@entrypoint()
+def support(inputs):
+    reply = answer(inputs["messages"]).result()
+    return reply.text  # the reply
+```
+
+A model a `@task` calls streams as any model call does. Its answer then reaches the client once, as the stream: what the entrypoint returns is written to the task's history as the answer of the latest section the run streamed - a returned `AIMessage` by its id - without being sent again, as a node's write to `messages` is. A returned text that differs from the streamed one is what the history keeps. An agent that does not stream sends the returned value as a message.
+
+---
+
 ## Failing a task
 
 A node that raises ends the turn with the task `FAILED`, and the status message says why, the same on the stream, in the unary answer and in a later `tasks/get`. To give the caller a reason of your own, raise `TaskFailedError`; its text is the message, as written:
@@ -172,7 +208,7 @@ An SDK error that names something the deployment lacks, such as a daemon identit
 
 The plugin configures the graph checkpointer automatically:
 
-- **PostgreSQL** — used when `aion.db` has an active pool. Runs in a dedicated schema (`aion_langgraph`) to avoid collisions with application tables.
+- **PostgreSQL** — used when `aion.db` has an active pool. Runs in a dedicated schema (`aion_langgraph`, or `<prefix>_aion_langgraph` with `POSTGRES_SCHEMA_PREFIX`) to avoid collisions with application tables.
 - **In-memory** — used when no database is configured (state is lost on process restart).
 
 No configuration is required. Schema setup and migrations run on first startup. If `POSTGRES_URL` is set but the checkpointer cannot be initialized, startup fails.
@@ -193,7 +229,7 @@ This applies to a graph returned uncompiled, and to one returned already compile
 
 The server gives a graph a LangGraph store as well: memory across conversations, through `runtime.store` in a node and `get_store()` in a tool. What the agent keeps there in one conversation with a user, it finds in the next. A graph returned uncompiled, and one compiled without a store of its own, gets the server's; one compiled with its own keeps it, and the server does not touch it.
 
-- **PostgreSQL** — with the checkpoints: LangGraph's own store tables in the `aion_langgraph` schema, migrated together with the checkpoint tables, by the startup migration and `aion db migrate`. `aion db check` reports both as one line, "LangGraph checkpoint and store tables". It needs langgraph-checkpoint-postgres 2.0.4 or later, the first whose store runs on a connection pool, as the server's does: with an older one the graph gets no store from the server, the store tables are not created, and the log says so at startup.
+- **PostgreSQL** — with the checkpoints: LangGraph's own store tables in the deployment's LangGraph schema (`aion_langgraph` without `POSTGRES_SCHEMA_PREFIX`), migrated together with the checkpoint tables, by the startup migration and `aion db migrate`. `aion db check` reports both as one line, "LangGraph checkpoint and store tables". It needs langgraph-checkpoint-postgres 2.0.4 or later, the first whose store runs on a connection pool, as the server's does: with an older one the graph gets no store from the server, the store tables are not created, and the log says so at startup.
 - **In-memory** — when no database is configured; lost on process restart, and not shared by several servers.
 
 Each user's memory is apart (`store.OwnerScopedStore`). Every namespace a graph names is kept under two labels it never sees - the agent and the conversation's memory owner (`memory_owner`) - and every namespace a result carries comes back without them: a graph writes `("memories",)` and reads back `("memories",)`, and another user of the agent, or another agent on the same database, finds nothing of it. The labels hold no character a `LIKE` pattern reads as a wildcard, and none is the start of another, so a search finds the turn's data only on every langgraph-checkpoint-postgres the server gives a store with - those before 3.2 included, which match a namespace prefix with an unescaped `LIKE` and no label boundary. A private conversation's memory owner is its caller, an anonymous session included, so the memory is the caller's in every conversation of theirs and stays with an anonymous session. A conversation shared through Aion's gateway keeps its memory to itself: its state owner is the receiving agent identity in its edge environment, shared by every conversation of that agent there with any user, so its memory owner is that state owner and its context. Its participants share its memory as they share its history, and no other conversation reaches it. The labels come from the run's `thread_id`: outside a turn of the server there is no owner, and the store raises `StoreOwnerUnavailableError` rather than reach any data.
@@ -313,6 +349,7 @@ aion.server
         │   ├── StreamExecutor     — calls graph.astream(), yields A2A events
         │   ├── EventConverter     — maps LangGraph events → A2A protocol events
         │   └── ResultHandler      — produces result events from a2a_outbox or structured_response
+        │                            (an @entrypoint's returned value is read by StreamExecutor)
         ├── CheckpointerFactory    — creates PostgreSQL or memory checkpointer
         ├── StoreFactory           — creates PostgreSQL or memory store, kept apart per agent and owner (OwnerScopedStore)
         └── Converters             — bidirectional A2A ↔ LangChain content block conversion

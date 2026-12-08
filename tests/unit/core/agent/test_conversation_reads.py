@@ -29,6 +29,7 @@ from aion.core.a2a.files import ConversationFile
 from aion.core.http import file_transport
 from aion.core.runtime.context.conversation import fetch_file
 from aion.core.settings import api_settings
+from tests.unit.support.settings import use_api_http_url
 
 PDF_URL = "https://files.test/report.pdf"
 CREATED_AT = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -372,7 +373,7 @@ async def test_the_base_conversation_downloads_a_files_url_without_credentials(a
     class Bare(InMemoryConversation):
         read_file = conversation.Conversation.read_file
 
-    monkeypatch.setattr(api_settings, "_http_url", "https://files.test")
+    use_api_http_url(monkeypatch, "https://files.test")
     monkeypatch.setattr(api_settings, "client_id", "test-client")
     monkeypatch.setattr(api_settings, "client_secret", "test-secret")
     url = "https://files.test/files/example/content"

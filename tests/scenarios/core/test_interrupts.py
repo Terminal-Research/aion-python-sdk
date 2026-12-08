@@ -14,8 +14,9 @@ resume is not the failure ``fail`` covers: the task has already been paused,
 stored and taken on again, and it is that history the closing task has to
 keep while it reports the crash.
 
-A reply answers only the question of the task it is sent to: a question a
-cancelled task of the same context left behind stays unanswered.
+A reply answers only the question of the task it is sent to: the reply to a
+later task of the context never answers a question a cancelled task left
+behind.
 """
 
 from __future__ import annotations
@@ -121,8 +122,8 @@ async def test_a_reply_answers_only_the_question_of_its_own_task(client: Scenari
 
     The first task pauses on ``ask`` and is cancelled while it waits. A later
     task of the same context asks through the outbox, with no interrupt
-    behind it, and the reply to that task runs as its next turn: the
-    cancelled question stays unanswered.
+    behind it, and the reply to that task runs as its next turn: the reply
+    does not answer the cancelled question.
     """
     cancelled = final_task(await client.send("ask"))
     assert cancelled.state == "INPUT_REQUIRED"

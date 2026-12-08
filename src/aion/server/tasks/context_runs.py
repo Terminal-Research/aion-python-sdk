@@ -159,7 +159,7 @@ class PostgresContextRuns:
                 records = await TasksRepository(session).find_context_tasks(
                     self._agent_id, context_id, states=names, limit=limit
                 )
-                return await PostgresTaskStore._hydrate_many(session, records)
+                return await PostgresTaskStore.hydrate_many(session, records)
 
     async def messages(
             self,

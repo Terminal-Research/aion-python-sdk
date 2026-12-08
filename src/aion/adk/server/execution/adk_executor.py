@@ -29,24 +29,40 @@ from aion.adk.server.session import SessionServiceFactory
 from aion.adk.server.transformers.a2a_to_adk import ADKTransformer
 from aion.server.a2a.replies import reply_mismatch
 from aion.server.a2a.utils import empty_input_warning, extract_input_preview
+from aion.server.agent.adapters.history import StateMessage
 from aion.core.a2a import named_question_id, reply_of
 from aion.core.exceptions import TaskFailedError
 
 from .event_converter import ADKToA2AEventConverter
-from .pause import CREDENTIAL_CALL, PendingCall, answered_call, asked_call_id, reply_content, task_waiting_calls
+from .pause import (
+    CREDENTIAL_CALL,
+    PendingCall,
+    answered_call,
+    asked_call_id,
+    lost_reply,
+    reply_content,
+    task_waiting_calls,
+)
 from .result_handler import ADKExecutionResultHandler
-from .runner import AionRunner, build_runner
+from .runner import AionRunner, build_runner, run_config
 from .stream_executor import ADKStreamExecutor, ADKStreamResult
+from .unfinished_calls import closing_events
 
 CREDENTIALS_UNSUPPORTED = (
     "The agent asked for credentials to continue, and this server cannot take them yet."
 )
 """Why a task fails when its ADK run asks for credentials (``adk_request_credential``)."""
 
+LONG_RUNNING_UNSUPPORTED = (
+    "The agent paused on a long-running tool call, and the installed google-adk cannot resume it "
+    "with the reply: that needs google-adk 2.0 or later."
+)
+"""Why a task fails when its run pauses on a long-running call whose reply the installed ADK would lose (``pause.lost_reply``)."""
+
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +159,11 @@ class ADKExecutor(AgentFrameworkExecutor):
         among them, is never answered by this task's reply. Any other turn
         is the user's message in a new invocation, answered by the agent the
         Runner picks: the root agent, or the sub-agent that spoke last and
-        may hand the conversation back (``transfer_to_agent``).
+        may hand the conversation back (``transfer_to_agent``). Before a new
+        invocation, a call an earlier turn left without a response is
+        answered with an error in the session (``_close_unfinished_calls``),
+        a long-running call another task waits on among them: a reply to
+        that task then finds no waiting call and runs as a new turn.
 
         When several calls wait, the message answers the one it names under
         ``interruptId`` (``answered_call``). The run does not resume, and the
@@ -187,8 +207,13 @@ class ADKExecutor(AgentFrameworkExecutor):
             else:
                 new_message = ADKTransformer.transform_context(context)
                 invocation_id = None
+                await self._close_unfinished_calls(session, context_id)
 
-            stream_exec = ADKStreamExecutor(self._runner(scope.agent_id), converter)
+            stream_exec = ADKStreamExecutor(
+                self._runner(scope.agent_id),
+                converter,
+                run_config(streaming=self.config.capabilities.streaming),
+            )
             async for a2a_event in stream_exec.execute(
                     user_id=scope.state_owner,
                     session_id=session.id,
@@ -239,6 +264,25 @@ class ADKExecutor(AgentFrameworkExecutor):
             return answered
         return None
 
+    async def _close_unfinished_calls(self, session: Session, context_id: str) -> None:
+        """Answer each call an earlier turn left without a response with an error, in the session.
+
+        A turn cancelled while its tool ran, or whose tool raised, leaves the
+        call without a response, and so does a task that waits on a
+        long-running call when another turn starts; a model service refuses
+        the conversation until each has one (``unfinished_calls``).
+        """
+        closing = closing_events(session.events)
+        for event in closing:
+            await self._session_service.append_event(session=session, event=event)
+        responses = [response for event in closing for response in event.get_function_responses()]
+        if responses:
+            calls = ", ".join(f"{response.name} ({response.id})" for response in responses)
+            logger.info(
+                f"Answering {len(responses)} tool call(s) an earlier turn left without a response: "
+                f"context_id={context_id}, calls={calls}"
+            )
+
     def _forget_turn_artifacts(self, config: Optional[ExecutionConfig], session_id: str) -> None:
         """Let the artifact service drop the bytes this turn's artifacts held in memory.
 
@@ -273,11 +317,15 @@ class ADKExecutor(AgentFrameworkExecutor):
         an error (``Event.error_code``) fails the task with that error, as
         ADK's own A2A executor ends such a run: a blocked or cut-off model
         response is not an answer. A request for credentials fails the task
-        too: the server cannot take credentials yet.
+        too: the server cannot take credentials yet. So does a pause on a
+        long-running call whose reply the installed ADK would not resume the
+        run with (``pause.lost_reply``, google-adk before 2.0): the user is
+        not asked a question whose answer would be lost.
 
         Raises:
             TaskFailedError: An event of the run reported an error, or the
-                run paused on ``adk_request_credential``.
+                run paused on ``adk_request_credential``, or on a long-running
+                call the installed ADK would not resume.
         """
         if stream_result.error is not None:
             raise TaskFailedError(stream_result.error.reason)
@@ -285,6 +333,8 @@ class ADKExecutor(AgentFrameworkExecutor):
         paused_on = stream_result.paused_on
         if paused_on is not None and paused_on.name == CREDENTIAL_CALL:
             raise TaskFailedError(CREDENTIALS_UNSUPPORTED)
+        if paused_on is not None and lost_reply(paused_on, self.agent):
+            raise TaskFailedError(LONG_RUNNING_UNSUPPORTED)
 
         for a2a_event in await converter.finalize_stream():
             yield a2a_event

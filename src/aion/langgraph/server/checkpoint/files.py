@@ -28,6 +28,9 @@ A block in the standard form (``base64``), in the older one (``source_type``
 ``"base64"``) or in OpenAI's chat format that LangChain reads (a ``data:``
 URL in ``image_url``, say) is stored; a saved block is in the standard form.
 With no storage backend configured, a checkpoint keeps the bytes.
+
+The same savers stop a turn that is about to write the thread after another
+turn took its context (``aion.server.tasks.turns``): the write is not made.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ from aion.core.a2a.files import STORED_FILE_KEY, StoredFile
 from aion.core.a2a.models import A2AOutbox
 from aion.langgraph.server.converters.lc_to_a2a import LcToA2AConverter
 from aion.server.files.turn import TurnFiles, current_turn_files
+from aion.server.tasks.turns import check_turn_holds_context
 
 __all__ = ["LinkedFilesSaver", "linking_files", "with_linked_files"]
 
@@ -68,16 +72,19 @@ class LinkedFilesSaver:
 
     Mixed into a checkpoint saver ahead of it, for the asynchronous methods
     the server's runs call. Outside a turn, or with no storage backend, the
-    saver saves what it is given.
+    saver saves what it is given. A turn that no longer holds its context
+    is stopped before it saves (``check_turn_holds_context``).
     """
 
     async def aput(self, config: Any, checkpoint: Any, metadata: Any, new_versions: Any) -> Any:
         """Save a checkpoint, the files of the channels it saves stored and linked first."""
+        await check_turn_holds_context()
         checkpoint = await _linked_checkpoint(checkpoint, new_versions)
         return await super().aput(config, checkpoint, metadata, new_versions)  # type: ignore[misc]
 
     async def aput_writes(self, config: Any, writes: Sequence[tuple[str, Any]], task_id: str, *args: Any, **kwargs: Any) -> Any:
         """Save a task's pending writes, their files stored and linked first."""
+        await check_turn_holds_context()
         writes = await _linked_writes(writes)
         return await super().aput_writes(config, writes, task_id, *args, **kwargs)  # type: ignore[misc]
 
@@ -108,7 +115,7 @@ async def _linked_writes(writes: Sequence[tuple[str, Any]]) -> Sequence[tuple[st
 
 
 def linking_files(saver: Any) -> Any:
-    """A copy of a graph's own checkpointer that saves files as the server's checkpointers do.
+    """A copy of a graph's own checkpointer that saves files - and checks its turn - as the server's checkpointers do.
 
     The copy shares the saver's storage - its connection, its dictionaries in
     memory - and differs only in its class, a subclass that links the files
@@ -148,10 +155,12 @@ def _linked_class(cls: type) -> type:
     if linked is None:
 
         async def aput(self: Any, config: Any, checkpoint: Any, metadata: Any, new_versions: Any) -> Any:
+            await check_turn_holds_context()
             checkpoint = await _linked_checkpoint(checkpoint, new_versions)
             return await cls.aput(self, config, checkpoint, metadata, new_versions)
 
         async def aput_writes(self: Any, config: Any, writes: Sequence[tuple[str, Any]], task_id: str, *args: Any, **kwargs: Any) -> Any:
+            await check_turn_holds_context()
             writes = await _linked_writes(writes)
             return await cls.aput_writes(self, config, writes, task_id, *args, **kwargs)
 

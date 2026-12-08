@@ -16,10 +16,15 @@ agent unconfirmed in the confirmation's payload, where ``agreed`` reads it. ``co
 again; ``delete_cache`` is confirmed by ADK, and ``judge_confirmation``, the
 agent's ``before_tool_callback``, judges its answer before ADK checks it;
 ``drop_table`` is confirmed by ADK and by ADK's own object only.
+``ask_later`` is a ``LongRunningFunctionTool`` whose function returns
+nothing: the run pauses on its call until the user's answer arrives as the
+call's response.
 
 The model is ``native_script`` behind ``BaseLlm``, streaming the way
 ``BaseLlm.generate_content_async`` describes SSE: partial chunks, then one
-aggregated response. See ``native_script`` for what it answers.
+aggregated response. See ``native_script`` for what it answers. The agent's
+``after_model_callback``, ``mask_after_model``, leaves the response as it is
+unless the script says to mask it.
 """
 
 from __future__ import annotations
@@ -41,6 +46,7 @@ from google.adk.auth.auth_credential import AuthCredential, AuthCredentialTypes
 from google.adk.auth.auth_tool import AuthConfig
 from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.tools import FunctionTool, ToolContext
+from google.adk.tools.long_running_tool import LongRunningFunctionTool
 from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
 
@@ -53,16 +59,20 @@ from tests.scenarios.agents.native_script import (
     REJECT,
     YES_WORDS,
     FAILURE_TEXT,
+    masked,
+    masks,
     REPORT_FILENAME,
     SNAPSHOT,
     ModelFailure,
     ModelTurn,
     UserMessage,
     append_progress,
+    broken_tool,
     count_call,
     get_weather,
     model_turn,
     refuse_files,
+    refuse_unanswered_calls,
     report_text,
     ticker,
     tokens,
@@ -155,6 +165,20 @@ def _media_types(contents: list[types.Content]) -> list[Optional[str]]:
     return types_
 
 
+def _conversation(contents: list[types.Content]) -> list[tuple[str, Optional[str]]]:
+    """The request's contents as ``refuse_unanswered_calls`` reads them, part by part."""
+    pieces: list[tuple[str, Optional[str]]] = []
+    for content in contents:
+        for part in content.parts or []:
+            if part.function_call is not None:
+                pieces.append(("call", part.function_call.id))
+            elif part.function_response is not None:
+                pieces.append(("result", part.function_response.id))
+            else:
+                pieces.append(("message", None))
+    return pieces
+
+
 def _turn(request: LlmRequest) -> ModelTurn:
     """Read the request's contents the way the script needs them."""
     contents = request.contents or []
@@ -189,6 +213,7 @@ class ScriptedLlm(BaseLlm):
         self, llm_request: LlmRequest, stream: bool = False
     ) -> AsyncGenerator[LlmResponse, None]:
         refuse_files(_media_types(llm_request.contents or []))
+        refuse_unanswered_calls(_conversation(llm_request.contents or []))
         turn = _turn(llm_request)
         final: list[types.Part] = []
         if turn.thought:
@@ -278,6 +303,11 @@ async def save_report(title: str, tool_context: ToolContext) -> str:
     """
     version = await tool_context.save_artifact(REPORT_FILENAME, types.Part(text=report_text(title)))
     return f"saved version {version}"
+
+
+async def artifact_names(tool_context: ToolContext) -> str:
+    """List the names of the artifacts of the conversation, as JSON."""
+    return json.dumps(await tool_context.list_artifacts())
 
 
 def state_files(tool_context: ToolContext) -> str:
@@ -377,6 +407,15 @@ def judge_confirmation(tool: Any, args: dict[str, Any], tool_context: ToolContex
     return None
 
 
+def ask_later(topic: str) -> None:
+    """Ask the user about a topic; their answer arrives later, as this call's response.
+
+    Args:
+        topic: What the user is asked about.
+    """
+    return None
+
+
 def sign_in(service: str, tool_context: ToolContext) -> str:
     """Sign in to a service, asking the user for its key.
 
@@ -401,6 +440,23 @@ async def recall_memory(query: str, tool_context: ToolContext) -> str:
     found = await tool_context.search_memory(query)
     texts = {part.text for memory in found.memories for part in memory.content.parts or () if part.text}
     return " | ".join(sorted(texts))
+
+
+def mask_after_model(callback_context: CallbackContext, llm_response: LlmResponse) -> Optional[LlmResponse]:
+    """The agent's own step after the model: for ``mask``, the whole response with its digits masked.
+
+    ADK calls it with each chunk of a streamed response and again with the
+    whole one; a filter that judges the whole answer, as a PII filter does,
+    leaves the chunks as they are.
+    """
+    user = callback_context.user_content
+    if llm_response.partial or llm_response.content is None or user is None or not masks(_text(user)):
+        return None
+    parts = [
+        types.Part(text=masked(part.text)) if part.text and not part.thought else part
+        for part in llm_response.content.parts or []
+    ]
+    return llm_response.model_copy(update={"content": types.Content(role="model", parts=parts)})
 
 
 async def keep_in_memory(callback_context: CallbackContext) -> None:
@@ -443,14 +499,16 @@ def _build_agent(*, model: Optional[BaseLlm] = None, **kwargs: Any) -> LlmAgent:
         model=model or ScriptedLlm(),
         instruction=INSTRUCTION,
         tools=[
-            get_weather, ticker, save_report, remember, count_call, confirm_action, confirm_with_card, state_files,
-            snapshot, recall_memory,
+            get_weather, ticker, broken_tool, save_report, artifact_names, remember, count_call, confirm_action,
+            confirm_with_card, state_files, snapshot, recall_memory,
             FunctionTool(delete_cache, require_confirmation=True),
             FunctionTool(drop_table, require_confirmation=True),
             sign_in,
+            LongRunningFunctionTool(func=ask_later),
         ],
         output_key=LAST_ANSWER_KEY,
         before_tool_callback=judge_confirmation,
+        after_model_callback=mask_after_model,
         after_agent_callback=keep_in_memory,
         **kwargs,
     )

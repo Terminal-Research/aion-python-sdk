@@ -24,6 +24,13 @@ from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.execution.pool import EXTENSION_ROUTE_STATE_KEY
 from aion.server.agent.execution.request_executor import CANCEL_GRACE_SECONDS, CRASH_REASON, SHUTDOWN_REASON
 from aion.server.agent.execution.scope import init_execution_scope
+from aion.server.tasks.admission import ContextHolder, InMemoryContextAdmission
+from aion.server.tasks.turns import (
+    TAKEN_TURN_STATE_KEY,
+    ContextTakenError,
+    ConversationTurns,
+    check_turn_holds_context,
+)
 
 from tests.support.scripted_executor.contract import URI
 from tests.support.scripted_executor.executor import ScriptedExecutor
@@ -118,8 +125,15 @@ def scripted(*outputs: Any, **script: Any) -> ScriptedExecutor:
     return ScriptedExecutor(script=Script(outputs=list(outputs), **script) if outputs or script else None)
 
 
-def over(extension: Optional[ScriptedExecutor] = None, framework: Optional[FakeFrameworkExecutor] = None):
-    return request_executor(framework, extensions={URI: extension} if extension is not None else None)
+def over(
+        extension: Optional[ScriptedExecutor] = None,
+        framework: Optional[FakeFrameworkExecutor] = None,
+        *,
+        outcomes: Any = None,
+):
+    return request_executor(
+        framework, extensions={URI: extension} if extension is not None else None, outcomes=outcomes
+    )
 
 
 def statuses(queue: RecordingQueue) -> list[TaskStatusUpdateEvent]:
@@ -455,6 +469,144 @@ async def test_a_turn_torn_down_after_a_cancel_does_not_ask_again(monkeypatch) -
     assert executor.cancels == [(TASK_ID, 0.05)]
 
 
+# -- a task another writer ended while its turn runs ------------------------------------
+
+
+class Outcomes:
+    """``TaskOutcomes`` whose task a test ends, as another server's write would."""
+
+    def __init__(self) -> None:
+        self.followed: list[str] = []
+        self.stopped_following: list[str] = []
+        self._state: Optional[int] = None
+        self._ended = asyncio.Event()
+
+    def end(self, state: int = TaskState.TASK_STATE_CANCELED) -> None:
+        self._state = state
+        self._ended.set()
+
+    async def wait(self, task_id: str) -> Optional[int]:
+        self.followed.append(task_id)
+        try:
+            await self._ended.wait()
+        except asyncio.CancelledError:
+            self.stopped_following.append(task_id)
+            raise
+        return self._state
+
+
+class FailingOutcomes:
+    async def wait(self, task_id: str) -> Optional[int]:
+        raise RuntimeError("the journal is unreachable")
+
+
+def stopped_within(queue: RecordingQueue) -> list[TaskStatusUpdateEvent]:
+    return [event for event in statuses(queue) if "stopped_within" in MessageToDict(event).get("metadata", {}).get(URI, {})]
+
+
+@pytest.mark.parametrize("state", [TaskState.TASK_STATE_CANCELED, TaskState.TASK_STATE_FAILED])
+async def test_a_task_another_writer_ended_stops_its_turn_as_a_cancel_here_does(state) -> None:
+    """A cancel that reached another server, or the abandoned-task sweep, while the turn waits on its model."""
+    executor = scripted(BUSY, wait_for_cancel=True)
+    outcomes = Outcomes()
+    queue, run = await running(over(executor, outcomes=outcomes), new_request())
+
+    outcomes.end(state)
+    await asyncio.wait_for(run, 1.0)
+
+    assert executor.cancels == [(TASK_ID, CANCEL_GRACE_SECONDS)]
+    assert stopped_within(queue) == [], "what the stopping turn yielded was written into the ended task"
+    assert states(queue)[-1] == TaskState.TASK_STATE_CANCELED, (
+        "the run's queue gets the cancel the store refuses, which ends the run with the stored outcome"
+    )
+
+
+async def test_a_turn_that_does_not_end_after_its_task_ended_elsewhere_is_torn_down(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(request_executor_module, "CANCEL_GRACE_SECONDS", 0.05)
+    executor = scripted(BUSY, wait_for_cancel=True, hang_on_cancel=True)
+    outcomes = Outcomes()
+    _queue, run = await running(over(executor, outcomes=outcomes), new_request())
+
+    with caplog.at_level(logging.WARNING):
+        outcomes.end()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(run, 1.0)
+
+    assert "did not end within" in caplog.text
+    assert executor.cancels == [(TASK_ID, 0.05)], "the executor was asked to stop once"
+
+
+async def test_a_turn_its_executor_cannot_stop_is_torn_down_when_its_task_ended_elsewhere() -> None:
+    async def waits(_context):
+        yield TaskStatusUpdateEvent(
+            task_id=TASK_ID,
+            context_id=CONTEXT_ID,
+            status=TaskStatus(
+                state=TaskState.TASK_STATE_WORKING,
+                message=Message(message_id="m-1", role=Role.ROLE_AGENT, parts=[Part(text="busy")]),
+            ),
+        )
+        await asyncio.Event().wait()
+
+    framework = FakeFrameworkExecutor(stream=waits)
+    outcomes = Outcomes()
+    _queue, run = await running(over(framework=framework, outcomes=outcomes), new_request(route=None))
+
+    outcomes.end()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(run, 1.0)
+
+    assert [within for _execution, within in framework.cancels] == [CANCEL_GRACE_SECONDS]
+
+
+async def test_the_outcome_of_a_cancel_here_does_not_stop_the_turn_again(monkeypatch) -> None:
+    """The ``CANCELED`` a cancel on this server wrote reaches the task's stream as well."""
+    monkeypatch.setattr(request_executor_module, "CANCEL_GRACE_SECONDS", 0.05)
+    executor = scripted(BUSY, wait_for_cancel=True, hang_on_cancel=True)
+    outcomes = Outcomes()
+    requests = over(executor, outcomes=outcomes)
+    _queue, run = await running(requests, new_request())
+
+    await requests.cancel(continuing(stored_task()), RecordingQueue())
+    outcomes.end()
+    await asyncio.sleep(0.2)
+
+    assert executor.cancels == [(TASK_ID, 0.05)]
+    assert not run.done(), "the turn was torn down for the outcome its own server wrote"
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+
+async def test_a_turn_stops_following_its_task_when_it_ends() -> None:
+    outcomes = Outcomes()
+    requests = over(scripted(BUSY, wait_for_cancel=True), outcomes=outcomes)
+    _queue, run = await running(requests, new_request())
+    await asyncio.sleep(0)
+    assert outcomes.followed == [TASK_ID]
+
+    await requests.cancel(continuing(stored_task()), RecordingQueue())
+    await run
+    await asyncio.sleep(0.01)
+
+    assert outcomes.stopped_following == [TASK_ID]
+    assert requests._followers == set()
+
+
+async def test_a_turn_runs_on_when_its_task_cannot_be_followed(caplog) -> None:
+    executor = scripted(BUSY, wait_for_cancel=True)
+    requests = over(executor, outcomes=FailingOutcomes())
+
+    with caplog.at_level(logging.WARNING):
+        _queue, run = await running(requests, new_request())
+        await asyncio.sleep(0.05)
+
+    assert "Could not follow the outcome of task" in caplog.text
+    assert not run.done() and executor.cancels == []
+    await requests.cancel(continuing(stored_task()), RecordingQueue())
+    await run
+
+
 # -- a run whose events have no consumer any more -----------------------------------------
 
 
@@ -482,6 +634,116 @@ async def test_a_turn_whose_queue_lost_its_consumer_stops_the_executor_once_and_
     assert [event.status.message.parts[0].text for event in statuses(queue)] == ["one"]
     assert executor.cancels == [(TASK_ID, None)]
     assert "no consumer any more" in caplog.text
+
+
+# -- the context a turn holds ----------------------------------------------------------
+
+
+async def held_context() -> tuple[ConversationTurns, InMemoryContextAdmission]:
+    admission = InMemoryContextAdmission()
+    assert await admission.admit(CONTEXT_ID, ContextHolder.private("alice"), "alice")
+    return ConversationTurns(admission), admission
+
+
+async def taking(turns: ConversationTurns, context: RequestContext) -> RequestContext:
+    """``context`` as the request context builder leaves it once the message took its context."""
+    taken = await turns.take(CONTEXT_ID, TASK_ID)
+    assert taken.refused_by is None
+    context.call_context.state[TAKEN_TURN_STATE_KEY] = (CONTEXT_ID, TASK_ID, taken.wrote)
+    return context
+
+
+async def test_a_framework_turn_holds_its_context_while_it_runs_and_releases_it_as_it_ends() -> None:
+    turns, admission = await held_context()
+    held = []
+
+    async def write(_context):
+        await check_turn_holds_context()
+        held.append((await admission.turn(CONTEXT_ID)).task_id)
+        yield TaskStatusUpdateEvent(
+            task_id=TASK_ID, context_id=CONTEXT_ID, status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED)
+        )
+
+    requests = request_executor(FakeFrameworkExecutor(stream=write), turns=turns)
+    queue = RecordingQueue()
+
+    await requests.execute(await taking(turns, new_request(route=None)), queue)
+
+    assert held == [TASK_ID]
+    assert states(queue) == [TaskState.TASK_STATE_COMPLETED]
+    assert (await admission.turn(CONTEXT_ID)).task_id is None
+
+
+async def test_a_crashed_turn_releases_its_context() -> None:
+    turns, admission = await held_context()
+
+    async def crash(_context):
+        raise RuntimeError("boom")
+        yield  # pragma: no cover - makes this a generator
+
+    await request_executor(FakeFrameworkExecutor(stream=crash), turns=turns).execute(
+        await taking(turns, new_request(route=None)), RecordingQueue()
+    )
+
+    assert (await admission.turn(CONTEXT_ID)).task_id is None
+
+
+async def test_a_turn_whose_context_another_task_took_is_not_run(caplog) -> None:
+    turns, admission = await held_context()
+    framework = FakeFrameworkExecutor()
+    context = await taking(turns, new_request(route=None))
+    await admission.swap_turn(CONTEXT_ID, TASK_ID, "task-2")
+    queue = RecordingQueue()
+
+    with caplog.at_level(logging.WARNING):
+        await request_executor(framework, turns=turns).execute(context, queue)
+
+    assert framework.calls == []
+    assert queue.events == []
+    assert (await admission.turn(CONTEXT_ID)).task_id == "task-2"
+    assert "is not run: another task's turn holds context" in caplog.text
+
+
+async def test_a_turn_that_lost_its_context_is_stopped_at_its_next_write_and_its_task_fails() -> None:
+    turns, admission = await held_context()
+
+    async def lose_then_write(_context):
+        yield TaskStatusUpdateEvent(
+            task_id=TASK_ID, context_id=CONTEXT_ID, status=TaskStatus(state=TaskState.TASK_STATE_WORKING)
+        )
+        await admission.swap_turn(CONTEXT_ID, TASK_ID, "task-2")
+        await check_turn_holds_context()
+        yield TaskStatusUpdateEvent(
+            task_id=TASK_ID, context_id=CONTEXT_ID, status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED)
+        )
+
+    queue = RecordingQueue()
+
+    await request_executor(FakeFrameworkExecutor(stream=lose_then_write), turns=turns).execute(
+        await taking(turns, new_request(route=None)), queue
+    )
+
+    assert states(queue) == [TaskState.TASK_STATE_WORKING, TaskState.TASK_STATE_FAILED]
+    assert statuses(queue)[-1].status.message.parts[0].text == ContextTakenError.public_reason
+    assert (await admission.turn(CONTEXT_ID)).task_id == "task-2"
+
+
+async def test_a_turn_whose_message_took_no_context_writes_unchecked() -> None:
+    turns, admission = await held_context()
+    await turns.take(CONTEXT_ID, "task-2")
+
+    async def write(_context):
+        await check_turn_holds_context()
+        yield TaskStatusUpdateEvent(
+            task_id=TASK_ID, context_id=CONTEXT_ID, status=TaskStatus(state=TaskState.TASK_STATE_COMPLETED)
+        )
+
+    queue = RecordingQueue()
+
+    await request_executor(FakeFrameworkExecutor(stream=write), turns=turns).execute(new_request(route=None), queue)
+
+    assert states(queue) == [TaskState.TASK_STATE_COMPLETED]
+    assert (await admission.turn(CONTEXT_ID)).task_id == "task-2"
 
 
 # -- admission ------------------------------------------------------------------------

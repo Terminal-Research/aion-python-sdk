@@ -75,7 +75,7 @@ class TestDbManager:
             timeout=30.0,
             max_waiting=20,
             open=False,
-            kwargs={"options": "-csearch_path=aion"}
+            kwargs={"options": '-csearch_path="aion"'}
         )
         mock_pool.open.assert_called_once()
         mock_pool.wait.assert_called_once()
@@ -84,7 +84,7 @@ class TestDbManager:
         expected_sqlalchemy_dsn = sample_dsn.replace('postgresql://', 'postgresql+psycopg://')
         mock_engine.assert_called_once_with(
             expected_sqlalchemy_dsn,
-            connect_args={"options": "-csearch_path=aion"},
+            connect_args={"options": '-csearch_path="aion"'},
             pool_size=2,
             max_overflow=8,
             pool_pre_ping=True,
@@ -281,7 +281,7 @@ class TestDbManager:
         expected_dsn = "postgresql+psycopg://user:pass@localhost:5432/testdb"
         mock_engine.assert_called_once_with(
             expected_dsn,
-            connect_args={"options": "-csearch_path=aion"},
+            connect_args={"options": '-csearch_path="aion"'},
             pool_size=2,
             max_overflow=8,
             pool_pre_ping=True,

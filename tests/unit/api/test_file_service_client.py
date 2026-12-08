@@ -435,7 +435,7 @@ async def test_logical_folder_stays_out_of_the_multipart_filename(operation):
             b"\r\n\r\n" + request.content)
         metadata, file = message.iter_parts()
         assert json.loads(metadata.get_payload(decode=True)) == {
-            "fileName": "reports/nfl/x.txt", "tags": ["test"]}
+            "fileName": "reports/sales/x.txt", "tags": ["test"]}
         assert file.get_filename() == "x.txt"
         assert file.get_payload(decode=True) == b"bytes"
         return httpx.Response(200, json={"id": "f"})
@@ -443,7 +443,7 @@ async def test_logical_folder_stays_out_of_the_multipart_filename(operation):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
         async with AionFileClient(jwt_manager=StaticTokenManager(),
                 base_url="https://api.aion.test", http_client=http) as files:
-            options = {"file_name": r"reports\nfl\x.txt", "tags": ["test"]}
+            options = {"file_name": r"reports\sales\x.txt", "tags": ["test"]}
             if operation == "agent":
                 await files.create_agent_artifact(b"bytes", **options)
             elif operation == "organization":
@@ -453,7 +453,7 @@ async def test_logical_folder_stays_out_of_the_multipart_filename(operation):
                                     expected_revision=1, **options)
             else:
                 descriptor = _upload_descriptor()
-                descriptor["metadata"]["fileName"] = "reports/nfl/x.txt"
+                descriptor["metadata"]["fileName"] = "reports/sales/x.txt"
                 await files.upload_prepared(descriptor, b"bytes")
 
 

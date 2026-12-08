@@ -48,6 +48,13 @@ since the server checks a reply against the asked question's alone.
 
 The files the reply carries follow the function response in the same
 content, so the agent's model reads them with the answer.
+
+google-adk before 2.0 does not resume an ``LlmAgent``'s run with the reply to
+a long-running call its tool made (``LONG_RUNNING_REPLIES_RESUME``): the
+reply is kept in the session and the model is not called. The executor fails
+such a pause instead of asking a question whose answer would be lost
+(``lost_reply``), and the server warns at startup about the tools that would
+pause that way (``lost_reply_tools``).
 """
 
 from __future__ import annotations
@@ -59,7 +66,11 @@ from typing import Any, Optional
 from a2a.types import Message, Role, Task
 from aion.adk.server.transformers.a2a_to_adk import file_part
 from aion.core.a2a import Reply, named_question_id, reply_of
+import google.adk
+from google.adk.agents import BaseAgent, LlmAgent
+from google.adk.apps import App
 from google.adk.events import Event
+from google.adk.tools import BaseTool
 from google.adk.tools.tool_confirmation import ToolConfirmation
 from google.genai import types
 from pydantic import ValidationError
@@ -69,9 +80,12 @@ __all__ = [
     "CREDENTIAL_CALL",
     "DEFAULT_QUESTION",
     "INPUT_CALL",
+    "LONG_RUNNING_REPLIES_RESUME",
     "PendingCall",
     "answered_call",
     "asked_call_id",
+    "lost_reply",
+    "lost_reply_tools",
     "paused_on",
     "reply_content",
     "task_waiting_calls",
@@ -87,6 +101,21 @@ CREDENTIAL_CALL = "adk_request_credential"
 DEFAULT_QUESTION = "Agent requires input"
 """What the user is asked when the call names no question: the text a
 LangGraph ``interrupt()`` without a prompt asks with."""
+
+
+def _resumes_long_running_replies() -> bool:
+    major = str(getattr(google.adk, "__version__", "")).split(".", 1)[0]
+    return not major.isdigit() or int(major) >= 2
+
+
+LONG_RUNNING_REPLIES_RESUME: bool = _resumes_long_running_replies()
+"""Whether the installed ADK resumes an ``LlmAgent``'s run with the reply to its long-running call.
+
+google-adk 2.0 and later do. Before 2.0, a resumed ``LlmAgent`` pauses again
+when one of the run's last two events makes a long-running call, without
+checking that a response answers it, so the reply is kept in the session and
+the model is not called. A confirmation (``adk_request_confirmation``)
+resumes on every release."""
 
 
 @dataclass(frozen=True)
@@ -169,6 +198,62 @@ def paused_on(last_events: Sequence[Event]) -> Optional[PendingCall]:
         if calls:
             return calls[-1]
     return None
+
+
+def _root_agent(agent: Any) -> Optional[BaseAgent]:
+    root = agent.root_agent if isinstance(agent, App) else agent
+    return root if isinstance(root, BaseAgent) else None
+
+
+def lost_reply(call: PendingCall, agent: Any) -> bool:
+    """Whether the installed ADK would not resume the run with the reply to ``call``.
+
+    True before google-adk 2.0 (``LONG_RUNNING_REPLIES_RESUME``) for a
+    long-running call an ``LlmAgent`` made with a tool - a
+    ``LongRunningFunctionTool`` whose function returned None, or any tool
+    ADK runs as long-running. A confirmation resumes on every release, a
+    credential request fails the task anyway, and a custom agent's own
+    long-running call is left to the agent: the check that loses the reply
+    is in the ``LlmAgent``'s flow.
+
+    Args:
+        call: The call the run paused on.
+        agent: The server's root agent, or the ADK ``App`` that holds it.
+    """
+    if LONG_RUNNING_REPLIES_RESUME or call.name in (CONFIRMATION_CALL, CREDENTIAL_CALL):
+        return False
+    root = _root_agent(agent)
+    return root is not None and isinstance(root.find_agent(call.author), LlmAgent)
+
+
+def lost_reply_tools(agent: Any) -> list[tuple[str, str]]:
+    """The long-running tools of the agent's tree whose replies the installed ADK would lose.
+
+    Empty from google-adk 2.0 on (``LONG_RUNNING_REPLIES_RESUME``). Each
+    entry is ``(agent name, tool name)``, in tree order, for a tool an
+    ``LlmAgent`` lists itself that ADK runs as long-running, such as a
+    ``LongRunningFunctionTool``. A toolset's tools are known only once a
+    request lists them, and are not included.
+
+    Args:
+        agent: The server's root agent, or the ADK ``App`` that holds it.
+    """
+    if LONG_RUNNING_REPLIES_RESUME:
+        return []
+    found: list[tuple[str, str]] = []
+
+    def visit(node: BaseAgent) -> None:
+        if isinstance(node, LlmAgent):
+            for tool in node.tools:
+                if isinstance(tool, BaseTool) and tool.is_long_running:
+                    found.append((node.name, tool.name))
+        for sub_agent in node.sub_agents:
+            visit(sub_agent)
+
+    root = _root_agent(agent)
+    if root is not None:
+        visit(root)
+    return found
 
 
 def waiting_calls(events: Iterable[Event], *, invocation_id: Optional[str] = None) -> list[PendingCall]:

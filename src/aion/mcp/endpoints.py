@@ -84,13 +84,20 @@ class AionMcpEndpoint:
         return {self.name: self.as_langchain_config()}
 
 
-def aion_mcp_http_client(headers=None, timeout=None, auth=None):
+def aion_mcp_http_client(headers=None, timeout=None, auth=None, **_transport_options):
     """Use MCP transport defaults with callback errors intact.
+
+    The client comes from the installed mcp's ``create_mcp_http_client``: an
+    ``httpx`` client with mcp 1, an ``httpx2`` client with mcp 2.
 
     Args:
         headers: Request-scoped endpoint credentials and attribution.
         timeout: MCP's timeout configuration, including its stream read timeout.
         auth: Optional transport authentication handler.
+        **_transport_options: Further options a transport passes, such as
+            FastMCP's ``follow_redirects``. They are accepted and left to the
+            installed mcp's defaults, which decide redirect handling for
+            requests that carry the endpoint's credentials.
 
     Returns:
         A new async HTTP client; its MCP session owns closing it.

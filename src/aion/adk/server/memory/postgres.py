@@ -18,7 +18,7 @@ from google.genai import types
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from aion.adk.server.constants import AION_ADK_SCHEMA
+from aion.db.schema_names import adk_schema, qualified
 from aion.adk.server.tables import MEMORY_DELETIONS_TABLE, MEMORY_TABLE
 
 __all__ = ["MAX_SEARCH_RESULTS", "AionADKMemoryService", "text_only"]
@@ -63,11 +63,12 @@ class AionADKMemoryService(BaseMemoryService):
     its session is added again.
     """
 
-    def __init__(self, engine: AsyncEngine, schema: str = AION_ADK_SCHEMA) -> None:
+    def __init__(self, engine: AsyncEngine, schema: Optional[str] = None) -> None:
+        """Keep memories through ``engine`` in ``schema``; None for the deployment's ADK schema."""
         self._engine = engine
-        quoted_schema = '"' + schema.replace('"', '""') + '"'
-        self._table = f"{quoted_schema}.{MEMORY_TABLE}"
-        self._deletions = f"{quoted_schema}.{MEMORY_DELETIONS_TABLE}"
+        schema = schema if schema is not None else adk_schema()
+        self._table = qualified(schema, MEMORY_TABLE)
+        self._deletions = qualified(schema, MEMORY_DELETIONS_TABLE)
 
     async def add_session_to_memory(self, session: Session) -> None:
         """Keep the text of every event of ``session`` neither kept yet nor deleted."""

@@ -96,7 +96,8 @@ class A2AArtifactService(BaseArtifactService):
     they share its session. ADK's ``user_id`` is the conversation's state
     owner, which a shared conversation's tasks are not stored under, so the
     tasks are never searched by it. An artifact the agent published with
-    ``emit_artifact`` is found the same way as one it saved here. Memory
+    ``emit_artifact`` is found the same way as one it saved here; the
+    artifacts the SDK fills itself for every task are not. Memory
     holds what the store does not hold yet: the latest
     version of a name is the newest one written in the current turn, the
     first part of an artifact published this turn included
@@ -582,12 +583,19 @@ class A2AArtifactService(BaseArtifactService):
         context, or a call outside a turn, finds nothing. It selects by name,
         by version, or - ``latest_only``, ignored when ``version`` pins one -
         the newest one alone. A failed read finds nothing.
+
+        The artifacts the SDK fills itself for every task (``ArtifactId``:
+        the streamed answer, the thoughts, the answer, the reaction) are not
+        among them: they carry the turn's answer, which the session already
+        holds, and are not artifacts in ADK's sense - the files an agent
+        keeps. ``aion.core.agent.conversation.list_artifacts(include_sdk=True)``
+        reads them.
         """
         history = _turn_history()
         if history is None or history.context_id != session_id:
             return []
         try:
-            stored = await history.list_artifacts(name=filename, all_versions=True, include_sdk=True)
+            stored = await history.list_artifacts(name=filename, all_versions=True)
         except Exception as e:
             logger.warning(f"Reading the context's artifacts failed for '{filename}': {e}", exc_info=True)
             return []

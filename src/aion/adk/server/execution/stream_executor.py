@@ -17,6 +17,8 @@ from aion.adk.authoring.invocation.context_vars import (
     set_adk_emitter,
 )
 from aion.core.a2a import A2AOutbox
+from aion.server.agent.adapters.history import StateMessage
+from google.adk.agents.run_config import RunConfig
 from google.adk.events import Event
 from google.adk.runners import Runner
 from google.genai import types
@@ -30,7 +32,7 @@ from .workflow import NO_OUTPUT, run_output
 
 logger = logging.getLogger(__name__)
 
-AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent
+AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 
 @dataclass(frozen=True)
@@ -117,15 +119,27 @@ class ADKStreamExecutor:
         self,
         runner: Runner,
         converter: ADKToA2AEventConverter,
+        run_config: RunConfig = RUN_CONFIG,
     ):
+        """
+        Args:
+            runner: The Runner of the agent.
+            converter: Reads the run's events as A2A events.
+            run_config: How the invocation runs (``runner.run_config``):
+                streamed, unless the agent does not stream its answer.
+        """
         self._runner = runner
         self._converter = converter
+        self._run_config = run_config
         self._ctx: Any = None
         self._outbox: Any = None
         self._thread_events: set[str] = set()
         self._last_agent_events: deque[Event] = deque(maxlen=2)
         self._error: Optional[ErrorResponse] = None
         self._structured_response: Any = None
+        # Agents whose model call failed and has no response in its place yet
+        # (`runner.ModelErrorAnswers`).
+        self.failed_model_calls: set[tuple[str, Optional[str]]] = set()
 
     @property
     def result(self) -> ADKStreamResult:
@@ -183,7 +197,7 @@ class ADKStreamExecutor:
             session_id=session_id,
             new_message=new_message,
             invocation_id=invocation_id,
-            run_config=RUN_CONFIG,
+            run_config=self._run_config,
         )
         async with self._managed_invocation(run) as consumer:
             async for event in consumer.consume_all():

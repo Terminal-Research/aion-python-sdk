@@ -17,6 +17,7 @@ are independent, so one failing group does not stop the others.
 | `scenarios-persistence` | Persistence scenarios with its own PostgreSQL service, in one process |
 | `scenarios-distributed` | Distributed scenarios with its own PostgreSQL service, in one process |
 | `floors` | Unit tests against the oldest allowed direct dependencies |
+| `mcp2` | LangGraph authoring and MCP unit tests with `langchain[mcp]` on mcp 2 (`make tests-mcp2`) |
 | `CI result` | Fails unless every job above succeeded |
 
 `CI result` runs even if a test job fails or is cancelled. This matters because

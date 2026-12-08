@@ -18,7 +18,7 @@ The standalone npm CLI keeps its own login.
 ### `aion files upload`
 
 `aion files upload ./stats.csv` creates a workspace-owned file and prints its
-protected version URL. Use `--file-name reports/nfl/stats.csv` to choose a
+protected version URL. Use `--file-name reports/sales/stats.csv` to choose a
 folder or `--agent-identity-id UUID` to assign the file to an agent identity.
 The local filename extension determines the MIME type. If the extension is missing or unknown,
 the command warns and uses `application/octet-stream`. Use `--media-type` to specify the type.
@@ -227,6 +227,13 @@ the SDK's tables, then those of every installed framework (LangGraph's
 checkpoints, ADK's sessions). Frameworks come from the installed extras; no
 agent code runs, and `aion.yaml` is not read.
 
+Every `aion db` command works in the schemas `POSTGRES_SCHEMA_PREFIX` names,
+as the servers do: `aion`, `aion_langgraph` and `aion_adk` without it,
+`support_aion`, `support_aion_langgraph` and `support_aion_adk` with `support`. Both commands
+print the schemas they work in. A missing schema is created when the
+database user may create one; otherwise the command fails with the
+`CREATE SCHEMA` an administrator runs for it.
+
 `aion db migrate` is safe to run while servers start. `aion db check` changes
 nothing; it prints one line per set of tables and exits non-zero when the
 database is behind this SDK version. A database migrated by a newer SDK
@@ -242,35 +249,6 @@ database user needs no right to change the schema.
 ```bash
 poetry run aion db migrate
 poetry run aion db check
-```
-
-### `aion db strip-request-metadata`
-
-Removes inbound extension payloads from the stored tasks of the PostgreSQL
-database at `POSTGRES_URL`. A task's metadata holds what the server and its
-executors write - the routed extension, `aion:settledReason`, an executable
-extension's progress. The payloads a request carries in its `params.metadata`
-belong to that request, and the daemon payload among them holds the
-environment's configuration variables in plain text; a stored task never
-takes them from a request.
-
-The keys are the URIs of every registered extension whose payload arrives in
-request metadata: daemon, distribution, cron and traceability. The command
-looks for them in the `metadata` column of `tasks` and in the `Task`
-snapshots of the `task_events` journal, which keeps a task's events until the
-task is deleted. Every other key stays, and a task left with no metadata reads
-as a task without any.
-
-Without `--apply` it only reports, per table, how many keys it would remove
-from how many rows. With `--apply` it removes them. It changes no task's
-version and may run while servers serve; running it again finds nothing
-unless a task still being written put a key back.
-
-**Usage:**
-
-```bash
-poetry run aion db strip-request-metadata
-poetry run aion db strip-request-metadata --apply
 ```
 
 ## Configuration

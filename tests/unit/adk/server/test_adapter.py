@@ -5,13 +5,15 @@ import types
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from google.adk.agents import BaseAgent
+from google.adk.agents import BaseAgent, LlmAgent
 from google.adk.apps import App, ResumabilityConfig
+from google.adk.tools.long_running_tool import LongRunningFunctionTool
 
 from aion.adk.server.adapter import ADKAdapter
 from aion.server.agent.aion_agent.module_loader import ModuleLoader
 
 from aion.adk.server import adapter as adapter_module
+from aion.adk.server.execution import pause
 
 try:
     from google.adk.workflow import FunctionNode, Workflow
@@ -33,15 +35,15 @@ class TestInitializeAgent:
         self.config = Mock()
 
     async def test_agent_instance_is_returned_as_is(self):
-        agent = Mock(spec=BaseAgent)
+        agent = BaseAgent(name="showcase")
         assert await self.adapter.initialize_agent(agent, self.config) is agent
 
     async def test_factory_is_called_for_its_agent(self):
-        agent = Mock(spec=BaseAgent)
+        agent = BaseAgent(name="showcase")
         assert await self.adapter.initialize_agent(lambda: agent, self.config) is agent
 
     async def test_async_factory_is_awaited_for_its_agent(self):
-        agent = Mock(spec=BaseAgent)
+        agent = BaseAgent(name="showcase")
 
         async def factory():
             return agent
@@ -63,6 +65,38 @@ class TestInitializeAgent:
     async def test_non_agent_non_callable_raises_type_error(self):
         with pytest.raises(TypeError):
             await self.adapter.initialize_agent(42, self.config)
+
+
+def ask_for_approval(amount: float) -> None:
+    """Send the expense to a manager for approval."""
+    return None
+
+
+class TestLongRunningToolsBeforeADK2:
+    """The tools whose replies google-adk before 2.0 would lose are named at startup."""
+
+    def setup_method(self):
+        self.adapter = ADKAdapter()
+        self.config = Mock()
+        self.agent = LlmAgent(
+            name="expenses", model="scripted", tools=[LongRunningFunctionTool(func=ask_for_approval)]
+        )
+
+    async def test_a_warning_names_each_tool_and_its_agent(self, caplog, monkeypatch):
+        monkeypatch.setattr(pause, "LONG_RUNNING_REPLIES_RESUME", False)
+
+        with caplog.at_level(logging.WARNING, logger="aion.adk.server.adapter"):
+            assert await self.adapter.initialize_agent(self.agent, self.config) is self.agent
+
+        assert "a task that pauses on ask_for_approval (agent expenses) fails" in caplog.text
+
+    async def test_google_adk_2_starts_without_a_warning(self, caplog, monkeypatch):
+        monkeypatch.setattr(pause, "LONG_RUNNING_REPLIES_RESUME", True)
+
+        with caplog.at_level(logging.WARNING, logger="aion.adk.server.adapter"):
+            await self.adapter.initialize_agent(self.agent, self.config)
+
+        assert caplog.text == ""
 
 
 def _app(**kwargs) -> App:

@@ -10,7 +10,9 @@ The graph is returned uncompiled, so the server compiles it with its
 checkpointer - which is what gives the agent memory between turns.
 
 The model is ``native_script`` behind ``BaseChatModel``; see there for
-what it answers.
+what it answers. The model node passes the answer through the agent's own
+step after the model (``_after_model``), which keeps it as it is unless the
+script says to mask it.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from typing import Annotated, Any, Optional
 from aion.langgraph.authoring import inline_files
 from aion.langgraph.authoring.models import _file_inlining_chat_openai
 from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
 from langchain.agents.structured_output import ProviderStrategy, ToolStrategy
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -50,10 +53,14 @@ from tests.scenarios.agents.native_script import (
     ModelTurn,
     UserMessage,
     append_progress,
+    broken_tool,
     count_call,
     get_weather,
+    masked,
+    masks,
     model_turn,
     refuse_files,
+    refuse_unanswered_calls,
     ticker,
     tokens,
 )
@@ -104,6 +111,19 @@ def _media_types(messages: Sequence[BaseMessage]) -> list[Optional[str]]:
     ]
 
 
+def _conversation(messages: Sequence[BaseMessage]) -> list[tuple[str, Optional[str]]]:
+    """The messages as ``refuse_unanswered_calls`` reads them: the calls, the results, everything else."""
+    pieces: list[tuple[str, Optional[str]]] = []
+    for message in messages:
+        if isinstance(message, ToolMessage):
+            pieces.append(("result", message.tool_call_id))
+            continue
+        pieces.append(("message", None))
+        if isinstance(message, AIMessage):
+            pieces.extend(("call", call["id"]) for call in message.tool_calls)
+    return pieces
+
+
 def _turn(messages: Sequence[BaseMessage]) -> ModelTurn:
     """Read the conversation the way the script needs it."""
     latest = max(index for index, message in enumerate(messages) if isinstance(message, HumanMessage))
@@ -115,6 +135,19 @@ def _turn(messages: Sequence[BaseMessage]) -> ModelTurn:
             message.text for message in messages[:latest] if isinstance(message, HumanMessage)
         ],
     )
+
+
+def _after_model(messages: Sequence[BaseMessage], answer: AIMessage) -> AIMessage:
+    """The agent's own step after the model: for ``mask``, the whole answer with its digits masked.
+
+    The answer keeps the model's message id, as an ``after_model`` middleware
+    keeps it when it rewrites a message: the state holds the masked text
+    under the id LangGraph streamed the unmasked chunks under.
+    """
+    latest = next(message for message in reversed(messages) if isinstance(message, HumanMessage))
+    if not masks(latest.text) or not isinstance(answer.content, str):
+        return answer
+    return answer.model_copy(update={"content": masked(answer.content)})
 
 
 def _file_block(turn: ModelTurn) -> dict[str, Any]:
@@ -145,6 +178,7 @@ class ScriptedChatModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         refuse_files(_media_types(messages))
+        refuse_unanswered_calls(_conversation(messages))
         turn = _turn(messages)
         if turn.fail_after is not None:
             raise ModelFailure(FAILURE_TEXT)
@@ -156,6 +190,7 @@ class ScriptedChatModel(BaseChatModel):
         self, messages, stop=None, run_manager=None, **kwargs
     ) -> AsyncIterator[ChatGenerationChunk]:
         refuse_files(_media_types(messages))
+        refuse_unanswered_calls(_conversation(messages))
         turn = _turn(messages)
         for piece in tokens(turn.thought):
             yield ChatGenerationChunk(
@@ -238,6 +273,7 @@ def _tools() -> list:
     return [
         tool(get_weather),
         tool(ticker),
+        tool(broken_tool),
         tool(confirm_action),
         tool(count_call),
         tool(state_files),
@@ -253,6 +289,17 @@ def create_prebuilt_agent():
     first. The server has to supply the checkpointer for it to run at all.
     """
     return create_agent(ScriptedChatModel(), tools=_tools())
+
+
+def create_summarizing_agent():
+    """The prebuilt agent with ``SummarizationMiddleware``, which calls the model itself to summarize the history.
+
+    It summarizes from the third message on and keeps the latest, so every
+    turn after the first starts with a summary the model writes - an answer
+    of the script that is not the agent's (``UNKNOWN_REPLY``).
+    """
+    summarization = SummarizationMiddleware(ScriptedChatModel(), trigger=("messages", 3), keep=("messages", 1))
+    return create_agent(ScriptedChatModel(), tools=_tools(), middleware=[summarization])
 
 
 class ForecastChatModel(BaseChatModel):
@@ -349,7 +396,7 @@ def _build_graph(*, inline: bool, model: Optional[BaseChatModel] = None) -> Stat
 
     async def call_model(state: MessagesState) -> dict:
         messages = await inline_files(state["messages"]) if inline else state["messages"]
-        return {"messages": [await model.ainvoke(messages)]}
+        return {"messages": [_after_model(state["messages"], await model.ainvoke(messages))]}
 
     builder = StateGraph(MessagesState)
     builder.add_node("model", call_model)

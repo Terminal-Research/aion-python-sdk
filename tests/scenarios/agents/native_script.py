@@ -11,6 +11,10 @@ The script reads what a model reads - the conversation - and decides from the
 latest user message, the way a scenario decides what to send:
 
     say <text>          answer with <text>, streamed a word at a time
+    mask <text>         answer with <text>, streamed a word at a time; the
+                        agent's own step after the model masks every digit
+                        of the whole answer (``masked``), as a PII filter
+                        does, and leaves the streamed chunks as they were
     weather <city>      say what it is about to do, call ``get_weather``,
                         then answer with the result: two model calls
     tool-only <city>    call ``get_weather`` without a word first, then answer
@@ -22,6 +26,7 @@ latest user message, the way a scenario decides what to send:
                         <path> as it goes - progress a scenario can watch
     slow-tool <path>    call ``ticker``, which appends to <path> until it is
                         stopped, then answer
+    broken-tool <city>  call ``broken_tool``, which raises an exception
     confirm <action>    call ``confirm_action``, which asks the user (LangGraph
                         ``interrupt``), then answer with what they said
     confirm-card <action>
@@ -34,7 +39,13 @@ latest user message, the way a scenario decides what to send:
                         and only ADK's own confirmation object confirms
     sign-in <service>   call ``sign_in``, which asks for credentials (ADK
                         ``request_credential``)
+    ask-later <topic>   call ``ask_later``, an ADK ``LongRunningFunctionTool``
+                        that returns nothing and waits for the user's answer,
+                        then answer with what they said
     report <title>      call ``save_report``, which saves an ADK artifact
+    artifacts           call ``artifact_names``, which answers with the names
+                        ADK's artifact service lists for the conversation, as
+                        JSON
     remember <note>     call ``remember``, which writes the note to ADK state,
                         or to the LangGraph store
     memories            call ``memories``, which answers with every note the
@@ -70,7 +81,9 @@ latest user message, the way a scenario decides what to send:
 Before any of that, the model refuses a request that carries a file of
 ``REFUSED_MEDIA_TYPE``, wherever in the conversation: it fails with HTTP
 status 400 before a word of answer, as a model service refuses a file type it
-does not take (``refuse_files``).
+does not take (``refuse_files``). It refuses a conversation the same way
+when a tool call in it has no result before the message after it, as model
+services do (``refuse_unanswered_calls``).
 
 The agents with two branches running at once (``langgraph_subgraph``,
 ``adk_parallel``) take their branches' names and answers from here too:
@@ -94,6 +107,9 @@ from pydantic import BaseModel
 
 __all__ = [
     "FORECAST_DEGREES",
+    "MASK_COMMAND",
+    "masked",
+    "masks",
     "Forecast",
     "forecast_for",
     "RECALL_PREFIX",
@@ -127,6 +143,9 @@ __all__ = [
     "branch_answer",
     "CUT_OFF",
     "ModelFailure",
+    "ModelRefusal",
+    "broken_tool",
+    "refuse_unanswered_calls",
     "ModelTurn",
     "UserMessage",
     "get_weather",
@@ -138,6 +157,8 @@ __all__ = [
 
 WEATHER_TOOL = "get_weather"
 TICKER_TOOL = "ticker"
+BROKEN_TOOL = "broken_tool"
+BROKEN_TOOL_ERROR = "the stand-in tool failed on purpose"
 COUNT_TOOL = "count_call"
 COUNTED_ANSWER = "Counted."
 CONFIRM_TOOL = "confirm_action"
@@ -154,7 +175,9 @@ DROPPED = "dropped"
 REJECTED = "rejected"
 """What the model says a tool ADK confirms gave back when ADK rejected the call."""
 SIGN_IN_TOOL = "sign_in"
+ASK_LATER_TOOL = "ask_later"
 REPORT_TOOL = "save_report"
+ARTIFACT_NAMES_TOOL = "artifact_names"
 REMEMBER_TOOL = "remember"
 MEMORIES_TOOL = "memories"
 RECALL_MEMORY_TOOL = "recall_memory"
@@ -219,6 +242,34 @@ def refuse_files(media_types: Iterable[Optional[str]]) -> None:
         raise ModelRefusal(f"The model does not take files of type {REFUSED_MEDIA_TYPE}.")
 
 
+def refuse_unanswered_calls(conversation: Iterable[tuple[str, Optional[str]]]) -> None:
+    """Refuse a conversation in which a tool call has no result before the message after it.
+
+    OpenAI's Chat Completions refuses such a request with HTTP 400, and so
+    does Anthropic's Messages API: each call the model made must have the
+    tool's result before the conversation goes on.
+
+    Args:
+        conversation: The request's messages in order, piece by piece:
+            ``("call", id)`` for a tool call, ``("result", id)`` for a tool's
+            result, and ``("message", None)`` for anything else.
+
+    Raises:
+        ModelRefusal: A call has no result before what follows it.
+    """
+    waiting: list[str] = []
+    for kind, call_id in conversation:
+        if kind == "call" and call_id:
+            waiting.append(call_id)
+        elif kind == "result":
+            if call_id in waiting:
+                waiting.remove(call_id)
+        elif waiting:
+            raise ModelRefusal(f"The tool calls {waiting} have no result before the next message.")
+    if waiting:
+        raise ModelRefusal(f"The tool calls {waiting} have no result.")
+
+
 def get_weather(city: str) -> str:
     """Report the weather in a city.
 
@@ -239,6 +290,15 @@ async def ticker(path: str) -> str:
         append_progress(path, "tick\n")
         await asyncio.sleep(SLOW_DELAY_SECONDS)
     return "ticked"
+
+
+def broken_tool(city: str) -> str:
+    """Report the weather in a city, failing the way a tool's own bug does.
+
+    Args:
+        city: The city to report on.
+    """
+    raise RuntimeError(BROKEN_TOOL_ERROR)
 
 
 def count_call(path: str) -> str:
@@ -320,6 +380,19 @@ class ModelTurn:
     file: Optional[tuple[str, str, bytes]] = None
 
 
+MASK_COMMAND = "mask"
+
+
+def masked(text: str) -> str:
+    """``text`` with every digit masked: what the agents' step after the model makes of an answer to ``mask``."""
+    return re.sub(r"\d", "#", text)
+
+
+def masks(user_text: str) -> bool:
+    """Whether the agents' step after the model masks the answer to this user message: ``mask <text>``."""
+    return user_text.strip().partition(" ")[0] == MASK_COMMAND
+
+
 def tokens(text: str) -> list[str]:
     """The pieces a text streams in: one word each, with its trailing space."""
     return re.findall(r"\S+\s*", text)
@@ -351,7 +424,7 @@ def model_turn(
     command, _, argument = first_text.strip().partition(" ")
     argument = argument.strip()
 
-    if command == "say":
+    if command in ("say", MASK_COMMAND):
         return ModelTurn(text=argument)
     if command in ("weather", "tool-only"):
         if tool_results:
@@ -373,12 +446,15 @@ def model_turn(
         )
     tools = {
         "slow-tool": (TICKER_TOOL, {"path": argument}, lambda result: result),
+        "broken-tool": (BROKEN_TOOL, {"city": argument}, lambda result: result),
         "confirm": (CONFIRM_TOOL, {"action": argument}, confirmed_answer),
         "confirm-card": (CARD_CONFIRM_TOOL, {"action": argument}, confirmed_answer),
         "delete-cache": (JUDGED_TOOL, {}, lambda result: confirmed_answer(result or REJECTED)),
         "drop-table": (STANDARD_TOOL, {}, lambda result: confirmed_answer(result or REJECTED)),
         "sign-in": (SIGN_IN_TOOL, {"service": argument}, lambda result: str(result)),
+        "ask-later": (ASK_LATER_TOOL, {"topic": argument}, confirmed_answer),
         "report": (REPORT_TOOL, {"title": argument}, lambda result: REPORT_SAVED),
+        "artifacts": (ARTIFACT_NAMES_TOOL, {}, lambda result: result),
         "remember": (REMEMBER_TOOL, {"note": argument}, lambda result: NOTED),
         "memories": (MEMORIES_TOOL, {}, lambda result: result),
         "search-memory": (RECALL_MEMORY_TOOL, {"query": argument}, lambda result: result),

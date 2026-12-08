@@ -15,24 +15,38 @@ it. What the client is owed there:
   what was streamed the same way;
 * a cancel mid-stream or mid-tool: the work itself stops - watched through a
   file the model and the tool append to as they go - and the next turn in the
-  context is answered.
+  context is answered;
+* a tool call a turn left without a result - the turn was cancelled while the
+  tool ran or while it waited for the user's answer, or the tool raised - does
+  not stop the next turn either: the stand-in model refuses a conversation
+  with such a call, as model services do, and answers once the server has
+  given the call a result;
+* another participant's message while a question waits - a message of
+  someone else in a gateway conversation starts a task of its own - is
+  answered: the question's call gets a result, and the reply to the waiting
+  task afterwards is a new turn.
 """
 
 from __future__ import annotations
 
 import asyncio
+import uuid
 from pathlib import Path
 
 import pytest
 from a2a.types import TaskState
 
 from aion.adk.server.execution.stream_executor import ErrorResponse
-from tests.scenarios.agents.native_script import CUT_OFF, REFUSAL, WEATHER_PREAMBLE
+from tests.scenarios.agents.native_script import CUT_OFF, REFUSAL, UNKNOWN_REPLY, WEATHER_PREAMBLE
+from tests.scenarios.conftest import serve_for
 from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
+    CLIENT_ID,
     STREAM_DELTA_ARTIFACT_ID,
     ScenarioClient,
+    ServeVariant,
+    control_plane,
     eventually,
     final_task,
     is_chunk,
@@ -104,7 +118,7 @@ async def test_nothing_arrives_after_the_failure(client: ScenarioClient) -> None
     assert stored_texts(after) == stored_texts(before)
 
 
-async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient, framework: Framework) -> None:
+async def test_a_section_ended_before_the_failure_reached_the_client_whole(client: ScenarioClient) -> None:
     """What the model had fully said arrived whole; the task keeps the section it failed in.
 
     The model says a sentence, calls a tool, and fails a few words into the
@@ -129,7 +143,7 @@ async def test_a_section_ended_before_the_failure_reached_the_client_whole(clien
     streamed = stored_artifact(stored, STREAM_DELTA_ARTIFACT_ID)
     assert streamed is not None and text_of_parts(streamed.parts) == "word0 word1 "
     texts = stored_texts(stored)
-    assert texts.count(WEATHER_PREAMBLE) == (1 if framework.commits_streamed_reply else 0)
+    assert texts.count(WEATHER_PREAMBLE) == 1
     assert not any(text.startswith("word") for text in texts)
 
 
@@ -241,3 +255,64 @@ async def test_the_next_turn_after_a_cancel_is_answered(
 
     assert final_task(events).state == "COMPLETED"
     assert section_texts(events) == ["still here"]
+
+
+async def test_the_next_turn_after_a_failing_tool_is_answered(client: ScenarioClient) -> None:
+    """The turn after a tool raised is answered, whether the framework failed the task or answered the call itself."""
+    first = final_task(await client.send("broken-tool Kyiv"))
+
+    events = await client.send("say still here", context_id=first.context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
+QUESTIONS = [
+    pytest.param("confirm deploy", id="tool-question", marks=pytest.mark.capability("interrupt")),
+    pytest.param("ask-later deploy", id="long-running-tool", marks=pytest.mark.capability("long-running-tool")),
+]
+"""The ways a tool waits for the user: a question it asks, and an ADK long-running call."""
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_the_next_turn_after_a_cancelled_question_is_answered(client: ScenarioClient, question: str) -> None:
+    """A task cancelled while its tool waits for the user's answer leaves the next turn answered."""
+    opened = final_task(await client.send(question))
+    assert opened.state == "INPUT_REQUIRED"
+    cancelled = await client.cancel(opened.task_id)
+    assert cancelled.status.state == TaskState.TASK_STATE_CANCELED
+
+    events = await client.send("say still here", context_id=opened.context_id)
+
+    assert final_task(events).state == "COMPLETED"
+    assert section_texts(events) == ["still here"]
+
+
+INVOCATIONS = ServeVariant(name="invocations", env={"AION_CLIENT_ID": CLIENT_ID})
+"""A deployment that serves Aion's invocations, whose participants share a gateway conversation."""
+
+
+@pytest.mark.variant("invocations")
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_another_participants_message_while_a_question_waits_is_answered(
+    framework: Framework, question: str
+) -> None:
+    """Another participant's message, sent while one participant's task waits for their answer, is
+    answered; that task's reply afterwards is a new turn, since the question was given up."""
+    server = serve_for(framework, INVOCATIONS)
+    alice_token = control_plane().invocation_token(str(uuid.uuid4()))
+    bob_token = control_plane().invocation_token(str(uuid.uuid4()))
+    async with await ScenarioClient.connect(server.base_url, server.variant.agent_id, token=alice_token) as alice:
+        async with await ScenarioClient.connect(server.base_url, server.variant.agent_id, token=bob_token) as bob:
+            opened = final_task(await alice.send(question))
+            assert opened.state == "INPUT_REQUIRED"
+
+            events = await bob.send("say still here", context_id=opened.context_id)
+
+            assert final_task(events).state == "COMPLETED"
+            assert section_texts(events) == ["still here"]
+
+            reply = await alice.send("yes", task_id=opened.task_id, context_id=opened.context_id)
+
+    assert final_task(reply).state == "COMPLETED"
+    assert section_texts(reply) == [UNKNOWN_REPLY]

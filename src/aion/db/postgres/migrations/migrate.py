@@ -21,11 +21,12 @@ async def upgrade_to_head() -> None:
     """Upgrade the SDK's tables to the newest revision this SDK version knows.
 
     Safe to call from several servers at once. The permission check and the
-    migrations each take ``MIGRATION_ADVISORY_LOCK_KEY`` as a session-level
-    advisory lock (see ``env.run_migrations``). Session-level rather than
-    transaction-level, because ``CREATE SCHEMA IF NOT EXISTS`` runs before
-    Alembic opens its transaction and is racy on its own: a transaction lock
-    would leave it uncovered.
+    migrations each take the lock of the deployment's SDK schema
+    (``aion.db.postgres.schemas.MIGRATION_LOCK``); the migrations take it for
+    their session (see ``env.run_migrations``) rather than their transaction,
+    because creating a missing schema runs before Alembic opens its
+    transaction and is racy on its own: a transaction lock would leave it
+    uncovered.
 
     A database migrated by a newer SDK version is at a revision this one does
     not know. It is left as it is, with a warning: migrations only add, so the
@@ -33,7 +34,8 @@ async def upgrade_to_head() -> None:
 
     Raises:
         RuntimeError: The database cannot be reached.
-        PermissionError: The database user cannot create tables.
+        PermissionError: The database user cannot create tables in the
+            schema, or the schema is missing and the user cannot create it.
         Exception: A migration failed; a partial schema is never reported as
             success.
     """

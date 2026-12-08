@@ -8,7 +8,7 @@ from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 
 from aion.db.postgres.utils import convert_pg_url
-from aion.db.postgres.constants import AION_SCHEMA
+from aion.db.schema_names import sdk_schema, search_path_option
 from aion.db.settings import db_settings
 
 # Not deployment-specific enough to warrant their own environment variables;
@@ -68,7 +68,7 @@ class DbManager(DbManagerProtocol, metaclass=SingletonABCMeta):
             timeout=_PSYCOPG_POOL_TIMEOUT_SECONDS,
             max_waiting=_PSYCOPG_POOL_MAX_WAITING,
             open=False,
-            kwargs={"options": f"-csearch_path={AION_SCHEMA}"},
+            kwargs={"options": search_path_option(sdk_schema())},
         )
 
         # Pool workers copy the current context and live beyond initialization.
@@ -95,7 +95,7 @@ class DbManager(DbManagerProtocol, metaclass=SingletonABCMeta):
 
         self._engine = create_async_engine(
             sqlalchemy_dsn,
-            connect_args={"options": f"-csearch_path={AION_SCHEMA}"},
+            connect_args={"options": search_path_option(sdk_schema())},
             pool_size=db_settings.pool_min_size,
             max_overflow=db_settings.pool_max_size - db_settings.pool_min_size,
             pool_pre_ping=_SQLALCHEMY_POOL_PRE_PING,

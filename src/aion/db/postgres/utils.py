@@ -8,7 +8,8 @@ from typing import Literal, Optional
 
 import psycopg
 
-from aion.db.postgres.constants import AION_SCHEMA, MIGRATION_ADVISORY_LOCK_KEY
+from aion.db.postgres.schemas import MIGRATION_LOCK, schema_exists
+from aion.db.schema_names import qualified, quote_identifier, sdk_schema
 
 logger = logging.getLogger(__name__)
 
@@ -99,23 +100,30 @@ async def verify_connection(url: str) -> bool:
         return False
 
 
-async def validate_permissions(url: str, schema: str = AION_SCHEMA) -> dict:
+async def validate_permissions(url: str, schema: Optional[str] = None) -> dict:
     """Test database permissions for the current user.
 
     This function attempts various database operations to determine
-    what permissions the current user has.
+    what permissions the current user has. Every attempt is rolled back.
 
     Args:
         url: Connection URL.
-        schema: The schema the migrations create and write to.
+        schema: The schema the migrations create and write to; None for the
+            deployment's SDK schema.
 
     Returns:
-        Dictionary with test results.
+        Dictionary with test results. ``schema_exists`` says whether the
+        schema was found; ``can_create_table`` whether the user can create a
+        table in it - creating the schema first when it is missing, which
+        takes the right to create schemas in the database;
+        ``can_create_schema`` whether the user may create schemas at all.
     """
+    schema = schema if schema is not None else sdk_schema()
     results = {
         "can_connect": False,
         "can_create_table": False,
         "can_create_schema": False,
+        "schema_exists": False,
         "user_info": None,
         "current_database": None,
         "error": None
@@ -142,30 +150,32 @@ async def validate_permissions(url: str, schema: str = AION_SCHEMA) -> dict:
             # an unqualified name. Relying on the connection's default
             # search_path reports a false negative on a database that has no
             # "public" schema (dropped, or never created) even though the
-            # migration itself creates AION_SCHEMA before writing to it.
+            # migration itself creates the schema before writing to it.
             try:
                 # Generate unique names to avoid conflicts with parallel executions
                 unique_id = uuid.uuid4().hex[:8]
                 test_table = f"_test_permissions_{unique_id}"
+                lock_sql, lock_params = MIGRATION_LOCK.of(schema).psycopg("pg_advisory_xact_lock")
 
                 async with conn.cursor() as cur:
                     # Test schema and table creation in a transaction that we'll rollback
                     await cur.execute("BEGIN")
-                    # A migration runner creates this schema and commits it
-                    # under the migration lock. Creating it beside one would
-                    # race it on pg_namespace's unique index, so the check
-                    # waits its turn and then finds the schema in place. The
-                    # lock is the transaction's and goes with the rollback.
+                    # A migration runner creates a missing schema and commits
+                    # it under the migration lock. Creating it beside one
+                    # would race it on pg_namespace's unique index, so the
+                    # check waits its turn and then finds the schema in place.
+                    # The lock is the transaction's and goes with the rollback.
+                    await cur.execute(lock_sql, lock_params)
+                    results["schema_exists"] = await schema_exists(conn, schema)
+                    if not results["schema_exists"]:
+                        await cur.execute(f"CREATE SCHEMA {quote_identifier(schema)}")
                     await cur.execute(
-                        "SELECT pg_advisory_xact_lock(%s)", (MIGRATION_ADVISORY_LOCK_KEY,)
-                    )
-                    await cur.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-                    await cur.execute(
-                        f"CREATE TABLE {schema}.{test_table} (id serial PRIMARY KEY)"
+                        f"CREATE TABLE {qualified(schema, test_table)} (id serial PRIMARY KEY)"
                     )
                     await cur.execute("ROLLBACK")
                     results["can_create_table"] = True
             except Exception as table_exc:
+                await conn.rollback()
                 results["can_create_table"] = False
                 results["table_error"] = str(table_exc)
 
@@ -178,7 +188,7 @@ async def validate_permissions(url: str, schema: str = AION_SCHEMA) -> dict:
                 async with conn.cursor() as cur:
                     # Test schema creation in a transaction that we'll rollback
                     await cur.execute("BEGIN")
-                    await cur.execute(f"CREATE SCHEMA {test_schema}")
+                    await cur.execute(f"CREATE SCHEMA {quote_identifier(test_schema)}")
                     await cur.execute("ROLLBACK")
                     results["can_create_schema"] = True
             except Exception as schema_exc:

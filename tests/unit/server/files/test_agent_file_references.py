@@ -60,6 +60,7 @@ from aion.server.files.storage import (
 from aion.server.tasks.conversation import StoredConversations
 
 from tests.unit.support.files import upload_context
+from tests.unit.support.settings import use_api_http_url
 
 BASE_URL = "https://api.aion.test"
 FILE_ID = "0b7f3c1e-2d4a-4f6b-9c8d-1e2f3a4b5c6d"
@@ -306,7 +307,7 @@ class TestCallersParts:
             return httpx.Response(403)
 
         monkeypatch.setattr(file_transport, "async_file_transport", lambda: httpx.MockTransport(download))
-        monkeypatch.setattr(api_settings, "_http_url", BASE_URL)
+        use_api_http_url(monkeypatch, BASE_URL)
         monkeypatch.setattr(api_settings, "client_id", "test-client")
         monkeypatch.setattr(api_settings, "client_secret", "test-secret")
         async with httpx.AsyncClient(transport=httpx.MockTransport(protected)) as http:

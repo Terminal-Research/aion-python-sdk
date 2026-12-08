@@ -35,6 +35,7 @@ from aion.server.agent.execution.scope import init_execution_scope
 from aion.core.runtime.context.models import AionRuntimeContext
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.execution.context.providers import RequestScopeRuntimeContextProvider
+from aion.server.agent.execution.request_executor import CRASH_REASON
 from aion.server.tasks.task_manager import AionTaskManager
 from tests.support.scripted_executor.executor import ScriptedExecutor
 from tests.support.scripted_executor.script import Script
@@ -201,17 +202,35 @@ class TestTaskForExecution:
     @pytest.mark.anyio
     async def test_missing_task_is_created(self, executor):
         ctx = _make_context(task=None)
-        ctx.message = MagicMock()
+        ctx.message = Message(
+            message_id="m-1", role=Role.ROLE_USER, task_id="task-123", context_id="ctx-456",
+            parts=[Part(text="Hello")],
+        )
         ctx.metadata = None
         init_execution_scope()
 
-        with patch(
-            "aion.server.agent.execution.request_executor.new_task_from_user_message"
-        ) as make_task:
-            make_task.return_value = _make_task(state=TaskState.TASK_STATE_SUBMITTED)
-            result = await executor._get_task_for_execution(ctx)
+        task, is_new_task = await executor._get_task_for_execution(ctx)
 
-        assert result == (make_task.return_value, True)
+        assert is_new_task is True
+        assert (task.id, task.context_id) == ("task-123", "ctx-456")
+        assert task.status.state == TaskState.TASK_STATE_SUBMITTED
+        assert list(task.history) == [ctx.message]
+
+    @pytest.mark.anyio
+    async def test_a_message_with_an_empty_caption_starts_a_task_as_it_arrived(self, executor):
+        """A file sent with an empty text part starts a task: A2A allows the part, and it is kept."""
+        ctx = _make_context(task=None)
+        ctx.message = Message(
+            message_id="m-1", role=Role.ROLE_USER, task_id="task-123", context_id="ctx-456",
+            parts=[Part(text=""), Part(raw=b"%PDF-1.7", media_type="application/pdf", filename="invoice.pdf")],
+        )
+        ctx.metadata = None
+        init_execution_scope()
+
+        task, is_new_task = await executor._get_task_for_execution(ctx)
+
+        assert is_new_task is True
+        assert list(task.history) == [ctx.message]
 
     @pytest.mark.anyio
     async def test_execute_on_terminal_task_runs_nothing(self, executor, framework, event_queue):
@@ -477,7 +496,7 @@ class TestExecuteViaThePool:
         init_execution_scope()
 
         with patch(
-            "aion.server.agent.execution.request_executor.new_task_from_user_message",
+            "aion.server.agent.execution.request_executor._new_task",
             return_value=task,
         ):
             with patch(
@@ -777,3 +796,42 @@ class TestInterruptedStream:
         )
         assert isinstance(queue.events[-2], TaskArtifactUpdateEvent)
         assert queue.events[-1].status.state == TaskState.TASK_STATE_FAILED
+
+
+class TestACrashBeforeTheTurnStarts:
+    """What fails between the task and its turn fails the task with a reason, as a crash of the turn does.
+
+    Raised out of ``execute``, the error would have a2a-sdk write a FAILED of
+    its own, with no reason, and answer the caller with an internal error.
+    """
+
+    @pytest.mark.anyio
+    async def test_a_new_task_is_announced_and_fails_saying_it_crashed(self, framework):
+        executor = request_executor(framework)
+        queue = RecordingQueue()
+        init_execution_scope()
+
+        with patch.object(
+            executor, "_setup_runtime_context", new=AsyncMock(side_effect=RuntimeError("runtime context broke"))
+        ):
+            await executor.execute(_request_context({}), queue)
+
+        task, failed = queue.events
+        assert isinstance(task, Task) and task.status.state == TaskState.TASK_STATE_SUBMITTED
+        assert failed.status.state == TaskState.TASK_STATE_FAILED
+        assert [part.text for part in failed.status.message.parts] == [CRASH_REASON.format(task_id=task.id)]
+        assert framework.calls == []
+
+    @pytest.mark.anyio
+    async def test_a_refusal_still_reaches_the_caller(self, framework):
+        executor = request_executor(framework)
+        queue = RecordingQueue()
+        init_execution_scope()
+
+        with patch.object(
+            executor, "_setup_runtime_context", new=AsyncMock(side_effect=InvalidParamsError(message="refused"))
+        ):
+            with pytest.raises(InvalidParamsError):
+                await executor.execute(_request_context({}), queue)
+
+        assert queue.events == []

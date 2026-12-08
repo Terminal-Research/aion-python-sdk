@@ -14,7 +14,6 @@ from __future__ import annotations
 import pytest
 
 from tests.scenarios.commands import stream_chunks, stream_text
-from tests.scenarios.frameworks import Framework
 from tests.scenarios.harness import (
     ASSISTANT_ANSWER_ARTIFACT_ID,
     STREAM_DELTA_ARTIFACT_ID,
@@ -116,17 +115,16 @@ async def test_one_chunk_is_still_a_section(client: ScenarioClient) -> None:
 # --------------------------------------------------------------------------
 
 @pytest.mark.command("stream")
-async def test_the_task_records_a_streamed_reply_the_agent_saved(client: ScenarioClient, framework: Framework) -> None:
-    """Only the chunks carry live text. The closing and fetched tasks include the reply if the agent saved it."""
+async def test_the_task_records_a_streamed_reply_the_agent_saved(client: ScenarioClient) -> None:
+    """Only the chunks carry live text. The closing and fetched tasks include the reply the agent saved."""
     events = await client.send("stream 3")
 
     assert reply_texts(events) == []
     closing = final_task(events)
     stored = await client.get_task(closing.task_id)
-    expected = ["stream 3", stream_text(3)] if framework.commits_streamed_reply else ["stream 3"]
     for task in (closing.raw, stored):
-        assert [part.text for message in task.history for part in message.parts if part.text] == expected
-    assert closing.text == (stream_text(3) if framework.commits_streamed_reply else "")
+        assert [part.text for message in task.history for part in message.parts if part.text] == ["stream 3", stream_text(3)]
+    assert closing.text == stream_text(3)
 
 
 @pytest.mark.command("stream")

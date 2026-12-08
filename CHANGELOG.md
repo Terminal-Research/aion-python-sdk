@@ -1,18 +1,21 @@
 # Changelog
 
-## Unreleased
+## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
 
+* **cli:** remove `aion db strip-request-metadata`. Run on its own, it found no request metadata keys and changed nothing; a server does not write request metadata into stored tasks
 * **contexts:** GetContext returns whole tasks. Use pageSize, pageToken and includeArtifacts to load a conversation.
-
 * **cli:** use the GraphQL catalog for skill installs, install reports and file upload choices
 * **core:** catch `AionAuthenticationError` when `get_token()` or `get_token_sync()` cannot obtain an access token
-
 * **cli:** remove `--workspace` from chat, run, and skills commands. They use the active login or the workspace that issued the skills API key
 
 ### Features
 
+* **db:** `POSTGRES_SCHEMA_PREFIX` puts a deployment's schemas behind a prefix of its own (`support` gives `support_aion`, `support_aion_langgraph`, `support_aion_adk`), so deployments that share a database keep their own tables and database users; the servers and every `aion db` command use them, without `aion.yaml`. A schema is created only when missing, and a missing schema the user cannot create fails with the `CREATE SCHEMA ... AUTHORIZATION ...` that fixes it. Each schema is migrated under a lock of its own, so deployments migrate side by side. Without the variable nothing changes
+* **langgraph:** load Aion MCP tools through `langchain.mcp` when the project holds mcp 2, where `langchain-mcp-adapters` cannot import; an MCP import failure names its cause and what to install ([#248](https://github.com/Terminal-Research/aion-python-sdk/pull/248))
+* **server:** trace each A2A method with a2a-sdk's `OpenTelemetryPlugin`: a request's span holds a span named after the method (`SendMessage`, `GetTask`, ...) with the task and context ids, and an agent turn's span sits inside it. a2a-sdk's deprecated spans of its internal methods are no longer opened, so a log line written while a2a-sdk handles a request names the A2A method instead, and `OTEL_INSTRUMENTATION_A2A_SDK_ENABLED=false` no longer turns the request's and the turn's spans off ([#238](https://github.com/Terminal-Research/aion-python-sdk/pull/238))
+* **server:** `capabilities.streaming` of an agent in `aion.yaml`, true by default: with false the card says the agent does not stream, `SendStreamingMessage` and `SubscribeToTask` are refused, the model answers whole (ADK `StreamingMode.NONE`, LangGraph without the `messages` stream mode, a node's reply sent when the node writes it to `messages`), and each section of `aion:stream-delta` reaches the task and push subscribers as one chunk ([#239](https://github.com/Terminal-Research/aion-python-sdk/pull/239))
 * **cli:** install and update Google Antigravity skills with `--agent antigravity` in project or user scope
 * **cli:** upload a file to the active workspace or an agent identity with `aion files upload` and `aio files upload`
 * **cli:** choose a writable same-name file to replace, or keep both copies, when uploading
@@ -21,6 +24,19 @@
 
 ### Bug Fixes
 
+* **langgraph:** answer with what a Functional API `@entrypoint` returns, by the rule of an ADK `Workflow`'s output: text or an `AIMessage` is the reply, a dict of state keys is read as a node's write, `None` adds nothing, and any other value is the `structured_response` artifact. A reply a model streamed in a `@task` is written to the task's history without being sent again. The task completed without an answer, and a returned `AIMessage` reached the client only when the agent streamed
+* **adk:** send the answer an `on_model_error_callback` gives in place of a model call that failed mid-stream as a message, and leave the call's section without an end mark; the section ended as a finished answer, and the answer reached only the task's history ([#250](https://github.com/Terminal-Research/aion-python-sdk/pull/250))
+* **langgraph:** stream the answer of a model call a retry or a fallback makes again after it failed partway, in a section that replaces the unfinished one; it and every later stream reached the client only at the end of the turn ([#249](https://github.com/Terminal-Research/aion-python-sdk/pull/249))
+* **server:** start a task from a message with an empty text part, such as a file sent with an empty caption; the task failed without a reason. A message that would start a task but is not the user's, or holds only empty text, is refused with `invalid_payload` and creates no task, and a failure while a turn is prepared fails its task with the reason that the agent stopped on an unexpected error ([#246](https://github.com/Terminal-Research/aion-python-sdk/pull/246))
+* **adk:** fail a task that pauses on a long-running tool call on google-adk before 2.0, with a reason that names google-adk 2.0, and warn at startup about such tools; the reply reached the session but not the model, and the task completed without an answer ([#245](https://github.com/Terminal-Research/aion-python-sdk/pull/245))
+* **adk:** keep a streamed reply in the task's history as ADK keeps it in its session, with any change an `after_model_callback` made after the chunks went out, as LangGraph keeps the replies nodes write to `messages`; the history held only the request ([#247](https://github.com/Terminal-Research/aion-python-sdk/pull/247))
+* **langgraph:** leave out the model calls a langchain middleware makes for itself, which langchain marks with `internal_call_metadata()` from 1.3.15: the summary `SummarizationMiddleware` writes, the tools `LLMToolSelectorMiddleware` picks and the result `LLMToolEmulator` emulates streamed to the client as sections of their own before the answer ([#243](https://github.com/Terminal-Research/aion-python-sdk/pull/243))
+* **langgraph:** answer a tool call an earlier turn left without a result with an error `ToolMessage` before the next turn; a turn cancelled while a tool ran or asked the user, or a tool that raised, made every later turn of the conversation fail ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+* **adk:** answer a function call an earlier turn left without a response with an error response in the session before the next turn; a turn cancelled while a tool ran, or a tool that raised, made every later turn of the conversation fail on google-adk before 2.12 ([#235](https://github.com/Terminal-Research/aion-python-sdk/pull/235))
+* **adk:** answer a long-running call with an error response before the next turn when the task waiting on it was cancelled or another turn of the conversation started meanwhile, as LangGraph answers a tool left waiting on `interrupt()`; a `LongRunningFunctionTool` or `request_input` left waiting made every later turn of the conversation fail, and a reply to such a task runs as a new turn ([#241](https://github.com/Terminal-Research/aion-python-sdk/pull/241))
+* **adk:** leave the artifacts the SDK fills itself for every task out of ADK's artifact service: `tool_context.list_artifacts`, `load_artifact` and ADK's `load_artifacts` tool gave the streamed answer, the thoughts, the answer and the reaction as the agent's artifacts; `aion.core.agent.conversation.list_artifacts(include_sdk=True)` reads them ([#242](https://github.com/Terminal-Research/aion-python-sdk/pull/242))
+* **server:** stop a turn within a poll interval of the journal (0.5 s) when another server cancels its task or settles it as abandoned, as a cancel on its own server does: its executor is asked to stop with the 15 s grace period and nothing it yields afterwards is written; the turn ran on until its next write before. Migration `012` adds an index on `task_events (task_id, seq)` for these polls
+* **server:** answer one turn at a time in a conversation, on one server or many: a message that would start another task's turn while one runs in its context is refused with the retryable JSON-RPC error `context_busy`, which names the running task when it is the caller's own, and creates no task; a cancelled turn writes nothing more into the conversation's LangGraph thread or ADK session once another turn took it. Two turns of a context ran at once before, and one of them was lost from the conversation. Migration `012` adds the columns `turn_task_id` and `turn_taken_at` to `context_reservations`
 * **langgraph:** request event streams for chat completions even when an agent supplies a JSON-only Accept header
 * **core:** preserve the active request's executor for GraphQL skill installs and file upload lookups
 * **cli:** renew a rejected sign-in and retry the request once in the same workspace
@@ -29,7 +45,6 @@
 * **cli:** infer upload types from the local filename extension and accept an explicit `--media-type`
 * **cli:** distinguish an upload still in progress from a retry with different contents
 * **files:** fail model preparation on temporary token issuance failures so a retry includes the protected file
-
 * **chat:** check the active login before sending to a hosted agent after a workspace switch in another terminal
 * **files:** read sender-supplied bearer links within their turn and keep the grants out of task history
 * **cli:** preserve a skill's release pin when another host uses the same installation directory
@@ -37,6 +52,11 @@
 ### Documentation
 
 * **files:** document descriptions and tags in file list results
+
+### Miscellaneous Chores
+
+* **server:** run on a2a-sdk 1.4.0, pinned exactly: `ListTasks` gives each task as `GetTask` does, without its empty fields, and the A2A 0.3 `tasks/pushNotificationConfig/delete` answers with `"result": null` ([#237](https://github.com/Terminal-Research/aion-python-sdk/pull/237))
+* **adk:** drop the `aion.adk_artifact_versions` table, unused since 0.2.1; a server of 0.2.0 cannot delete a context on a database this release migrated ([#234](https://github.com/Terminal-Research/aion-python-sdk/pull/234))
 
 ## [0.2.1](https://github.com/Terminal-Research/aion-python-sdk/compare/py-v0.2.0...v0.2.1) (2026-12-01)
 

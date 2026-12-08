@@ -109,11 +109,13 @@ class TestEmitMessage:
         emit_message(writer, msg)
         assert msg.id == "m-1"
 
-    def test_a_chunk_is_left_without_an_id(self, writer):
-        # a chunk's id groups the chunks of one model call; the SDK does not invent one
+    def test_a_chunk_keeps_the_id_it_was_built_with(self, writer):
+        # a chunk's id groups the chunks of one model call; the SDK does not invent one,
+        # while langchain-core from 1.9 gives a chunk built without one an id of its own
         chunk = AIMessageChunk(content="Hello")
+        built_with = chunk.id
         emit_message(writer, chunk)
-        assert chunk.id is None
+        assert chunk.id == built_with
 
     def test_emits_message_event_with_chunk(self, writer):
         # AIMessageChunk is accepted and wrapped in MessageCustomEvent

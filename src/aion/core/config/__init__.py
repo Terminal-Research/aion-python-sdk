@@ -5,6 +5,7 @@ from .models import (
     ConfigurationType,
     ConfigurationField,
     AgentSkill,
+    AgentCapabilitiesConfig,
     AgentConfig,
     AionConfig,
 )
@@ -19,6 +20,7 @@ __all__ = [
     "ConfigurationType",
     "ConfigurationField",
     "AgentSkill",
+    "AgentCapabilitiesConfig",
     "AgentConfig",
     "AionConfig",
     "AionConfigReader",
