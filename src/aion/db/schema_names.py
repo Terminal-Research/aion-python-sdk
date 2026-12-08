@@ -3,8 +3,8 @@
 The SDK keeps three schemas on a database: its own tables (``aion``), the
 LangGraph checkpoints and store (``aion_langgraph``) and the ADK tables
 (``aion_adk``). ``POSTGRES_SCHEMA_PREFIX`` puts a deployment's three in front
-of a prefix of its own - ``seo`` gives ``seo_aion``, ``seo_aion_langgraph`` and
-``seo_aion_adk`` - so that deployments sharing one database each keep their
+of a prefix of its own - ``support`` gives ``support_aion``, ``support_aion_langgraph`` and
+``support_aion_adk`` - so that deployments sharing one database each keep their
 own tables, which PostgreSQL grants to each deployment's database user apart.
 
 A name is used exactly as built, case included: ``MyTestDB`` gives the schema
@@ -152,7 +152,7 @@ def quote_identifier(name: str) -> str:
 
 
 def qualified(schema: str, table: str) -> str:
-    """A table of ``schema`` as SQL names it, for a statement or ``to_regclass``: ``"seo_aion"."tasks"``."""
+    """A table of ``schema`` as SQL names it, for a statement or ``to_regclass``: ``"support_aion"."tasks"``."""
     return f"{quote_identifier(schema)}.{quote_identifier(table)}"
 
 

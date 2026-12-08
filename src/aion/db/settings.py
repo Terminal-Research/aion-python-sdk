@@ -40,8 +40,8 @@ class DatabaseSettings(BaseSettings):
         alias="POSTGRES_SCHEMA_PREFIX",
         description=(
             "A prefix for the deployment's schemas, so that deployments sharing "
-            "one database keep their tables apart: `seo` gives `seo_aion`, "
-            "`seo_aion_langgraph` and `seo_aion_adk`. Unset, the schemas are "
+            "one database keep their tables apart: `support` gives `support_aion`, "
+            "`support_aion_langgraph` and `support_aion_adk`. Unset, the schemas are "
             "`aion`, `aion_langgraph` and `aion_adk`. The name is kept as "
             "written, case included."
         ),

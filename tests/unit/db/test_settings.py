@@ -75,22 +75,22 @@ class TestSchemaPrefix:
     def test_unset_or_empty_means_no_prefix(self, value):
         assert DatabaseSettings(POSTGRES_SCHEMA_PREFIX=value).schema_prefix is None
 
-    @pytest.mark.parametrize("value", ["seo", "MyTestDB", "seo-prod", "nfl_2", "p" * 48, "pgx"])
+    @pytest.mark.parametrize("value", ["support", "MyTestDB", "sales-eu", "sales_2", "p" * 48, "pgx"])
     def test_a_valid_prefix_is_kept_as_written(self, value):
         assert DatabaseSettings(POSTGRES_SCHEMA_PREFIX=value).schema_prefix == value
 
     @pytest.mark.parametrize(
         "value",
         [
-            "p" * 49,  # seo_aion_langgraph would be cut at PostgreSQL's 63 bytes
-            "2seo",  # starts with a digit
-            "_seo",  # starts with an underscore
+            "p" * 49,  # support_aion_langgraph would be cut at PostgreSQL's 63 bytes
+            "2sales",  # starts with a digit
+            "_sales",  # starts with an underscore
             "my test",  # a space
             'my"test',  # a quote
-            "seo.prod",  # a dot
+            "sales.eu",  # a dot
             "séo",  # not ASCII
             "pg",  # pg_aion is a name PostgreSQL keeps for itself
-            "pg_seo",
+            "pg_sales",
         ],
     )
     def test_a_prefix_that_cannot_name_the_schemas_is_refused(self, value):

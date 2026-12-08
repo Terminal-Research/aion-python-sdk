@@ -28,13 +28,13 @@ def test_a_schema_without_a_prefix_keeps_the_single_key_every_release_takes(lock
 
 
 def test_a_prefixed_schema_takes_a_pair_of_its_class_and_its_name():
-    lock = MIGRATION_LOCK.of("seo_aion")
+    lock = MIGRATION_LOCK.of("support_aion")
 
-    assert lock.keys == (MIGRATION_LOCK.lock_class, stable_int4("seo_aion"))
+    assert lock.keys == (MIGRATION_LOCK.lock_class, stable_int4("support_aion"))
 
 
 def test_deployments_with_different_prefixes_take_different_locks():
-    assert MIGRATION_LOCK.of("seo_aion") != MIGRATION_LOCK.of("nfl_aion")
+    assert MIGRATION_LOCK.of("support_aion") != MIGRATION_LOCK.of("sales_aion")
     assert MIGRATION_LOCK.of("MyTestDB_aion") != MIGRATION_LOCK.of("mytestdb_aion")
 
 
@@ -46,8 +46,8 @@ def test_the_sets_of_tables_of_one_schema_name_take_different_locks():
 
 
 def test_the_hash_of_a_name_is_the_same_in_every_process():
-    assert stable_int4("seo_aion") == stable_int4("seo_aion")
-    assert -(2**31) <= stable_int4("seo_aion") < 2**31
+    assert stable_int4("support_aion") == stable_int4("support_aion")
+    assert -(2**31) <= stable_int4("support_aion") < 2**31
 
 
 def test_the_lock_call_matches_its_form_for_either_driver():

@@ -1,8 +1,8 @@
 """Deployments that share one database, each in the schemas of its own prefix.
 
 ``POSTGRES_SCHEMA_PREFIX`` puts a deployment's three schemas behind a prefix:
-``seo`` keeps its tables in ``seo_aion``, ``seo_aion_langgraph`` and
-``seo_aion_adk``. The ``aion db`` commands run here as an operator runs them -
+``support`` keeps its tables in ``support_aion``, ``support_aion_langgraph`` and
+``support_aion_adk``. The ``aion db`` commands run here as an operator runs them -
 a process of their own, configured by the environment alone, in a directory
 without ``aion.yaml`` - and the stores as a server opens them.
 
@@ -184,7 +184,7 @@ def _assert_current(output: str) -> None:
     assert all(": current (" in line for line in states), output
 
 
-@pytest.mark.parametrize("stem", ["MyTestDB", "seo-prod-"])
+@pytest.mark.parametrize("stem", ["MyTestDB", "sales-eu-"])
 async def test_migrate_and_check_work_in_the_prefixed_schemas(command, cleanup, stem):
     prefix = cleanup.prefix(stem)
     names = schema_names(prefix)
@@ -206,8 +206,8 @@ async def test_migrate_and_check_work_in_the_prefixed_schemas(command, cleanup, 
 
 
 async def test_check_reports_each_deployment_on_its_own(command, cleanup):
-    migrated = cleanup.prefix("nfl")
-    empty = cleanup.prefix("seo")
+    migrated = cleanup.prefix("sales")
+    empty = cleanup.prefix("support")
     code, output = await command.run("migrate", prefix=migrated)
     assert code == 0, output
 
@@ -314,7 +314,7 @@ async def _save_and_read(agent_id: str) -> tuple[str, str]:
 async def test_restricted_logins_keep_to_their_own_schemas(command, cleanup, configured):
     """Each login owns the schemas made for it and may not even look into the other's."""
     deployments = {}
-    for stem in ("seo", "nfl"):
+    for stem in ("support", "sales"):
         prefix = cleanup.prefix(stem)
         role, password = cleanup.role(f"{stem}_login_")
         _create_schemas_for(prefix, role)
@@ -328,7 +328,7 @@ async def test_restricted_logins_keep_to_their_own_schemas(command, cleanup, con
         async with _deployment(url, prefix):
             saved[stem] = await _save_and_read(f"{stem}-agent")
 
-    for stem, other in (("seo", "nfl"), ("nfl", "seo")):
+    for stem, other in (("support", "sales"), ("sales", "support")):
         _, _, url = deployments[stem]
         other_names = schema_names(deployments[other][0])
         task_id, thread_id = saved[other]

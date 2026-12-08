@@ -15,8 +15,8 @@ migrations, for `aion db migrate`, `aion db check` and a starting server.
 
 The SDK keeps three schemas: its own tables in `aion`, LangGraph's in
 `aion_langgraph`, ADK's in `aion_adk`. `POSTGRES_SCHEMA_PREFIX` puts all three
-behind a prefix of the deployment (`seo` gives `seo_aion`, `seo_aion_langgraph`,
-`seo_aion_adk`), so deployments that share a database each keep their own
+behind a prefix of the deployment (`support` gives `support_aion`, `support_aion_langgraph`,
+`support_aion_adk`), so deployments that share a database each keep their own
 tables and their own database user. `DatabaseSettings` validates the prefix
 before anything connects: letters, digits, `_` and `-`, a letter first, at most
 48 characters (the longest whose schema names PostgreSQL keeps whole), and not

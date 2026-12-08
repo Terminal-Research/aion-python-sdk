@@ -229,7 +229,7 @@ agent code runs, and `aion.yaml` is not read.
 
 Every `aion db` command works in the schemas `POSTGRES_SCHEMA_PREFIX` names,
 as the servers do: `aion`, `aion_langgraph` and `aion_adk` without it,
-`seo_aion`, `seo_aion_langgraph` and `seo_aion_adk` with `seo`. Both commands
+`support_aion`, `support_aion_langgraph` and `support_aion_adk` with `support`. Both commands
 print the schemas they work in. A missing schema is created when the
 database user may create one; otherwise the command fails with the
 `CREATE SCHEMA` an administrator runs for it.

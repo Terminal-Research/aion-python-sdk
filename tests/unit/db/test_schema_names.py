@@ -39,10 +39,10 @@ def test_a_prefix_goes_in_front_of_every_schema_with_its_case_kept(prefix):
 
 
 def test_an_explicit_prefix_wins_over_the_configured_one(prefix):
-    prefix("seo")
+    prefix("support")
 
-    assert prefixed("aion", "nfl") == "nfl_aion"
-    assert schema_names("nfl").sdk == "nfl_aion"
+    assert prefixed("aion", "sales") == "sales_aion"
+    assert schema_names("sales").sdk == "sales_aion"
     assert schema_names("").sdk == "aion"
 
 
@@ -56,7 +56,7 @@ def test_the_longest_prefix_keeps_every_name_within_postgres_identifier_length()
 def test_names_are_written_into_sql_as_quoted_identifiers():
     assert quote_identifier("MyTestDB_aion") == '"MyTestDB_aion"'
     assert quote_identifier('a"b') == '"a""b"'
-    assert qualified("seo-prod_aion", "tasks") == '"seo-prod_aion"."tasks"'
+    assert qualified("sales-eu_aion", "tasks") == '"sales-eu_aion"."tasks"'
 
 
 def test_the_search_path_option_quotes_the_name_and_escapes_what_libpq_splits_on():
