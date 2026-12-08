@@ -1,19 +1,19 @@
-"""The server's store on PostgreSQL: LangGraph's own store tables, in the checkpoint schema."""
+"""The server's store on PostgreSQL: LangGraph's own store tables, in the deployment's LangGraph schema."""
 
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Optional
 
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from psycopg import AsyncConnection, AsyncCursor, sql
 from psycopg_pool import AsyncConnectionPool
 
 from aion.core.db import DbManagerProtocol
-from aion.db.postgres.constants import AION_SCHEMA
 from aion.db.postgres.migrations import SchemaCheck, SchemaState
+from aion.db.postgres.schemas import ensure_schema
+from aion.db.schema_names import langgraph_schema, qualified, sdk_schema
 from aion.langgraph.server.checkpoint.backends.postgres import run_under_setup_lock
-from aion.langgraph.server.constants import AION_LANGGRAPH_SCHEMA
 
 __all__ = [
     "AionAsyncPostgresStore",
@@ -48,10 +48,19 @@ class AionAsyncPostgresStore(AsyncPostgresStore):
 
     __slots__ = ("_schema", "_restore_schema")
 
-    def __init__(self, conn: Any, schema: str, restore_schema: str, **kwargs: Any) -> None:
+    def __init__(
+        self, conn: Any, schema: Optional[str] = None, restore_schema: Optional[str] = None, **kwargs: Any
+    ) -> None:
+        """Run the store's queries in ``schema``, restoring ``restore_schema`` after each.
+
+        Args:
+            conn: A connection or the application's pool.
+            schema: The LangGraph schema; None for the deployment's.
+            restore_schema: The pool's own schema; None for the deployment's SDK schema.
+        """
         super().__init__(conn, **kwargs)
-        self._schema = schema
-        self._restore_schema = restore_schema
+        self._schema = schema if schema is not None else langgraph_schema()
+        self._restore_schema = restore_schema if restore_schema is not None else sdk_schema()
 
     @asynccontextmanager
     async def _cursor(self, *, pipeline: bool = False):
@@ -69,25 +78,27 @@ async def _set_search_path(conn: AsyncConnection[Any] | AsyncCursor[Any], schema
 
 
 async def migrate_store_tables(db_manager: DbManagerProtocol) -> None:
-    """Run LangGraph's store migrations in the LangGraph schema.
+    """Run LangGraph's store migrations in the deployment's LangGraph schema.
 
     On a connection of its own with autocommit, which the migrations need -
     they build an index CONCURRENTLY - and under the lock the checkpoint
     setup takes, so servers that start together run them one after another.
+    The schema is created only when it is missing.
     """
+    schema = langgraph_schema()
     pool: AsyncConnectionPool = db_manager.get_pool()
     async with pool.connection() as conn:
         await conn.set_autocommit(True)
 
         async def setup() -> None:
-            await conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(AION_LANGGRAPH_SCHEMA)))
-            await _set_search_path(conn, AION_LANGGRAPH_SCHEMA)
+            await ensure_schema(conn, schema)
+            await _set_search_path(conn, schema)
             try:
                 await AsyncPostgresStore(conn=conn).setup()
             finally:
-                await _set_search_path(conn, AION_SCHEMA)
+                await _set_search_path(conn, sdk_schema())
 
-        await run_under_setup_lock(conn, setup)
+        await run_under_setup_lock(conn, schema, setup)
 
 
 async def check_store_tables(db_manager: DbManagerProtocol) -> SchemaCheck:
@@ -98,13 +109,14 @@ async def check_store_tables(db_manager: DbManagerProtocol) -> SchemaCheck:
     installed version knows.
     """
     latest = len(AsyncPostgresStore.MIGRATIONS) - 1
+    schema = langgraph_schema()
     async with db_manager.get_pool().connection() as conn:
-        cursor = await conn.execute("SELECT to_regclass(%s)", (f"{AION_LANGGRAPH_SCHEMA}.store_migrations",))
+        cursor = await conn.execute("SELECT to_regclass(%s)", (qualified(schema, "store_migrations"),))
         row = await cursor.fetchone()
         if row is None or row[0] is None:
             return SchemaCheck(STORE_SCHEMA_NAME, SchemaState.BEHIND, "not migrated")
         cursor = await conn.execute(
-            sql.SQL("SELECT max(v) FROM {}.store_migrations").format(sql.Identifier(AION_LANGGRAPH_SCHEMA))
+            sql.SQL("SELECT max(v) FROM {}.store_migrations").format(sql.Identifier(schema))
         )
         row = await cursor.fetchone()
     applied = -1 if row is None or row[0] is None else row[0]

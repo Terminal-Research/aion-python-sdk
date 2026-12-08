@@ -20,7 +20,8 @@ def db() -> None:
 
     A server applies the migrations itself when it starts, unless
     DB_MIGRATE_ON_START is false; then run `aion db migrate` before the servers
-    start.
+    start. Every command works in the schemas POSTGRES_SCHEMA_PREFIX names, as
+    the servers do.
     """
 
 
@@ -36,7 +37,7 @@ async def migrate() -> None:
             await database.migrate_database(db_manager)
         except Exception as error:
             raise click.ClickException(f"Database migration failed: {error}") from error
-    click.echo("Database migrations applied.")
+    click.echo(f"Database migrations applied in schemas {_schemas()}.")
 
 
 @db.command(name="check")
@@ -51,6 +52,7 @@ async def check() -> None:
 
     async with _connected("aion db check") as db_manager:
         checks = await database.check_database(db_manager)
+    click.echo(f"Schemas: {_schemas()}")
     for item in checks:
         click.echo(f"{item.name}: {item.state.value} ({item.detail})")
     if any(item.state is SchemaState.BEHIND for item in checks):
@@ -84,6 +86,13 @@ async def strip_request_metadata(apply_changes: bool) -> None:
         click.echo(f"{finding.table}: {finding.keys} keys {action} in {finding.rows} rows")
     if not apply_changes and any(finding.rows for finding in findings):
         click.echo("Nothing was changed; run with --apply to remove them.")
+
+
+def _schemas() -> str:
+    """The deployment's schemas, quoted as SQL names them."""
+    from aion.db.schema_names import quote_identifier, schema_names
+
+    return ", ".join(quote_identifier(name) for name in schema_names().all())
 
 
 def _server_module(command: str, name: str):

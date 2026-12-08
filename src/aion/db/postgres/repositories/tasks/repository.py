@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as _dt
-import hashlib
 import uuid
 from typing import Iterable, List, NamedTuple, Type, Optional
 
@@ -16,6 +15,7 @@ from a2a.types import Artifact, TaskStatus
 
 from aion.db.postgres.constants import ABANDONED_SWEEP_LOCK_CLASS
 from aion.db.postgres.records import TaskRecord, resolve_status_timestamp
+from aion.db.postgres.schemas import stable_int4
 from aion.db.postgres.repositories.base import BaseRepository
 from aion.db.postgres.models import TaskArtifactModel, TaskRecordModel
 from aion.db.postgres.types import Pagination, Sorting
@@ -496,7 +496,7 @@ class TasksRepository(BaseRepository[TaskRecordModel, TaskRecord]):
         Returns:
             True when the lock is held now; False when another session holds it.
         """
-        agent_key = int.from_bytes(hashlib.sha256(agent_id.encode()).digest()[:4], "big", signed=True)
+        agent_key = stable_int4(agent_id)
         acquired = await self._session.scalar(
             text("SELECT pg_try_advisory_xact_lock(:lock_class, :agent_key)"),
             {"lock_class": ABANDONED_SWEEP_LOCK_CLASS, "agent_key": agent_key},

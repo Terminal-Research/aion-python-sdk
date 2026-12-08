@@ -227,6 +227,13 @@ the SDK's tables, then those of every installed framework (LangGraph's
 checkpoints, ADK's sessions). Frameworks come from the installed extras; no
 agent code runs, and `aion.yaml` is not read.
 
+Every `aion db` command works in the schemas `POSTGRES_SCHEMA_PREFIX` names,
+as the servers do: `aion`, `aion_langgraph` and `aion_adk` without it,
+`seo_aion`, `seo_aion_langgraph` and `seo_aion_adk` with `seo`. Both commands
+print the schemas they work in. A missing schema is created when the
+database user may create one; otherwise the command fails with the
+`CREATE SCHEMA` an administrator runs for it.
+
 `aion db migrate` is safe to run while servers start. `aion db check` changes
 nothing; it prints one line per set of tables and exits non-zero when the
 database is behind this SDK version. A database migrated by a newer SDK

@@ -66,3 +66,33 @@ def test_invalid_url_error_names_setting_without_echoing_credentials(url):
     assert "PostgreSQL URL" in message
     assert "PRIVATE_PASSWORD" not in message
     assert url not in message
+
+
+class TestSchemaPrefix:
+    """``POSTGRES_SCHEMA_PREFIX`` is checked when the settings are read, before anything connects."""
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_unset_or_empty_means_no_prefix(self, value):
+        assert DatabaseSettings(POSTGRES_SCHEMA_PREFIX=value).schema_prefix is None
+
+    @pytest.mark.parametrize("value", ["seo", "MyTestDB", "seo-prod", "nfl_2", "p" * 48, "pgx"])
+    def test_a_valid_prefix_is_kept_as_written(self, value):
+        assert DatabaseSettings(POSTGRES_SCHEMA_PREFIX=value).schema_prefix == value
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "p" * 49,  # seo_aion_langgraph would be cut at PostgreSQL's 63 bytes
+            "2seo",  # starts with a digit
+            "_seo",  # starts with an underscore
+            "my test",  # a space
+            'my"test',  # a quote
+            "seo.prod",  # a dot
+            "séo",  # not ASCII
+            "pg",  # pg_aion is a name PostgreSQL keeps for itself
+            "pg_seo",
+        ],
+    )
+    def test_a_prefix_that_cannot_name_the_schemas_is_refused(self, value):
+        with pytest.raises(ValidationError, match="POSTGRES_SCHEMA_PREFIX must be letters, digits, _ and -"):
+            DatabaseSettings(POSTGRES_SCHEMA_PREFIX=value)

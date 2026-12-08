@@ -11,7 +11,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine
 
-from aion.db.postgres.constants import AION_SCHEMA
+from aion.db.schema_names import sdk_schema, search_path_option
 from .env import config
 
 __all__ = ["SchemaCheck", "SchemaState", "check_sdk_schema", "combined_check"]
@@ -76,7 +76,7 @@ def _check() -> SchemaCheck:
     heads = set(script.get_heads())
     engine = create_engine(
         config.get_main_option("sqlalchemy.url"),
-        connect_args={"options": f"-csearch_path={AION_SCHEMA}"},
+        connect_args={"options": search_path_option(sdk_schema())},
     )
     try:
         with engine.connect() as connection:

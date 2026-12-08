@@ -11,4 +11,33 @@ maps each a2a-sdk revision to the SDK revision that applies it.
 `aion.server.database` runs them together with the installed frameworks'
 migrations, for `aion db migrate`, `aion db check` and a starting server.
 
+## Schemas
+
+The SDK keeps three schemas: its own tables in `aion`, LangGraph's in
+`aion_langgraph`, ADK's in `aion_adk`. `POSTGRES_SCHEMA_PREFIX` puts all three
+behind a prefix of the deployment (`seo` gives `seo_aion`, `seo_aion_langgraph`,
+`seo_aion_adk`), so deployments that share a database each keep their own
+tables and their own database user. `DatabaseSettings` validates the prefix
+before anything connects: letters, digits, `_` and `-`, a letter first, at most
+48 characters (the longest whose schema names PostgreSQL keeps whole), and not
+`pg_` in front.
+
+- `aion.db.schema_names` names the schemas: `sdk_schema()`,
+  `langgraph_schema()`, `adk_schema()` and `schema_names(prefix)` read the
+  configured prefix on every call. A name keeps its case (`MyTestDB` gives
+  `MyTestDB_aion`), so SQL text names a schema only through
+  `quote_identifier`, `qualified` or `search_path_option`; written without
+  quotes, PostgreSQL folds it to lower case and finds another schema.
+- `aion.db.postgres.schemas` creates a schema only when it is missing
+  (`ensure_schema` and its SQLAlchemy forms), so a database user that owns
+  the schemas an administrator made for it needs no right to create schemas;
+  a missing schema it cannot create raises `SchemaUnavailableError`, which
+  names the `CREATE SCHEMA ... AUTHORIZATION ...` that fixes it.
+- Each set of tables is migrated under an advisory lock of its schema
+  (`MIGRATION_LOCK`, `LANGGRAPH_SETUP_LOCK`, `ADK_SETUP_LOCK`). Without a
+  prefix it is the single `bigint` key every release takes; with one, a pair
+  of a class per set of tables and a hash of the schema name. Replicas of one
+  deployment take turns, and deployments with different prefixes migrate side
+  by side.
+
 See [`tests/integration/db/README.md`](../../../tests/integration/db/README.md) for running the integration tests.

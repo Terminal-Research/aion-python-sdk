@@ -7,6 +7,8 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from aion.db.schema_names import prefix_error
+
 __all__ = ["DatabaseSettings", "db_settings"]
 
 
@@ -15,7 +17,10 @@ class DatabaseSettings(BaseSettings):
 
     Reads configuration from the process environment, which the ``aion`` CLI
     fills from a project's ``.env``. The primary variable is ``POSTGRES_URL``
-    which must be a valid ``postgresql://`` connection string.
+    which must be a valid ``postgresql://`` connection string;
+    ``POSTGRES_SCHEMA_PREFIX`` names the deployment's schemas
+    (``aion.db.schema_names``). ``aion serve`` and ``aion db`` both read them,
+    and neither needs ``aion.yaml`` for them.
     """
 
     model_config = SettingsConfigDict(
@@ -28,6 +33,18 @@ class DatabaseSettings(BaseSettings):
         default=None,
         alias="POSTGRES_URL",
         description="Postgres connection URL"
+    )
+
+    schema_prefix: Optional[str] = Field(
+        default=None,
+        alias="POSTGRES_SCHEMA_PREFIX",
+        description=(
+            "A prefix for the deployment's schemas, so that deployments sharing "
+            "one database keep their tables apart: `seo` gives `seo_aion`, "
+            "`seo_aion_langgraph` and `seo_aion_adk`. Unset, the schemas are "
+            "`aion`, `aion_langgraph` and `aion_adk`. The name is kept as "
+            "written, case included."
+        ),
     )
 
     migrate_on_start: bool = Field(
@@ -76,6 +93,17 @@ class DatabaseSettings(BaseSettings):
         if not parsed.scheme or not parsed.netloc:
             raise ValueError("Invalid PostgreSQL URL structure; expected a host")
 
+        return value
+
+    @field_validator('schema_prefix')
+    @classmethod
+    def validate_schema_prefix(cls, value: Optional[str]) -> Optional[str]:
+        """Refuse a prefix that cannot name the schemas whole; an empty one means none."""
+        if value is None or value == "":
+            return None
+        error = prefix_error(value)
+        if error:
+            raise ValueError(error)
         return value
 
     def is_valid_pg_url(self) -> bool:

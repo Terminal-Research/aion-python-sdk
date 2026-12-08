@@ -16,7 +16,7 @@ import uuid
 import psycopg
 import pytest
 
-from aion.db.postgres.constants import MIGRATION_ADVISORY_LOCK_KEY
+from aion.db.postgres.schemas import MIGRATION_LOCK
 from aion.db.postgres.utils import convert_pg_url, validate_permissions
 
 POSTGRES_TEST_URL = os.getenv("POSTGRES_TEST_URL")
@@ -51,11 +51,12 @@ async def _wait_until_blocked(url: str, count: int) -> None:
 async def test_permission_checks_wait_for_a_migration_creating_the_schema():
     schema = f"permission_check_{uuid.uuid4().hex[:12]}"
     url = convert_pg_url(POSTGRES_TEST_URL, driver=None)
+    lock = MIGRATION_LOCK.of(schema)
     async with await psycopg.AsyncConnection.connect(url, autocommit=True) as runner:
-        # What a migration runner does first: take the migration lock for its
-        # session, then create the schema and commit. The checks start while
+        # What a migration runner does first: take the migration lock of the
+        # schema for its session, then create the schema and commit. The checks start while
         # the schema is created but not yet committed.
-        await runner.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_ADVISORY_LOCK_KEY,))
+        await runner.execute(*lock.psycopg("pg_advisory_lock"))
         try:
             async with runner.transaction():
                 await runner.execute(f'CREATE SCHEMA "{schema}"')
@@ -64,7 +65,7 @@ async def test_permission_checks_wait_for_a_migration_creating_the_schema():
                 )
                 await _wait_until_blocked(url, CHECKS)
         finally:
-            await runner.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_ADVISORY_LOCK_KEY,))
+            await runner.execute(*lock.psycopg("pg_advisory_unlock"))
         try:
             results = await checks
         finally:

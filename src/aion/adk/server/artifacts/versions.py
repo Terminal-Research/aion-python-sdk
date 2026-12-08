@@ -8,43 +8,56 @@ here when it is given, under that key as the primary key, so two servers
 saving the same artifact at once cannot give one number: the second insert
 conflicts, and its server numbers again from what the database holds.
 
-The table lies in the ADK schema with the SDK's other ADK tables, from their
-migrations (``aion.adk.server.tables``).
+The table lies in the deployment's ADK schema with the SDK's other ADK
+tables, from their migrations (``aion.adk.server.tables``).
 """
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Optional
 
 from sqlalchemy import Column, DateTime, Integer, MetaData, PrimaryKeyConstraint, Table, Text, delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aion.adk.server.constants import AION_ADK_SCHEMA
+from aion.db.schema_names import adk_schema
 
 __all__ = ["ARTIFACT_VERSIONS_TABLE", "ArtifactVersions", "artifact_versions"]
 
 ARTIFACT_VERSIONS_TABLE = "adk_artifact_versions"
 
-artifact_versions = Table(
-    ARTIFACT_VERSIONS_TABLE,
-    MetaData(schema=AION_ADK_SCHEMA),
-    Column("agent_id", Text, nullable=False),
-    Column("owner_scope", Text, nullable=False),
-    Column("context_id", Text, nullable=False),
-    Column("artifact_name", Text, nullable=False),
-    Column("version", Integer, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()),
-    PrimaryKeyConstraint("agent_id", "owner_scope", "context_id", "artifact_name", "version"),
-)
-"""One row per version number given: agent (``app_name``), owner (``user_id``), context (``session_id``), name, version."""
+
+@lru_cache(maxsize=None)
+def artifact_versions(schema: str) -> Table:
+    """The table in ``schema``; one ``Table`` per schema, built on first use.
+
+    Built when first asked for rather than at import: the schema depends on
+    ``POSTGRES_SCHEMA_PREFIX``, which the settings may set after this module
+    is imported.
+    """
+    return Table(
+        ARTIFACT_VERSIONS_TABLE,
+        MetaData(schema=schema),
+        Column("agent_id", Text, nullable=False),
+        Column("owner_scope", Text, nullable=False),
+        Column("context_id", Text, nullable=False),
+        Column("artifact_name", Text, nullable=False),
+        Column("version", Integer, nullable=False),
+        Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()),
+        PrimaryKeyConstraint("agent_id", "owner_scope", "context_id", "artifact_name", "version"),
+    )
+    # One row per version number given: agent (``app_name``), owner
+    # (``user_id``), context (``session_id``), name, version.
 
 
 class ArtifactVersions:
     """The version numbers given, read and recorded through one database session."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, schema: Optional[str] = None) -> None:
+        """Read and record through ``session``, in ``schema``; None for the deployment's ADK schema."""
         self._session = session
+        self._table = artifact_versions(schema if schema is not None else adk_schema())
 
     async def claim(
             self,
@@ -63,7 +76,7 @@ class ArtifactVersions:
         hold.
         """
         inserted = await self._session.execute(
-            pg_insert(artifact_versions)
+            pg_insert(self._table)
             .values(
                 agent_id=agent_id,
                 owner_scope=owner_scope,
@@ -72,7 +85,7 @@ class ArtifactVersions:
                 version=version,
             )
             .on_conflict_do_nothing()
-            .returning(artifact_versions.c.version)
+            .returning(self._table.c.version)
         )
         return inserted.first() is not None
 
@@ -86,19 +99,19 @@ class ArtifactVersions:
     ) -> Optional[int]:
         """The highest version number given to the artifact, or None when none was."""
         return await self._session.scalar(
-            select(func.max(artifact_versions.c.version)).where(
-                artifact_versions.c.agent_id == agent_id,
-                artifact_versions.c.owner_scope == owner_scope,
-                artifact_versions.c.context_id == context_id,
-                artifact_versions.c.artifact_name == artifact_name,
+            select(func.max(self._table.c.version)).where(
+                self._table.c.agent_id == agent_id,
+                self._table.c.owner_scope == owner_scope,
+                self._table.c.context_id == context_id,
+                self._table.c.artifact_name == artifact_name,
             )
         )
 
     async def delete_context(self, agent_id: str, context_id: str) -> None:
         """Forget every number given in the context, whoever its owner."""
         await self._session.execute(
-            delete(artifact_versions).where(
-                artifact_versions.c.agent_id == agent_id,
-                artifact_versions.c.context_id == context_id,
+            delete(self._table).where(
+                self._table.c.agent_id == agent_id,
+                self._table.c.context_id == context_id,
             )
         )

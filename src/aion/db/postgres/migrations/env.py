@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 
 from aion.db.settings import db_settings
 from aion.db.postgres.utils import convert_pg_url
-from aion.db.postgres.constants import AION_SCHEMA, MIGRATION_ADVISORY_LOCK_KEY
+from aion.db.postgres.schemas import MIGRATION_LOCK, ensure_schema_sync
+from aion.db.schema_names import quote_identifier, sdk_schema, search_path_option
 
 # ``alembic.context`` exposes ``config`` only when executed via Alembic's
 # command line utilities. When this module is imported directly (e.g. during
@@ -40,7 +41,7 @@ def _get_engine() -> "Engine":
 
     url = convert_pg_url(db_settings.pg_url, driver="psycopg")
     config.set_main_option("sqlalchemy.url", url)
-    return create_engine(url, connect_args={"options": f"-csearch_path={AION_SCHEMA}"})
+    return create_engine(url, connect_args={"options": search_path_option(sdk_schema())})
 
 
 def _log_revision_start(
@@ -59,22 +60,22 @@ def _log_revision_end(
 
 
 def run_migrations() -> None:
-    """Run Alembic migrations."""
+    """Run Alembic migrations in the deployment's SDK schema, under that schema's lock."""
     engine = _get_engine()
+    schema = sdk_schema()
+    lock = MIGRATION_LOCK.of(schema)
+    lock_sql, lock_params = lock.sqlalchemy("pg_advisory_lock")
+    unlock_sql, unlock_params = lock.sqlalchemy("pg_advisory_unlock")
 
     try:
         with engine.connect() as connection:
-            # Session-scoped, so that it also covers ``CREATE SCHEMA IF NOT
-            # EXISTS``, which runs before Alembic's own transaction and is
-            # itself racy: concurrent runners hit a unique violation on
-            # ``pg_namespace``.
-            connection.execute(
-                text("SELECT pg_advisory_lock(CAST(:lock_key AS BIGINT))"),
-                {"lock_key": MIGRATION_ADVISORY_LOCK_KEY},
-            )
+            # Session-scoped, so that it also covers creating the schema,
+            # which runs before Alembic's own transaction and is itself racy:
+            # concurrent runners hit a unique violation on ``pg_namespace``.
+            connection.execute(text(lock_sql), lock_params)
             try:
-                connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {AION_SCHEMA}"))
-                connection.execute(text(f"SET search_path TO {AION_SCHEMA}"))
+                ensure_schema_sync(connection, schema)
+                connection.execute(text(f"SET search_path TO {quote_identifier(schema)}"))
                 connection.commit()
                 context.configure(
                     connection=connection,
@@ -89,11 +90,12 @@ def run_migrations() -> None:
                 # pool rather than closing, and the session - and its lock -
                 # lives on until the pool eventually garbage-collects it. A
                 # second runner would then queue behind a lock nothing is
-                # going to release in any bounded time.
-                connection.execute(
-                    text("SELECT pg_advisory_unlock(CAST(:lock_key AS BIGINT))"),
-                    {"lock_key": MIGRATION_ADVISORY_LOCK_KEY},
-                )
+                # going to release in any bounded time. A failed statement
+                # leaves its transaction aborted, which refuses the unlock
+                # until it is rolled back; a finished migration left nothing
+                # to roll back.
+                connection.rollback()
+                connection.execute(text(unlock_sql), unlock_params)
                 connection.commit()
     finally:
         # Belt and suspenders: dispose the pool so no connection carrying a

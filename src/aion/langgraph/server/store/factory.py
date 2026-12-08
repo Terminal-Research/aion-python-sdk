@@ -8,8 +8,6 @@ from typing import Optional
 from langgraph.store.memory import InMemoryStore
 
 from aion.core.db import DbManagerProtocol
-from aion.db.postgres.constants import AION_SCHEMA
-from aion.langgraph.server.constants import AION_LANGGRAPH_SCHEMA
 
 from .owner import OwnerScopedStore
 
@@ -45,9 +43,7 @@ class StoreFactory:
                     POSTGRES_STORE_SINCE,
                 )
                 return None
-            store = AionAsyncPostgresStore(
-                conn=db_manager.get_pool(), schema=AION_LANGGRAPH_SCHEMA, restore_schema=AION_SCHEMA
-            )
+            store = AionAsyncPostgresStore(conn=db_manager.get_pool())
         else:
             logger.debug("PostgreSQL not configured, using an in-memory store")
             store = InMemoryStore()
