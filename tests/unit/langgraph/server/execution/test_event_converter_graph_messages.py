@@ -1052,3 +1052,104 @@ async def test_a_models_stream_read_before_the_thread_gets_it_still_goes_out_onc
 
     assert _sections(events) == ["It is sunny."]
     assert _messages(events) == []
+
+
+class _RespondsLikeTheResponsesApi(BaseChatModel):
+    """Streams as ``ChatOpenAI`` does on the OpenAI Responses API.
+
+    The first chunk carries no content and the response's id; the rest
+    carry no id of their own, so langchain-core gives them the call's; a
+    text output ends with a text block whose text is empty. The finished
+    message takes the response's id back.
+    """
+
+    blocks: list[dict]
+
+    @property
+    def _llm_type(self) -> str:
+        return "responds-like-the-responses-api"
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        raise NotImplementedError
+
+    async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+        yield ChatGenerationChunk(message=AIMessageChunk(content=[], id="resp_1"))
+        for block in self.blocks:
+            yield ChatGenerationChunk(message=AIMessageChunk(content=[{**block, "index": 0}]))
+
+
+def _text(*pieces: str) -> list[dict]:
+    return [*({"type": "text", "text": piece} for piece in pieces), {"type": "text", "text": "", "id": "msg_1"}]
+
+
+async def _run_live(model: BaseChatModel) -> list:
+    """Stream a real graph whose node returns only once the client got the first chunk of its model's answer."""
+    import asyncio
+
+    first_chunk_sent = asyncio.Event()
+
+    async def answer(state):
+        reply = await model.ainvoke(state["messages"])
+        await asyncio.wait_for(first_chunk_sent.wait(), timeout=5)
+        return {"messages": [reply]}
+
+    builder = StateGraph(_PlanState)
+    builder.add_node("answer", answer)
+    builder.add_edge(START, "answer")
+    converter = _converter()
+    events = []
+    async for event in StreamExecutor(builder.compile(), converter).execute(
+            {"messages": [HumanMessage(content="hi")]}, {}):
+        events.append(event)
+        if _deltas([event]):
+            first_chunk_sent.set()
+    return events + converter.close_stream()
+
+
+async def test_a_responses_api_answer_streams_live_and_once() -> None:
+    """The content-less first chunk does not start the stream, the empty text block
+    is no chunk, and the finished message under the response's id ends the stream."""
+    events = await _run_live(_RespondsLikeTheResponsesApi(blocks=_text("Hel", "lo ", "world")))
+
+    assert _deltas(events) == [("Hel", False, False), ("lo ", True, False), ("world", True, False), ("", True, True)]
+    assert _messages(events) == []
+    [reply] = _state_replies(events)
+    assert reply.parts[0].text == "Hello world"
+
+
+async def test_a_responses_api_refusal_streams_as_text() -> None:
+    events = await _run_live(
+        _RespondsLikeTheResponsesApi(blocks=[{"type": "refusal", "refusal": "I can't help with that."}])
+    )
+
+    assert _deltas(events) == [("I can't help with that.", False, False), ("", True, True)]
+    assert _messages(events) == []
+
+
+def test_a_call_without_content_does_not_hold_a_stream_beside_it() -> None:
+    """A model call that only calls a tool sends chunks with nothing to show; a call
+    streaming text beside it goes out live."""
+    converter = _converter()
+    tool_call = AIMessageChunk(
+        content="", id="run-tool",
+        tool_call_chunks=[{"name": "weather", "args": "", "id": "call-1", "index": 0}],
+    )
+
+    events = converter.convert("messages", tool_call)
+    events += converter.convert("messages", _chunk("It is sunny.", "run-text"))
+
+    assert _deltas(events) == [("It is sunny.", False, False)]
+
+
+def test_the_finished_message_under_another_id_of_the_call_ends_its_stream() -> None:
+    converter = _converter()
+
+    events = converter.convert("messages", AIMessageChunk(content=[], id="resp_1"))
+    events += converter.convert("messages", _chunk("It is sunny.", "lc_run--1"))
+    events += converter.convert("messages", _last("lc_run--1"))
+    converter.same_call({"resp_1", "lc_run--1"})
+    events += converter.convert("messages", AIMessage(content="It is sunny.", id="resp_1"))
+    events += converter.close_stream()
+
+    assert _deltas(events) == [("It is sunny.", False, False), ("", True, True)]
+    assert _messages(events) == []

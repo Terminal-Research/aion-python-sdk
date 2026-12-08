@@ -33,28 +33,40 @@ class LcToA2AConverter:
     """Converts LangChain ContentBlock objects to A2A Part objects.
 
     Tool blocks (calls, their streamed chunks and provider-side results) are
-    skipped — they're not surfaced at the A2A level. Unknown block types fall
-    back to DataPart so nothing is silently dropped.
+    skipped — they're not surfaced at the A2A level, and so is a text block
+    with no text. A model's refusal is text: the words the model answered
+    with. Unknown block types fall back to DataPart so nothing is silently
+    dropped.
 
     Not meant to be instantiated — use from_message() or from_block() directly.
     """
 
     @classmethod
     def from_message(cls, message: BaseMessage, *, include_reasoning: bool = False) -> list[Part]:
-        """Convert all content blocks of a message to A2A Parts, skipping tool blocks."""
+        """Convert all content blocks of a message to A2A Parts, skipping tool blocks.
+
+        A refusal the OpenAI Chat Completions API returned is not a content
+        block: langchain-openai keeps it in ``additional_kwargs["refusal"]``
+        and leaves the content empty. It becomes a text part like a refusal
+        block does.
+        """
         parts: list[Part] = []
         for block in message.content_blocks:
             part = cls.from_block(block, include_reasoning=include_reasoning)
             if part is not None:
                 parts.append(part)
+        refusal = message.additional_kwargs.get("refusal")
+        if isinstance(refusal, str) and refusal:
+            parts.append(Part(text=refusal))
         return parts
 
     @classmethod
     def from_block(cls, block: ContentBlock, *, include_reasoning: bool = False) -> Part | None:
         """Convert a single ContentBlock to an A2A Part.
 
-        Returns None for tool-related blocks and for reasoning blocks when
-        include_reasoning is False (default).
+        Returns None for tool-related blocks, for a text or refusal block
+        with no text, and for reasoning blocks when include_reasoning is
+        False (default).
         """
         block_type: str = block.get("type", "")
 
@@ -69,12 +81,22 @@ class LcToA2AConverter:
         if block_type in _DATA_BLOCK_TYPES:
             return cls._from_data_content(block)
 
+        refusal = _refusal_of(block)
+        if refusal is not None:
+            return Part(text=refusal) if refusal else None
+
         logger.debug("Unhandled ContentBlock type %r – wrapping as DataPart", block_type)
         return cls._fallback(block)
 
     @staticmethod
-    def _from_text(block: ContentBlock) -> Part:
-        return Part(text=block.get("text", ""))
+    def _from_text(block: ContentBlock) -> Part | None:
+        """A text block's text; a block with no text has nothing to show.
+
+        The OpenAI Responses API marks where a text output ends, and where a
+        new phase of the output starts, with a block whose text is empty.
+        """
+        text = block.get("text", "")
+        return Part(text=text) if text else None
 
     @staticmethod
     def _from_reasoning(block: ContentBlock) -> Part:
@@ -167,3 +189,19 @@ class LcToA2AConverter:
             data=proto_value,
             metadata={"lc_block_type": block.get("type", "unknown")},
         )
+
+
+def _refusal_of(block: ContentBlock) -> str | None:
+    """The text of a model's refusal block, or None when ``block`` is not one.
+
+    The OpenAI Responses API answers a request it refuses with a ``refusal``
+    content block. langchain-core has no standard block for it, so
+    ``content_blocks`` wraps it as ``non_standard``.
+    """
+    if block.get("type") == "non_standard":
+        value = block.get("value")
+        block = value if isinstance(value, dict) else {}
+    if block.get("type") != "refusal":
+        return None
+    refusal = block.get("refusal")
+    return refusal if isinstance(refusal, str) else ""

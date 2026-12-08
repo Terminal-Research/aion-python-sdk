@@ -81,16 +81,20 @@ def is_internal_call(metadata: Any) -> bool:
     return metadata.get(key) == token
 
 
-class _ModelCallFailures(BaseCallbackHandler):
-    """Tells the converter which model call failed after it streamed chunks.
+class _ModelCalls(BaseCallbackHandler):
+    """Tells the converter which message ids a model call used, and which call failed after it streamed chunks.
 
     langchain-core ends a model call's stream with a chunk marked
     ``chunk_position="last"`` only when the call succeeds; a call that fails
     partway - one a retry or a fallback then makes again - just stops. This
     handler counts the chunks each call sends, under each message id, as
     LangGraph's "messages" stream gets them, and reports the counts when the
-    call fails (``LangGraphA2AConverter.call_failed``). It runs inline, as
-    the handler of that stream does.
+    call fails (``LangGraphA2AConverter.call_failed``).
+
+    A call can stream under more than one message id (the OpenAI Responses
+    API does); when it ends, the handler reports every id its chunks and its
+    finished message carried as one call (``LangGraphA2AConverter.same_call``).
+    It runs inline, as the handler of that stream does.
     """
 
     run_inline = True
@@ -106,7 +110,13 @@ class _ModelCallFailures(BaseCallbackHandler):
             sent[message.id] = sent.get(message.id, 0) + 1
 
     def on_llm_end(self, response: Any, *, run_id: UUID, **kwargs: Any) -> None:
-        self._streamed.pop(run_id, None)
+        ids = set(self._streamed.pop(run_id, {}))
+        for generations in getattr(response, "generations", None) or ():
+            for generation in generations:
+                message_id = getattr(getattr(generation, "message", None), "id", None)
+                if message_id:
+                    ids.add(message_id)
+        self._converter.same_call(ids)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         for message_id, chunks in self._streamed.pop(run_id, {}).items():
@@ -227,7 +237,7 @@ class StreamExecutor:
         if runtime_context is not None:
             kwargs["context"] = runtime_context
         if "messages" in self._stream_modes:
-            config = merge_configs(config, {"callbacks": [_ModelCallFailures(self._converter)]})
+            config = merge_configs(config, {"callbacks": [_ModelCalls(self._converter)]})
 
         stream = self._graph.astream(
             inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs
