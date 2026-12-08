@@ -1,11 +1,13 @@
 """LangGraph executor — orchestrates stream, resume, and result handling."""
 from __future__ import annotations
 import logging
+import sys
 import time
 
 from a2a.types import Message, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 from aion.core.a2a import named_question_id, reply_of
 from aion.core.config.models import AgentConfig
+from aion.core.exceptions import TaskFailedError
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.types import Command, Interrupt, StateSnapshot
 
@@ -41,6 +43,49 @@ if TYPE_CHECKING:
 AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | Task | Message | StateMessage
 
 logger = logging.getLogger(__name__)
+
+REFUSAL_REASON = "The model refused to answer: {refusal}"
+"""The reason a task fails with when the model refused to give the structured answer a node asked for."""
+
+
+def _failure_of(error: Exception, message: str) -> Exception:
+    """The error a run that raised ``error`` ends with.
+
+    A model that refuses to give the answer a node asked for by a schema
+    (``with_structured_output`` on ``ChatOpenAI``) leaves the node with no
+    answer to go on with: langchain-openai raises ``OpenAIRefusalError``
+    with the model's words. The run cannot go on, but the agent did not
+    crash, so the task fails with those words (:data:`REFUSAL_REASON`).
+    Any other error is a failure of the run.
+
+    Args:
+        error: What the run raised.
+        message: What failed, for the error of a failed run.
+    """
+    refusal = _model_refusal(error)
+    if refusal is not None:
+        return TaskFailedError(REFUSAL_REASON.format(refusal=refusal))
+    return ExecutionError(f"{message}: {error}")
+
+
+def _model_refusal(error: BaseException) -> Optional[str]:
+    """The model's words when ``error``, or one of its causes, is langchain-openai's refusal; else None.
+
+    Only a graph that loaded langchain-openai can raise its refusal, so the
+    module is looked up rather than imported.
+    """
+    module = sys.modules.get("langchain_openai.chat_models.base")
+    refusal_type = getattr(module, "OpenAIRefusalError", None)
+    if refusal_type is None:
+        return None
+    seen: set[int] = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, refusal_type):
+            return str(current)
+        current = current.__cause__ or (None if current.__suppress_context__ else current.__context__)
+    return None
 
 
 class LangGraphExecutor(AgentFrameworkExecutor):
@@ -118,7 +163,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
             # The request executor decides what the task says and logs the
             # failure once; this adds only how long the run lasted.
             logger.debug(f"LangGraph stream failed after {time.monotonic() - start:.3f}s: {e}")
-            raise ExecutionError(f"Failed to stream agent: {e}") from e
+            raise _failure_of(e, "Failed to stream agent") from e
 
     async def resume(
             self,
@@ -220,7 +265,7 @@ class LangGraphExecutor(AgentFrameworkExecutor):
 
         except Exception as e:
             logger.debug(f"Failed to resume execution: {e}")
-            raise ExecutionError(f"Failed to resume execution: {e}") from e
+            raise _failure_of(e, "Failed to resume execution") from e
 
     @property
     def supports_state_deletion(self) -> bool:

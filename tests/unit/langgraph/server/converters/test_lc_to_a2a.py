@@ -56,6 +56,48 @@ class TestFromMessage:
         assert parts == []
 
 
+class TestEmptyTextAndRefusals:
+    """A text block with no text has nothing to show; a model's refusal is text."""
+
+    def test_a_text_block_with_no_text_gives_no_part(self):
+        """The OpenAI Responses API ends a text output with such a block."""
+        assert LcToA2AConverter.from_block(make_block("text", text="", id="msg_1")) is None
+
+    def test_a_message_of_empty_text_blocks_has_no_parts(self):
+        message = AIMessageChunk(content=[{"type": "text", "text": "", "index": 0}])
+
+        assert LcToA2AConverter.from_message(message) == []
+
+    def test_a_responses_api_refusal_is_its_text(self):
+        """langchain-core wraps the refusal block as ``non_standard``."""
+        message = AIMessage(content=[{"type": "refusal", "refusal": "I can't help with that."}])
+
+        parts = LcToA2AConverter.from_message(message)
+
+        assert [part.text for part in parts] == ["I can't help with that."]
+        assert not parts[0].HasField("metadata")
+
+    def test_a_refusal_block_is_its_text(self):
+        assert LcToA2AConverter.from_block(
+            make_block("refusal", refusal="I can't help with that.")
+        ).text == "I can't help with that."
+
+    def test_a_refusal_with_no_text_gives_no_part(self):
+        assert LcToA2AConverter.from_block(make_block("non_standard", value={"type": "refusal", "refusal": ""})) is None
+
+    def test_a_chat_completions_refusal_is_its_text(self):
+        """langchain-openai keeps it beside the content, which stays empty."""
+        message = AIMessage(content="", additional_kwargs={"refusal": "I can't help with that."})
+
+        assert [part.text for part in LcToA2AConverter.from_message(message)] == ["I can't help with that."]
+
+    def test_other_non_standard_blocks_stay_data(self):
+        part = LcToA2AConverter.from_block(make_block("non_standard", value={"type": "citation", "url": "x"}))
+
+        assert part.HasField("data")
+        assert part.metadata["lc_block_type"] == "non_standard"
+
+
 class TestFromBlock:
     """from_block dispatches by block type and returns Part or None."""
 
