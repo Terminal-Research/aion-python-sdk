@@ -97,10 +97,6 @@ async def async_serve(
                 startup_context=startup.context
             ).initialize()
 
-            if not app_factory:
-                startup.finish("failed")
-                return
-
             budget = shutdown_budget()
             if budget.too_short:
                 logger.warning(

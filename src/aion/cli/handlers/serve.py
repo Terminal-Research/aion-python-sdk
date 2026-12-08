@@ -57,6 +57,8 @@ class ServeHandler:
         self.env_context: Optional[EnvironmentContext] = None
         self.successful_agents: list[str] = []
         self.failed_agents: list[str] = []
+        # Agent ID -> why it did not start, as the agent reported it.
+        self.failure_reasons: dict[str, str] = {}
         self.proxy_started: bool = False
         # What a restarted proxy needs: its reserved port, the agents it
         # routes to, and the startup confirmation timeout.
@@ -336,20 +338,22 @@ class ServeHandler:
         self.process_manager = ProcessManager()
 
         # Start all configured agents with reserved ports
-        self.successful_agents, self.failed_agents = await ServeAgentStartupService().execute(
+        agent_startup = ServeAgentStartupService()
+        self.successful_agents, self.failed_agents = await agent_startup.execute(
             config=config,
             process_manager=self.process_manager,
             port_manager=self.port_manager,
             startup_timeout=startup_timeout
         )
+        self.failure_reasons = agent_startup.failure_reasons
+
+        if not self.successful_agents:
+            # The command ends with each agent's reason.
+            return self.successful_agents, self.failed_agents, False
 
         # Report agent startup results
         if self.failed_agents:
             logger.error(f"Failed to start agents: {', '.join(self.failed_agents)}")
-
-        if not self.successful_agents:
-            logger.error("No agents started successfully, exiting...")
-            return self.successful_agents, self.failed_agents, False
 
         # Start proxy server if port was specified
         if proxy_port is not None:

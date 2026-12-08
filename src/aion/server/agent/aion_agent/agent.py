@@ -310,8 +310,12 @@ class AionAgent:
 
         Raises:
             RuntimeError: If the agent is already built,
-            ValueError: If no adapter can handle the agent or a path is missing
-            FileNotFoundError: If agent module not found
+            ValueError: If a path is missing
+            NoAdapterFoundError: If no adapter can handle the agent; also a
+                ValueError
+            AgentModuleNotFoundError: If the agent's module is not found; also
+                a FileNotFoundError
+            AgentCodeError: If the agent's module raised while it was imported
         """
         if self._is_built:
             raise RuntimeError(f"Agent '{self._id}' is already built")
@@ -326,12 +330,15 @@ class AionAgent:
 
         # Load the module using ModuleLoader
         module_loader = ModuleLoader(base_path=base_path)
+        from aion.core.exceptions import AgentCodeError
+        from aion.server.agent.exceptions import AgentModuleNotFoundError
+
         try:
             module, item_name = module_loader.load_from_config_path(self._config.path)
+        except AgentCodeError:
+            raise
         except Exception as ex:
-            raise FileNotFoundError(
-                f"Failed to load module for agent '{self._id}' from path '{self._config.path}': {ex}"
-            ) from ex
+            raise AgentModuleNotFoundError(f"Cannot load the agent path '{self._config.path}': {ex}") from None
 
         # Try each registered adapter to discover the agent
         errors = []

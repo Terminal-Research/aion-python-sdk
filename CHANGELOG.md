@@ -4,6 +4,7 @@
 
 ### Bug Fixes
 
+* **server:** report why `aion serve` did not start in one log line, and end the command with it: `Agent '<id>' did not start: <reason>`. A setting to change is reported without a traceback: an unreachable `POSTGRES_URL` with the driver's reason (a refused connection, a rejected password, a missing database), a database behind its migrations, a database user that may not create the SDK's schema, wrong authentication or file storage settings, an agent `path` that names nothing. An agent module that fails while it is imported shows its own traceback once. These failures printed the SDK's tracebacks, some twice, and the command ended with `No agent started; the errors above say why`
 * **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback
 * **adk:** build an agent's ADK `Runner` when the server loads the agent: the `App`'s plugins are closed when the server stops even if it served no turn, and an `App` ADK refuses to run, such as one with two plugins of one name, fails the agent's load. The plugins of a server that served no turn were never closed, and such an `App` failed every turn
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part

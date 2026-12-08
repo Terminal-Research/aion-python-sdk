@@ -10,7 +10,7 @@ from a2a.utils.constants import DEFAULT_RPC_URL
 from aion.db.postgres import DbFactory
 from aion.server.database import prepare_database
 from aion.server.agent.aion_agent import AionAgent
-from aion.server.auth import AuthConfigurationError, TokenVerifier, build_token_verifier
+from aion.server.auth import TokenVerifier, build_token_verifier
 from aion.server.files.a2a import A2AFileTransformer
 from aion.server.files.links import StoredFileLinks
 from aion.server.files.storage.manager import FileUploadManager
@@ -114,26 +114,28 @@ class AppFactory:
         # authentication middleware leaves them to the application.
         self._application_routes: list[BaseRoute] = []
 
-    async def initialize(self):
+    async def initialize(self) -> "AppFactory":
         """Initialize the application factory.
 
+        A failure releases what initialization had set up and is raised to
+        the caller, which reports it once: a
+        :class:`~aion.core.exceptions.ConfigurationError` names the setting
+        to change, such as wrong authentication settings or an unreachable
+        ``POSTGRES_URL``; the server must not start rather than start
+        unprotected or without its store.
+
         Returns:
-            Self if initialization successful, None if initialization failed
+            This factory, ready to build the application.
 
         Raises:
-            AuthConfigurationError: The authentication settings are wrong; the
-                server must not start, rather than start unprotected.
+            Exception: Whatever stopped initialization.
         """
         try:
             await self._initialize()
-            return self
-        except AuthConfigurationError:
+        except Exception:
             await self.shutdown()
             raise
-        except Exception as exc:
-            logger.error("Failed to initialize application factory", exc_info=exc)
-            await self.shutdown()
-            return None
+        return self
 
     async def _initialize(self) -> None:
         """Initialize all application components in sequence."""

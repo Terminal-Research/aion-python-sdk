@@ -811,7 +811,18 @@ and migration work dispatched with `asyncio.to_thread` retain that context.
 
 Readiness is acknowledged after lifespan initialization and socket binding.
 Startup spans finish at readiness or failure; the launcher records a failed
-startup if any required child fails. With `--startup-timeout 0`, the launcher
+startup if any required child fails.
+
+A failed startup is logged once, by the span that ends it:
+`agent.startup failed: <reason>`. A `ConfigurationError` is logged without a
+traceback, since its message says what to change: an unreachable
+`POSTGRES_URL` (`DatabaseUnavailableError`, with the driver's reason), a
+database behind its migrations, a user without the rights to migrate, wrong
+authentication or file storage settings, an agent `path` that names nothing.
+An `AgentCodeError`, raised when the agent's module fails while it is
+imported, is logged with the traceback of the module's own exception; any
+other exception with its own. The agent process sends the reason to the
+launcher, and `aion serve` ends with `Agent '<id>' did not start: <reason>`. With `--startup-timeout 0`, the launcher
 records `application.startup launched`, without claiming readiness, while each
 child still records its own eventual outcome. A later managed-process restart
 captures fresh launch context instead of replaying the original carrier: when

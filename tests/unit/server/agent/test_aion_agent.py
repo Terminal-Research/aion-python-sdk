@@ -22,6 +22,7 @@ from aion.server.agent.aion_agent.agent import AionAgent
 from aion.server.agent.aion_agent.manager import AgentManager
 from aion.server.agent.aion_agent.models import AgentMetadata
 from aion.core.config.models import AgentConfig
+from aion.core.exceptions import AgentCodeError, ConfigurationError
 
 def _make_config(path: str = "my.module.agent") -> AgentConfig:
     return AgentConfig(path=path, name="Test Agent", version="1.2.3")
@@ -252,8 +253,20 @@ class TestAionAgentBuild:
                     loader_instance.load_from_config_path.side_effect = ImportError("no module")
                     MockLoader.return_value = loader_instance
 
-                    with pytest.raises(FileNotFoundError):
+                    with pytest.raises(FileNotFoundError) as caught:
                         await agent.build()
+        # A path that names nothing is a setting to change, said in one line.
+        assert isinstance(caught.value, ConfigurationError)
+        assert str(caught.value) == "Cannot load the agent path 'nonexistent.module.path': no module"
+
+    async def test_an_agent_module_that_raises_is_reported_with_its_own_exception(self, tmp_path):
+        """Not a missing module: the agent's exception stays the cause, for its traceback."""
+        (tmp_path / "graph.py").write_text("raise RuntimeError('boom at import')\n")
+        agent = AionAgent(agent_id="a", config=_make_config(path="graph.py:graph"))
+
+        with pytest.raises(AgentCodeError, match="graph.py raised RuntimeError: boom at import") as caught:
+            await agent.build(base_path=tmp_path)
+        assert isinstance(caught.value.__cause__, RuntimeError)
 
     async def test_build_returns_self(self):
         """build returns the same AionAgent instance (self)."""

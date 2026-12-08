@@ -175,9 +175,7 @@ async def serve(
             logger.error(f"Failed to start server: {str(ex)}",
                          exc_info=not isinstance(ex, ConfigurationError))
         elif not startup.finished:
-            with startup.activate():
-                logger.error(f"Failed to start server: {str(ex)}")
-            # Logs the traceback once, with the failed outcome.
+            # Logs the cause once, with the failed outcome.
             startup.finish("failed", ex)
         # A startup the handler finished as failed has already logged its cause.
         raise click.ClickException(f"Unable to start AION system: {str(ex)}")
@@ -191,8 +189,24 @@ async def serve(
     # them - a wrong DEPLOYMENT_ID among other settings - and a supervisor has
     # to see that in the exit status, not a clean exit.
     if outcome is ServeOutcome.NOT_STARTED:
-        raise click.ClickException("No agent started; the errors above say why")
+        raise click.ClickException(_not_started_message(handler.failure_reasons))
     # Agents that exit by themselves end a deployment that was serving. The
     # startup keeps its outcome; the exit status reports the failure.
     if outcome is ServeOutcome.AGENTS_STOPPED:
         raise click.ClickException("All agents stopped while serving; the errors above say why")
+
+
+def _not_started_message(failure_reasons: dict[str, str]) -> str:
+    """The command's error when no agent started, with each agent's reason.
+
+    Args:
+        failure_reasons: Agent ID -> why it did not start; empty when the
+            deployment stopped before any agent could say.
+    """
+    if not failure_reasons:
+        return "No agent started; the errors above say why"
+    if len(failure_reasons) == 1:
+        (agent_id, reason), = failure_reasons.items()
+        return f"Agent '{agent_id}' did not start: {reason}"
+    lines = [f"  {agent_id}: {reason}" for agent_id, reason in failure_reasons.items()]
+    return "No agent started:\n" + "\n".join(lines)

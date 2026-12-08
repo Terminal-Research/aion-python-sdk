@@ -42,38 +42,19 @@ class AgentFactory:
             AionAgent: The built agent instance
 
         Raises:
-            RuntimeError: If agent is already built
             ValueError: If no adapter can handle the agent or path is missing
             FileNotFoundError: If agent module not found
+            AgentCodeError: If the agent's module raised while it was imported
         """
         if self.aion_agent.is_built:
             logger.debug(f"Agent '{self.aion_agent.id}' is already built, skipping")
             return self.aion_agent
 
-        try:
-            logger.debug(f"Building agent '{self.aion_agent.id}'")
-            # build() announces the result itself, and names the framework it
-            # settled on, which is the part worth having in the log.
-            await self.aion_agent.build(base_path=base_path)
-            return self.aion_agent
-        except FileNotFoundError as exc:
-            logger.error(
-                f"Agent module not found for '{self.aion_agent.id}': {exc}",
-                exc_info=exc
-            )
-            raise
-        except ValueError as exc:
-            logger.error(
-                f"Failed to build agent '{self.aion_agent.id}': {exc}",
-                exc_info=exc
-            )
-            raise
-        except Exception as exc:
-            logger.error(
-                f"Unexpected error building agent '{self.aion_agent.id}': {exc}",
-                exc_info=exc
-            )
-            raise
+        logger.debug(f"Building agent '{self.aion_agent.id}'")
+        # build() announces the result itself, and names the framework it
+        # settled on; a failure is raised to the server, which reports it once.
+        await self.aion_agent.build(base_path=base_path)
+        return self.aion_agent
 
     @property
     def is_built(self) -> bool:

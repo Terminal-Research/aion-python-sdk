@@ -17,7 +17,7 @@ import os
 import uuid
 from typing import Optional
 
-from aion.core.exceptions import AionError
+from aion.core.exceptions import ConfigurationError
 from aion.core.settings import api_settings
 from aion.server.settings import app_settings
 
@@ -34,7 +34,7 @@ __all__ = [
 ]
 
 
-class AuthConfigurationError(AionError):
+class AuthConfigurationError(ConfigurationError):
     """The settings authentication depends on are wrong; the server does not start."""
 
 

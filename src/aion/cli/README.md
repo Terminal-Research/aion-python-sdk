@@ -322,7 +322,7 @@ aion serve --port 5000 --port-range-start 8000 --port-range-end 9000
 
 **Startup confirmation errors:**
 
-* If you see "failed to send startup confirmation" errors, try increasing the timeout: `--startup-timeout 60`
+* If an agent "did not confirm its startup within 30s", try increasing the timeout: `--startup-timeout 60`
 * For slow systems or complex agents, use a higher timeout value
 * To skip the confirmation check entirely (faster but less reliable): `--startup-timeout 0`
 * Note: Skipping confirmation means the CLI won't verify that agents are actually ready to accept requests

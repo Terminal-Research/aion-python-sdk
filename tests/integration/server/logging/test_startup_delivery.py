@@ -165,7 +165,8 @@ def test_cli_delivers_database_startup_failure(tmp_path, log_receiver, failure):
         proxy_port = server_port.getsockname()[1]
         server_port.close()
         scheme = "postgres" if failure == "malformed" else "postgresql"
-        env["POSTGRES_URL"] = f"{scheme}://probe:PRIVATE_PASSWORD@127.0.0.1:{unavailable.getsockname()[1]}/probe?connect_timeout=2"
+        db_port = unavailable.getsockname()[1]
+        env["POSTGRES_URL"] = f"{scheme}://probe:PRIVATE_PASSWORD@127.0.0.1:{db_port}/probe?connect_timeout=2"
         code, output = _run(tmp_path, f"""
 import multiprocessing
 if __name__ == '__main__':
@@ -183,14 +184,16 @@ if __name__ == '__main__':
     if failure == "malformed":
         assert any("POSTGRES_URL" in event["message"] and "expected postgresql://" in event["message"] for event in errors), output
     else:
-        assert any(event["logger"] == "aion.db.postgres.utils" and "Could not connect" in event["message"] for event in errors), output
-        assert any(event.get("error.type") == "RuntimeError" and "refusing to fall back" in event.get("error.message", "") for event in errors), output
-        db_error = next(event for event in errors if event["logger"] == "aion.db.postgres.utils")
-        assert db_error["span.name"] == "database.prepare"
-        child = next(event for event in events if event["message"] == "agent.startup failed")
-        parent = next(event for event in events if event["message"] == "application.startup failed")
-        assert db_error["trace.id"] == child["trace.id"] == parent["trace.id"]
-        assert db_error["parent.span.id"] == child["span.id"]
+        # One line from the agent, with the reason and no traceback, and the
+        # same reason as the command's error.
+        reason = f"Cannot connect to the database POSTGRES_URL names (127.0.0.1:{db_port}/probe): "
+        child, parent = errors
+        assert child["message"].startswith(f"agent.startup failed: {reason}"), errors
+        assert "error.type" not in child, child
+        assert parent["message"] == "application.startup failed"
+        assert f"Agent 'probe' did not start: {reason}" in output
+        assert "Traceback" not in output
+        assert child["trace.id"] == parent["trace.id"]
         assert child["parent.span.id"] == parent["span.id"]
     assert all(event.get("trace.id") for event in errors), (output, errors)
 
