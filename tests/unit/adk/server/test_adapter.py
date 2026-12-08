@@ -141,7 +141,7 @@ class TestApp:
         app = _app()
         adapter = ADKAdapter()
 
-        executor = await adapter.create_executor(app, self.config)
+        executor = await adapter.create_executor(app, self.config, "agent")
 
         assert executor.agent is app
 
@@ -168,7 +168,7 @@ class TestApp:
     async def test_the_executor_runs_the_workflow(self):
         flow = Workflow(name="flow")
 
-        assert (await ADKAdapter().create_executor(flow, self.config)).agent is flow
+        assert (await ADKAdapter().create_executor(flow, self.config, "agent")).agent is flow
 
     @needs_workflow
     async def test_another_adk_node_is_refused(self):

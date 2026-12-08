@@ -324,14 +324,14 @@ class TestCreateExecutor:
         """A compiled graph (Pregel) yields a LangGraphExecutor."""
         graph = Mock(spec=Pregel)
         with patch.object(LangGraphAdapter, "_is_graph_instance", return_value=True):
-            executor = await self.adapter.create_executor(graph, self.config)
+            executor = await self.adapter.create_executor(graph, self.config, "agent")
         assert isinstance(executor, LangGraphExecutor)
 
     async def test_non_graph_raises_type_error(self):
         """Passing a non-graph to create_executor raises TypeError."""
         with patch.object(LangGraphAdapter, "_is_graph_instance", return_value=False):
             with pytest.raises(TypeError):
-                await self.adapter.create_executor(object(), self.config)
+                await self.adapter.create_executor(object(), self.config, "agent")
 
 
 class TestGetCheckpointer:
