@@ -65,7 +65,7 @@ The REST helpers target these control-plane endpoints:
 | `PATCH /files/{fileId}` | Creates a metadata version without changing bytes. |
 
 On artifact creation or replacement, `file_name` accepts a workspace-relative
-path such as `reports/nfl/stats.csv`. A plain filename creates a file at the
+path such as `reports/sales/stats.csv`. A plain filename creates a file at the
 root or preserves the current folder on replacement.
 
 `AionFileClient` accepts any asynchronous bearer-token source, including user
