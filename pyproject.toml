@@ -1,6 +1,6 @@
 [project]
 name = "aionto-sdk"
-version = "0.2.1"
+version = "0.2.2"
 description = "Aion Python SDK — A2A server, authoring toolkits and the aion CLI"
 readme = "README.md"
 license = "MIT"

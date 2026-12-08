@@ -3,7 +3,7 @@
 `@terminal-research/aion` is released together with the Python package
 [`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
 
-## Unreleased
+## 0.2.2 (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
 
