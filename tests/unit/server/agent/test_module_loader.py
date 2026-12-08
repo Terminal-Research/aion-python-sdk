@@ -16,7 +16,7 @@ Focus areas:
     - loads an existing .py file and returns a module
     - raises FileNotFoundError for missing file
     - raises ValueError when spec is None (non-Python file)
-    - raises ValueError when exec_module raises
+    - raises AgentCodeError, caused by the file's exception, when exec_module raises
     - registers the module in sys.modules under its own name
     - a file with postponed annotations and its own classes loads
     - a file that fails to execute leaves no sys.modules entry
@@ -25,6 +25,7 @@ Focus areas:
   _load_from_dotted_path():
     - loads a valid installed module (e.g. "os")
     - raises ImportError for unknown module
+    - raises AgentCodeError when the module exists and its own import fails
 
   load_from_config_path():
     - "module.path" → (module, None)
@@ -43,6 +44,7 @@ Focus areas:
 
 import operator
 import sys
+import traceback
 import types
 import typing
 from pathlib import Path
@@ -50,6 +52,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from aion.core.exceptions import AgentCodeError
 from aion.server.agent.aion_agent.module_loader import ModuleLoader
 
 
@@ -140,13 +143,15 @@ class TestLoadFromFile:
         module = loader._load_from_file("relative.py")
         assert module.VALUE == 42
 
-    def test_raises_value_error_when_exec_raises(self, tmp_path):
-        """_load_from_file raises ValueError with 'Failed to execute module' when the file raises on import."""
+    def test_a_file_that_raises_on_import_is_the_agents_error(self, tmp_path):
+        """The file's own exception is the cause, so its traceback ends in the file."""
         py_file = tmp_path / "broken.py"
         py_file.write_text("raise RuntimeError('broken module')\n")
         loader = ModuleLoader(base_path=tmp_path, logger=MagicMock())
-        with pytest.raises(ValueError, match="Failed to execute module"):
+        with pytest.raises(AgentCodeError, match="broken.py raised RuntimeError: broken module") as caught:
             loader._load_from_file(str(py_file))
+        assert isinstance(caught.value.__cause__, RuntimeError)
+        assert traceback.extract_tb(caught.value.__cause__.__traceback__)[-1].filename == str(py_file)
 
     def test_module_is_registered_under_its_name(self, tmp_path):
         """A loaded file is in sys.modules under its own name, already while its code runs."""
@@ -192,7 +197,7 @@ class TestLoadFromFile:
         py_file.write_text("import sys\nNAME = __name__\nraise RuntimeError('broken module')\n")
         loader = ModuleLoader(base_path=tmp_path, logger=MagicMock())
         before = set(sys.modules)
-        with pytest.raises(ValueError, match="Failed to execute module"):
+        with pytest.raises(AgentCodeError):
             loader._load_from_file(str(py_file))
         assert set(sys.modules) == before
 
@@ -259,6 +264,15 @@ class TestLoadFromDottedPath:
         loader = ModuleLoader(logger=MagicMock())
         with pytest.raises(ImportError, match="Could not import module"):
             loader._load_from_dotted_path("definitely.not.a.module.xyz")
+
+    def test_a_module_whose_own_import_fails_is_the_agents_error(self, tmp_path, monkeypatch):
+        """A module that exists but imports something missing is not reported as missing itself."""
+        (tmp_path / "agent_with_missing_dependency.py").write_text("import not_an_installed_package\n")
+        monkeypatch.syspath_prepend(str(tmp_path))
+        loader = ModuleLoader(logger=MagicMock())
+        with pytest.raises(AgentCodeError, match="raised ModuleNotFoundError") as caught:
+            loader._load_from_dotted_path("agent_with_missing_dependency")
+        assert caught.value.__cause__.name == "not_an_installed_package"
 
 
 class TestLoadFromConfigPath:

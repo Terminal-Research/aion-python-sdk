@@ -9,6 +9,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from aion.core.exceptions import AgentCodeError, ConfigurationError
 from aion.server.logging.filters import ServerAionContextFilter
 from aion.server.opentelemetry.startup import (
     StartupSpan, startup_carrier, startup_phase, without_trace,
@@ -100,3 +101,39 @@ def test_skipping_confirmation_does_not_claim_readiness(spans):
     startup.finish("launched")
     completed, = spans.get_finished_spans()
     assert completed.status.status_code == trace.StatusCode.UNSET
+
+
+def _failure(caplog, error):
+    """The one record a failed attempt logs for ``error``."""
+    caplog.set_level(logging.ERROR, logger="aion.server.opentelemetry.startup")
+    startup = StartupSpan("agent.startup")
+    startup.finish("failed", error)
+    assert startup.error is error
+    record, = caplog.records
+    return record
+
+
+def test_a_configuration_error_is_logged_as_its_reason_alone(spans, caplog):
+    record = _failure(caplog, ConfigurationError("DEPLOYMENT_ID is set but is not a deployment UUID"))
+    assert record.getMessage() == "agent.startup failed: DEPLOYMENT_ID is set but is not a deployment UUID"
+    assert not record.exc_info
+
+
+def test_an_error_in_the_agents_code_shows_the_agents_traceback(spans, caplog):
+    try:
+        try:
+            raise RuntimeError("boom at import")
+        except RuntimeError as cause:
+            raise AgentCodeError("Importing graph.py raised RuntimeError: boom at import") from cause
+    except AgentCodeError as caught:
+        error = caught
+    record = _failure(caplog, error)
+    assert record.getMessage() == "agent.startup failed: Importing graph.py raised RuntimeError: boom at import"
+    assert record.exc_info[1] is error.__cause__
+
+
+def test_an_unexpected_error_keeps_its_traceback_and_names_its_type(spans, caplog):
+    error = RuntimeError("pool did not open")
+    record = _failure(caplog, error)
+    assert record.getMessage() == "agent.startup failed: RuntimeError: pool did not open"
+    assert record.exc_info[1] is error

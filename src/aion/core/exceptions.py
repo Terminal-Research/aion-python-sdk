@@ -49,6 +49,7 @@ __all__ = [
     "TaskFailedError",
     "MissingOptionalDependency",
     "ConfigurationError",
+    "AgentCodeError",
     "AionAuthenticationError",
     "AionCredentialsNotConfiguredError",
     "AionCredentialsRejectedError",
@@ -186,6 +187,16 @@ class ConfigurationError(AionError):
             full_message += f"\nDetails: {details}"
 
         super().__init__(full_message)
+
+
+class AgentCodeError(AionError):
+    """The agent's own code raised while the server loaded it.
+
+    The message says which file or module was being imported and what it
+    raised. The cause is the agent's exception: its traceback, which ends in
+    the agent's code, is the one worth reading, rather than the server's
+    frames that ran it.
+    """
 
 
 class AionAuthenticationError(AionError):

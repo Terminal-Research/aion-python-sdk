@@ -394,6 +394,11 @@ class ProcessManager:
             else:
                 message = process_info.parent_conn.recv()
                 return message
+        except EOFError:
+            # The process ended, and closed its end of the pipe, without a
+            # message; the caller decides what that means.
+            self.logger.debug(f"Process '{key}' closed its pipe without a message")
+            return None
         except Exception as e:
             self.logger.error(f"Failed to receive message from process '{key}': {str(e)}")
             return None

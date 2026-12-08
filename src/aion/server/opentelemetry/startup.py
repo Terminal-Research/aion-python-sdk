@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from opentelemetry import context, trace
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from aion.core.exceptions import ConfigurationError
+from aion.core.exceptions import AgentCodeError, ConfigurationError
 
 from .tracing import init_tracing
 
@@ -62,6 +62,8 @@ class StartupSpan:
         # Outcome passed to ``finish``: tells a later error while serving
         # apart from the startup failure it already reported.
         self.outcome: str | None = None
+        # The exception a failed attempt ended on, when it had one.
+        self.error: BaseException | None = None
         # An empty explicit context also prevents forked processes from using
         # an inherited current span when this launch has no parent.
         parent = _propagator.extract(carrier or {}, context=context.Context())
@@ -89,11 +91,12 @@ class StartupSpan:
         with self.activate():
             if outcome == "failed":
                 self.span.set_status(trace.StatusCode.ERROR)
-                if error is not None:
+                if error is None:
+                    logger.error("%s failed", self.name)
+                else:
                     self.span.record_exception(error)
-                # A configuration error says what to change; its traceback adds nothing.
-                logger.error("%s failed", self.name,
-                             exc_info=None if isinstance(error, ConfigurationError) else error)
+                    logger.error("%s failed: %s", self.name, failure_reason(error),
+                                 exc_info=_traceback_worth_showing(error))
             else:
                 if outcome == "ready":
                     self.span.set_status(trace.StatusCode.OK)
@@ -101,3 +104,30 @@ class StartupSpan:
         self.span.end()
         self.finished = True
         self.outcome = outcome
+        self.error = error
+
+
+def failure_reason(error: BaseException) -> str:
+    """One line on why startup failed, for the log and for the launching process.
+
+    An SDK error's message is written to be read as it is; any other
+    exception is named by its type, which its message often leaves out.
+    """
+    if isinstance(error, (ConfigurationError, AgentCodeError)):
+        return str(error)
+    message = str(error)
+    return f"{type(error).__name__}: {message}" if message else type(error).__name__
+
+
+def _traceback_worth_showing(error: BaseException) -> BaseException | None:
+    """The exception whose traceback the failure is logged with, if any.
+
+    A configuration error says what to change, so it has none. An error in the
+    agent's own code shows the agent's exception, whose traceback ends where
+    the agent's code raised. Anything else is unexpected and keeps its own.
+    """
+    if isinstance(error, ConfigurationError):
+        return None
+    if isinstance(error, AgentCodeError):
+        return error.__cause__
+    return error

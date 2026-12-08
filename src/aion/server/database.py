@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 
 from aion.core.db import DbManagerProtocol
-from aion.core.exceptions import AionError
+from aion.core.exceptions import ConfigurationError
 from aion.db.postgres.migrations import SchemaCheck, SchemaState, check_sdk_schema, upgrade_to_head
 from aion.db.settings import db_settings
 from aion.server.plugins import discover_installed_plugins
@@ -37,7 +37,7 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-class DatabaseBehindError(AionError):
+class DatabaseBehindError(ConfigurationError):
     """The database lacks migrations this SDK version needs, and the server may not apply them."""
 
 
