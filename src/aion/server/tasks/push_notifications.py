@@ -10,7 +10,7 @@ from a2a.server.tasks import InMemoryPushNotificationConfigStore
 from a2a.server.tasks.push_notification_config_store import PushNotificationConfigStore
 from a2a.server.tasks.push_notification_sender import PushNotificationSender
 from a2a.utils.push_url_validator import validate_push_notification_url
-from aion.db.postgres import AION_SCHEMA
+from aion.db.schema_names import sdk_schema
 from aion.core.db import DbManagerProtocol
 from collections.abc import Awaitable, Callable
 from typing import Optional
@@ -135,7 +135,7 @@ class PushNotificationFactory:
         """
         from .push_config_store import AionDatabasePushNotificationConfigStore
         engine = db_manager.get_engine().execution_options(
-            schema_translate_map={None: AION_SCHEMA}
+            schema_translate_map={None: sdk_schema()}
         )
         encryption_keys = app_settings.encryption_keys
 

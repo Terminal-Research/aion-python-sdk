@@ -29,7 +29,9 @@ no agent to reserve for. The server looks for it when a context is reserved
 for the first time and refuses the context then.
 
 The schema, table and key names are written out here rather than imported:
-this revision has to read the data as it was when it ran.
+this revision has to read the data as it was when it ran. The deployment's
+``POSTGRES_SCHEMA_PREFIX`` applies to the schemas as it does everywhere: a
+deployment reads its own LangGraph and ADK tables, never another's.
 
 Revision ID: 006
 Revises: 005
@@ -40,6 +42,8 @@ from urllib.parse import unquote
 from alembic import op
 import sqlalchemy as sa
 
+from aion.db.schema_names import prefixed, qualified
+
 
 revision = "006"
 down_revision = "005"
@@ -47,8 +51,10 @@ branch_labels = None
 depends_on = None
 
 _TABLE = "context_reservations"
-_LANGGRAPH_TABLES = ("aion_langgraph.checkpoints", "aion_langgraph.checkpoint_blobs", "aion_langgraph.checkpoint_writes")
-_ADK_SESSIONS = "aion_adk.sessions"
+_LANGGRAPH_SCHEMA = "aion_langgraph"
+_LANGGRAPH_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+_ADK_SCHEMA = "aion_adk"
+_ADK_SESSIONS = "sessions"
 _ADK_LEGACY_USER_ID = "default-user"
 _STATE_KEY_PREFIX = "aion.v1"
 
@@ -107,7 +113,8 @@ def _task_contexts(connection) -> set[tuple[str, str]]:
 
 def _langgraph_contexts(connection) -> set[tuple[str, str]]:
     contexts: set[tuple[str, str]] = set()
-    for table in _existing(connection, _LANGGRAPH_TABLES):
+    schema = prefixed(_LANGGRAPH_SCHEMA)
+    for table in _existing(connection, tuple(qualified(schema, name) for name in _LANGGRAPH_TABLES)):
         rows = connection.execute(
             sa.text(f"SELECT DISTINCT thread_id FROM {table} WHERE thread_id LIKE :prefix"),
             {"prefix": f"{_STATE_KEY_PREFIX}:%"},
@@ -123,10 +130,11 @@ def _langgraph_contexts(connection) -> set[tuple[str, str]]:
 
 
 def _adk_contexts(connection) -> set[tuple[str, str]]:
-    if not _existing(connection, (_ADK_SESSIONS,)):
+    sessions = qualified(prefixed(_ADK_SCHEMA), _ADK_SESSIONS)
+    if not _existing(connection, (sessions,)):
         return set()
     rows = connection.execute(
-        sa.text(f"SELECT DISTINCT app_name, id FROM {_ADK_SESSIONS} WHERE user_id <> :legacy_user"),
+        sa.text(f"SELECT DISTINCT app_name, id FROM {sessions} WHERE user_id <> :legacy_user"),
         {"legacy_user": _ADK_LEGACY_USER_ID},
     )
     return {(agent_id, context_id) for agent_id, context_id in rows if agent_id and context_id}

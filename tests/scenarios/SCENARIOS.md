@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-321 scenarios in 59 files, 721 runs across 2 frameworks: 652 run, 68 skipped, 1 independent of the framework.
+322 scenarios in 60 files, 723 runs across 2 frameworks: 654 run, 68 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -94,7 +94,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 20 | `make tests-scenarios-distributed` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 21 | `make tests-scenarios-distributed` |
 | `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 96 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
@@ -529,6 +529,14 @@ One server dies; what becomes of the tasks it was running.
 |---|---|---|---|---|---|
 | [The whole sequence, in the order a deployment would live it.](distributed/test_recovery.py#L46 "test_a_dead_servers_task_stays_active_until_the_survivor_cancels_it") | `distributed` | `slow` | `default` | ✓ | ✓ |
 
+### `tests/scenarios/distributed/test_schema_prefix.py`
+
+Two servers of a deployment with a schema prefix, started together over one database.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A conversation paused on one server is resumed on the other](distributed/test_schema_prefix.py#L88 "test_a_conversation_paused_on_one_server_is_resumed_on_the_other") | `distributed` | `ask` | `default` | ✓ | ✓ |
+
 ### `tests/scenarios/native/test_agent_transfer.py`
 
 Who answers after one agent handed the conversation to another.
@@ -857,7 +865,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `outbox-pause` | Leave the task waiting for input through an A2A Task in the outbox | `events`, `interrupts` | 1 | ✓ | ✓ |
 | `outbox-after-reply` | Reply through the thread, then return an A2A Message through the outbox | `events` | 1 | ✓ | ✓ |
 | `outbox-failed-after-reply` | Reply through the thread, then fail through an A2A Task in the outbox | `events`, `terminal_states` | 1 | ✓ | ✓ |
-| `ask` | Ask a question, then quote the answer | `interrupts` | 14 | ✓ | ✓ |
+| `ask` | Ask a question, then quote the answer | `interrupts` | 15 | ✓ | ✓ |
 | `ask-twice` | Ask two questions in a row | `interrupts` | 3 | ✓ | ✓ |
 | `ask-fail` | Ask a question, then fail on the answer | `interrupts`, `errors` | 3 | ✓ | ✓ |
 | `ask-value` | Ask a question with options, then report what the answer gave as JSON | `interrupts` | 9 | ✓ | ✓ |

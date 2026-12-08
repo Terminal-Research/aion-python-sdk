@@ -295,8 +295,9 @@ recorded per task, and a shared conversation's gateway coordinates not at
 all. So every existing context is closed - reserved `blocked` for its agent,
 admitted into by nobody - whoever its tasks name and however many there are.
 Its data is found in the tasks table, in the LangGraph checkpoint tables
-(`aion_langgraph`) and in the ADK session tables (`aion_adk`), for the
-frameworks whose tables the database has. Nothing is moved or deleted: the
+(`aion_langgraph`) and in the ADK session tables (`aion_adk`) of the
+deployment's schemas, behind its `POSTGRES_SCHEMA_PREFIX` when it has one, for
+the frameworks whose tables the database has. Nothing is moved or deleted: the
 old tasks stay readable by their owners through the usual owner filter, and
 the old framework state stays where it was. Only new messages into an old
 context are refused, with the same `TaskNotFound`; new context IDs work as

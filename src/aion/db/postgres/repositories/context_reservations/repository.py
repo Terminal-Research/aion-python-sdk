@@ -9,7 +9,8 @@ from typing import Optional, Type
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from aion.db.postgres.constants import ADK_LEGACY_USER_ID, ADK_SCHEMA, LANGGRAPH_SCHEMA
+from aion.db.postgres.constants import ADK_LEGACY_USER_ID
+from aion.db.schema_names import qualified, schema_names
 from aion.db.postgres.models import ContextBindingModel, ContextReservationModel, TaskRecordModel
 from aion.db.postgres.records import ContextReservationRecord
 from aion.db.postgres.repositories.base import BaseRepository
@@ -36,10 +37,8 @@ DELETED = "deleted"
 
 BLOCKED = "blocked"
 
-_LANGGRAPH_TABLES = tuple(
-    f"{LANGGRAPH_SCHEMA}.{table}" for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
-)
-_ADK_SESSIONS = f"{ADK_SCHEMA}.sessions"
+_LANGGRAPH_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
+_ADK_SESSIONS = "sessions"
 
 
 @dataclass(frozen=True)
@@ -142,12 +141,15 @@ class ContextReservationsRepository(BaseRepository[ContextReservationModel, Cont
         to any agent on this database and any of its callers, so the context
         cannot be given to anyone. Nothing written since can take that shape
         for a context nobody holds, so the answer cannot change under a
-        concurrent first request. A framework whose tables are not in this
-        database has none.
+        concurrent first request. It reads this deployment's LangGraph and
+        ADK schemas only (``POSTGRES_SCHEMA_PREFIX``); a framework whose
+        tables are not there has none.
         """
-        tables = await self._existing(_LANGGRAPH_TABLES + (_ADK_SESSIONS,))
+        names = schema_names()
+        sessions = qualified(names.adk, _ADK_SESSIONS)
+        tables = await self._existing(tuple(qualified(names.langgraph, table) for table in _LANGGRAPH_TABLES) + (sessions,))
         for table in tables:
-            if table == _ADK_SESSIONS:
+            if table == sessions:
                 query = f"SELECT 1 FROM {table} WHERE user_id = :legacy_user AND id = :context_id LIMIT 1"
             else:
                 query = f"SELECT 1 FROM {table} WHERE thread_id = :context_id LIMIT 1"

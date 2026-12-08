@@ -113,6 +113,14 @@ contracts; reconcile this file with them when behavior changes.
   schema (`aion_langgraph`, `aion_adk`) and come from its plugin's
   `migrate_database`. The SDK's tables for ADK come from
   `aion.adk.server.tables`, whose migrations only add as well.
+- `POSTGRES_SCHEMA_PREFIX` renames all three schemas of a deployment, so
+  code takes a schema's name from `aion.db.schema_names` (`sdk_schema()`,
+  `langgraph_schema()`, `adk_schema()`) at the moment it uses it, never from
+  a literal `aion` or a module-level constant, and writes it into SQL only
+  quoted (`quote_identifier`, `qualified`, `search_path_option`): the name
+  keeps its case. A migration that names another schema's table builds the
+  name the same way; a lock over a schema's tables is that schema's
+  (`aion.db.postgres.schemas`). The `aion.db` README describes both.
   The previous release must keep working on the new schema: servers roll out
   one at a time, and a release can be rolled back onto a migrated database.
   Removing a table or column takes two releases - one where the code stops
