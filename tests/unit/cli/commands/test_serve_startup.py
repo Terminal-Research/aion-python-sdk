@@ -6,7 +6,8 @@ Focus areas:
   - Agents that stop while serving fail the command, and the startup keeps
     its outcome.
   - A startup failure is logged once with its traceback, whether the command
-    or the handler finishes the attempt.
+    or the handler finishes the attempt; a configuration error is logged
+    without one.
   - A cancellation before serving still ends the startup attempt.
 """
 
@@ -25,6 +26,7 @@ from opentelemetry.sdk.trace import TracerProvider
 import aion.core.logging
 import aion.server.logging
 from aion.cli.handlers.serve import ServeOutcome
+from aion.core.exceptions import ConfigurationError
 from aion.server.logging.filters import ServerAionContextFilter
 
 serve_module = importlib.import_module("aion.cli.commands.serve")
@@ -151,6 +153,20 @@ async def test_command_startup_failure_is_logged_once_in_the_startup_trace(monke
     failed, = [record for record in records if record.getMessage() == "application.startup failed"]
     assert cause.trace_id and cause.trace_id == failed.trace_id
     assert [record for record in records if record.exc_info] == [failed]
+
+
+async def test_configuration_error_is_logged_without_a_traceback(monkeypatch, records):
+    """Its message says what to change, and the command's error line repeats it."""
+    def load():
+        raise ConfigurationError("POSTGRES_SCHEMA_PREFIX must be letters, digits, _ and -")
+
+    _configure(monkeypatch, load=load)
+    with pytest.raises(click.ClickException, match="POSTGRES_SCHEMA_PREFIX must be letters"):
+        await _serve()
+
+    assert "Failed to start server: POSTGRES_SCHEMA_PREFIX must be letters, digits, _ and -" in _messages(records)
+    assert "application.startup failed" in _messages(records)
+    assert not [record for record in records if record.exc_info]
 
 
 async def test_cancellation_before_serving_ends_the_startup(monkeypatch, records):

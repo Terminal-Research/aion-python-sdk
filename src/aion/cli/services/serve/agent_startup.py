@@ -4,6 +4,7 @@ import asyncio
 import os
 
 from aion.core.config import AionConfig, AgentConfig
+from aion.core.exceptions import ConfigurationError
 from aion.server.services import BaseExecuteService
 from aion.server.utils.processes import ProcessManager
 from aion.server.opentelemetry.startup import StartupSpan
@@ -221,6 +222,11 @@ class ServeAgentStartupService(BaseExecuteService):
                     conn.send({"status": "error", "error": str(e), "agent_id": agent_id})
                 except Exception:
                     pass
+            if isinstance(e, ConfigurationError):
+                # Its message, logged above, says what to change. Leave with a
+                # failed status but without the traceback multiprocessing
+                # prints for an exception that ends the process.
+                raise SystemExit(1) from None
             raise
         finally:
             if not startup.finished:

@@ -4,6 +4,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import asyncclick as click
 
+from aion.core.exceptions import ConfigurationError
 from aion.core.utils.optional_deps import DISTRIBUTION
 
 from . import commands
@@ -19,7 +20,23 @@ except PackageNotFoundError:
     __version__ = "0.0.0+dev"
 
 
-@click.group()
+class AionGroup(click.Group):
+    """The ``aion`` command group: a configuration error ends a command with its message.
+
+    The SDK reads its settings from the environment when a command first
+    imports them, so a bad value can surface from deep inside any command.
+    It is the user's to fix and its message says what to change, so it is
+    printed as the command's error line rather than as a traceback.
+    """
+
+    async def invoke(self, ctx: click.Context):
+        try:
+            return await super().invoke(ctx)
+        except ConfigurationError as error:
+            raise click.ClickException(str(error)) from error
+
+
+@click.group(cls=AionGroup)
 @click.version_option(version=__version__, prog_name="Aion SDK")
 def cli() -> None:
     """Command line interface for the Aion Python SDK."""

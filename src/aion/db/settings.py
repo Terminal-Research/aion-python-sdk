@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from aion.core.utils.env_settings import load_env_settings
 from aion.db.schema_names import prefix_error
 
 __all__ = ["DatabaseSettings", "db_settings"]
@@ -169,5 +170,5 @@ class DatabaseSettings(BaseSettings):
 
 
 # The startup boundary reports validation failures through the configured
-# logger. Neither the validator nor Pydantic's error text may echo the DSN.
-db_settings = DatabaseSettings()
+# logger. Neither the validators nor the error raised for them echo the DSN.
+db_settings = load_env_settings(DatabaseSettings)

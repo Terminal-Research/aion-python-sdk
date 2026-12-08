@@ -11,6 +11,7 @@ import pytest
 from asyncclick.testing import CliRunner
 
 from aion.cli.cli import __version__, cli
+from aion.core.exceptions import ConfigurationError
 from aion.cli.services.chat import BinaryResolutionError
 
 
@@ -359,3 +360,18 @@ async def test_environment_is_not_a_python_cli_command() -> None:
 
     assert result.exit_code != 0
     assert "No such command" in result.output
+
+
+async def test_a_configuration_error_ends_the_command_with_its_message(monkeypatch) -> None:
+    """A bad setting surfaces wherever a command first reads it; it is the error line, not a traceback."""
+    db_command = importlib.import_module("aion.cli.commands.db")
+
+    def bad_setting(_command, _name):
+        raise ConfigurationError("AION_STALE_TASK_TIMEOUT is invalid: Input should be a valid number")
+
+    monkeypatch.setattr(db_command, "_server_module", bad_setting)
+
+    result = await CliRunner().invoke(cli, ["db", "check"])
+
+    assert result.exit_code == 1
+    assert result.output == "Error: AION_STALE_TASK_TIMEOUT is invalid: Input should be a valid number\n"

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+* **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback
+
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES

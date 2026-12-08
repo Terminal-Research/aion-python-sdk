@@ -171,7 +171,9 @@ async def serve(
             logger.exception(f"AION system stopped on an error: {str(ex)}")
             raise click.ClickException(f"AION system stopped on an error: {str(ex)}")
         if startup is None:
-            logger.exception(f"Failed to start server: {str(ex)}")
+            # A configuration error says what to change; its traceback adds nothing.
+            logger.error(f"Failed to start server: {str(ex)}",
+                         exc_info=not isinstance(ex, ConfigurationError))
         elif not startup.finished:
             with startup.activate():
                 logger.error(f"Failed to start server: {str(ex)}")
