@@ -45,8 +45,8 @@ async def fail_if_no_permissions():
             )
         else:
             error_msg = (
-                f"Schema {quote_identifier(schema)} does not exist in database {database} and user {user} "
-                f"cannot create it; create it with CREATE SCHEMA {quote_identifier(schema)} "
+                f"Schema {quote_identifier(schema)} does not exist and user {user} cannot create it "
+                f"in database {database}; create it with CREATE SCHEMA {quote_identifier(schema)} "
                 f"AUTHORIZATION {quote_identifier(user)}"
             )
         if 'table_error' in permissions:
