@@ -125,8 +125,12 @@ class ADKAdapter(AgentAdapter):
         _warn_lost_replies(checked)
         return checked
 
-    async def create_executor(self, agent: Any, config: AgentConfig) -> AgentFrameworkExecutor:
-        """Build and return an ADKExecutor wired with session and artifact services."""
+    async def create_executor(self, agent: Any, config: AgentConfig, agent_id: str) -> AgentFrameworkExecutor:
+        """Build an ADKExecutor wired with the server's services, and its Runner for ``agent_id``.
+
+        The Runner is built here, when the server loads the agent: an App
+        ADK refuses to run (two plugins of one name) fails the agent's load.
+        """
         logger.debug("Creating executor for ADK agent")
 
         if not isinstance(agent, (BaseAgent, App)) and not is_workflow(agent):
@@ -140,6 +144,7 @@ class ADKAdapter(AgentAdapter):
         return ADKExecutor(
             agent,
             config,
+            agent_id=agent_id,
             session_service=session_service,
             artifact_service=artifact_service,
             memory_service=memory_service,

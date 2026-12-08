@@ -270,7 +270,7 @@ class AionAgent:
         initialized_agent = await adapter.initialize_agent(native_agent, config)
 
         # Create executor
-        executor = await adapter.create_executor(initialized_agent, config)
+        executor = await adapter.create_executor(initialized_agent, config, agent_id)
 
         # Create metadata with runtime capabilities
         metadata = AgentMetadata(created_at=time.time())
@@ -358,7 +358,7 @@ class AionAgent:
                     initialized_agent = await adapter.initialize_agent(native_agent, self._config)
 
                     # Create executor
-                    executor = await adapter.create_executor(initialized_agent, self._config)
+                    executor = await adapter.create_executor(initialized_agent, self._config, self._id)
 
                     # Set the components
                     self._adapter = adapter

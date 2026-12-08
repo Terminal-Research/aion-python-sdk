@@ -71,7 +71,7 @@ class _Turns:
 
     def __init__(self, workflow) -> None:
         self.executor = ADKExecutor(
-            workflow, AgentConfig(path="m:flow"), session_service=InMemorySessionService(),
+            workflow, AgentConfig(path="m:flow"), agent_id="agent", session_service=InMemorySessionService(),
             artifact_service=A2AArtifactService(), memory_service=InMemoryMemoryService(),
         )
         self.turn = 0

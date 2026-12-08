@@ -163,6 +163,7 @@ def _executor(tool, *, strict: bool = True) -> tuple[ADKExecutor, CallingLlm, In
     executor = ADKExecutor(
         LlmAgent(name="agent", model=model, tools=[tool]),
         AgentConfig(path="m:agent"),
+        agent_id="agent",
         session_service=sessions,
         artifact_service=A2AArtifactService(),
         memory_service=InMemoryMemoryService(),

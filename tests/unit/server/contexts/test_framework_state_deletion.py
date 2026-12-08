@@ -11,6 +11,7 @@ from typing import TypedDict
 
 import pytest
 from a2a.utils.errors import UnsupportedOperationError
+from google.adk.agents import BaseAgent
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -87,7 +88,9 @@ class TestLangGraph:
 class TestADK:
     @staticmethod
     def _executor(sessions: InMemorySessionService) -> ADKExecutor:
-        return ADKExecutor(agent=object(), config=AgentConfig(path="m:agent"), session_service=sessions)
+        return ADKExecutor(
+            agent=BaseAgent(name="agent"), config=AgentConfig(path="m:agent"), agent_id="agent", session_service=sessions
+        )
 
     @staticmethod
     async def _session(sessions, scope: StateScope, context_id: str) -> None:
@@ -114,8 +117,9 @@ class TestADK:
         """Saved and published artifacts alike: a context used again lists none of the deleted one's."""
         artifacts = A2AArtifactService()
         executor = ADKExecutor(
-            agent=object(),
+            agent=BaseAgent(name="agent"),
             config=AgentConfig(path="m:agent"),
+            agent_id="agent",
             session_service=InMemorySessionService(),
             artifact_service=artifacts,
         )

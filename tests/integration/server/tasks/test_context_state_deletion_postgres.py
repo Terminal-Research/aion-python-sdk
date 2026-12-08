@@ -13,6 +13,7 @@ from typing import TypedDict
 
 import pytest
 import pytest_asyncio
+from google.adk.agents import BaseAgent
 from google.adk.sessions import BaseSessionService
 from langgraph.graph import END, START, StateGraph
 
@@ -75,8 +76,11 @@ async def test_langgraph_checkpoints_of_the_context_are_deleted(db):
 
 async def test_adk_sessions_of_the_context_are_deleted(db):
     sessions: BaseSessionService = await AdkSessions(db).create()
-    executor = ADKExecutor(agent=object(), config=AgentConfig(path="m:agent"), session_service=sessions)
     deleted, kept = _scopes()
+    executor = ADKExecutor(
+        agent=BaseAgent(name="agent"), config=AgentConfig(path="m:agent"), agent_id=deleted.agent_id,
+        session_service=sessions,
+    )
     for scope in (deleted, kept):
         await sessions.create_session(app_name=scope.agent_id, user_id=scope.state_owner, session_id="ctx")
 

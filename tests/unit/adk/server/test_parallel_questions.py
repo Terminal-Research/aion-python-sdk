@@ -133,6 +133,7 @@ async def test_the_questions_of_parallel_sub_agents_are_asked_one_at_a_time(runt
     executor = ADKExecutor(
         ParallelAgent(name="team", sub_agents=[_agent("left"), _agent("right")]),
         AgentConfig(path="m:team"),
+        agent_id="agent",
         session_service=InMemorySessionService(),
         artifact_service=A2AArtifactService(),
         memory_service=InMemoryMemoryService(),

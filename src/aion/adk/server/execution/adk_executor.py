@@ -1,6 +1,5 @@
 """The ADK framework executor: runs an agent through ADK's Runner on the server's own services."""
 
-import asyncio
 import logging
 import time
 import uuid
@@ -73,8 +72,14 @@ class ADKExecutor(AgentFrameworkExecutor):
     The Runner is given the server's session, artifact and memory services,
     and runs the agent in its ADK ``App`` (``runner.build_runner``); what a
     turn leaves in the session is decided by the turn's ``ADKStreamExecutor``.
-    The Runners are closed with the executor (``aclose``), at the end of a
-    server shutdown.
+
+    The Runner is built with the executor, when the server loads the agent,
+    and closed with it (``aclose``), at the end of a server shutdown. ADK
+    gives the Runner the App's plugins to run and to close, and the server
+    creates them when it loads the agent; building the Runner then pairs
+    every plugin with its ``close()``, whether or not a turn ran, and an App
+    ADK refuses to run - two plugins of one name - fails the server's start
+    instead of each turn.
     """
 
     framework = "adk"
@@ -83,6 +88,8 @@ class ADKExecutor(AgentFrameworkExecutor):
             self,
             agent: Union[BaseAgent, App, Any],
             config: AgentConfig,
+            *,
+            agent_id: str,
             session_service: Optional[BaseSessionService] = None,
             artifact_service: Optional[BaseArtifactService] = None,
             result_handler: Optional[ADKExecutionResultHandler] = None,
@@ -94,35 +101,42 @@ class ADKExecutor(AgentFrameworkExecutor):
         self._artifact_service = artifact_service or ArtifactServiceFactory.create()
         self._memory_service = memory_service or MemoryServiceFactory.create()
         self._result_handler = result_handler or ADKExecutionResultHandler()
-        self._runners: dict[str, AionRunner] = {}
+        self.agent_id = agent_id
+        self._runner: Optional[AionRunner] = build_runner(
+            agent,
+            app_name=agent_id,
+            session_service=self._session_service,
+            artifact_service=self._artifact_service,
+            memory_service=self._memory_service,
+        )
 
     async def aclose(self) -> None:
-        """Close every Runner built here: the App's plugins, the agent's toolsets, the session writes.
+        """Close the Runner: the App's plugins, the agent's toolsets, the session writes.
 
         ADK's ``Runner.close`` closes the toolsets of the agent and its
         sub-agents - an MCP toolset's connection among them - and the App's
-        plugins, and flushes the session service. A Runner that fails to
-        close is logged; the others are closed all the same.
+        plugins, and flushes the session service. The Runner is closed once;
+        a failure to close it is logged.
         """
-        runners, self._runners = list(self._runners.values()), {}
-        results = await asyncio.gather(*(runner.close() for runner in runners), return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                logger.error("Closing an ADK Runner failed", exc_info=result)
-
-    def _runner(self, agent_id: str) -> AionRunner:
-        """The Runner for the Aion agent ``agent_id``, built once and kept."""
-        runner = self._runners.get(agent_id)
+        runner, self._runner = self._runner, None
         if runner is None:
-            runner = build_runner(
-                self.agent,
-                app_name=agent_id,
-                session_service=self._session_service,
-                artifact_service=self._artifact_service,
-                memory_service=self._memory_service,
-            )
-            self._runners[agent_id] = runner
-        return runner
+            return
+        try:
+            await runner.close()
+        except Exception:
+            logger.error("Closing the ADK Runner failed", exc_info=True)
+
+    def _runner_for(self, agent_id: str) -> AionRunner:
+        """The Runner, for a turn of the Aion agent ``agent_id``.
+
+        The Runner keys sessions by the agent it was built for, so a turn of
+        another agent is refused rather than run against that agent's state.
+        """
+        if agent_id != self.agent_id:
+            raise ValueError(f"this executor runs the agent '{self.agent_id}', not '{agent_id}'")
+        if self._runner is None:
+            raise RuntimeError("the executor is closed")
+        return self._runner
 
     async def stream(
             self,
@@ -210,7 +224,7 @@ class ADKExecutor(AgentFrameworkExecutor):
                 await self._close_unfinished_calls(session, context_id)
 
             stream_exec = ADKStreamExecutor(
-                self._runner(scope.agent_id),
+                self._runner_for(scope.agent_id),
                 converter,
                 run_config(streaming=self.config.capabilities.streaming),
             )

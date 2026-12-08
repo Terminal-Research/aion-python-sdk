@@ -28,7 +28,7 @@ The Runner works only with what the server gives it (`execution/runner.py`):
 - **The run configuration is fixed**: text out, streamed (`RUN_CONFIG`, `StreamingMode.SSE`), and every invocation resumable. An agent whose `capabilities.streaming` is `false` in `aion.yaml` runs with `StreamingMode.NONE` (`WHOLE_RUN_CONFIG`): each model response arrives whole.
 - **The invocation context** is `AionInvocationContext`, which carries the Aion runtime context of the request.
 
-When the server stops, once the running turns ended and their tasks settled, the executor closes its Runner (`ADKExecutor.aclose`): ADK's `Runner.close` closes the App's plugins, the toolsets of the agent and its sub-agents - an MCP toolset's connection among them - and flushes the session service.
+The executor builds the Runner when the server loads the agent, for the Aion agent it serves, and keeps it until the server stops. The App's plugins are created with the agent, so they are closed even if the server served no turn, and an App ADK refuses to run - two plugins of one name - fails the agent's load with ADK's error rather than every turn. When the server stops, once the running turns ended and their tasks settled, the executor closes its Runner (`ADKExecutor.aclose`): ADK's `Runner.close` closes the App's plugins, the toolsets of the agent and its sub-agents - an MCP toolset's connection among them - and flushes the session service.
 
 After `transfer_to_agent` the next message of the context goes to the agent that answered last, as long as that agent may hand the conversation back to its parent (`disallow_transfer_to_parent` is off for it and for every agent above it); otherwise the root agent answers. That is the Runner's rule, unchanged.
 
