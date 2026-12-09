@@ -53,6 +53,17 @@ class TestLoadConfigFile:
         with pytest.raises(ConfigurationError, match="YAML"):
             reader.load_config_file()
 
+    def test_invalid_yaml_names_the_position_without_the_path(self, tmp_path):
+        """The details say where and why parsing stopped; the path is the error's file_path, not repeated."""
+        reader = _reader(tmp_path, "aion:\n  agents:\n    a: {path: x\n")
+        with pytest.raises(ConfigurationError) as caught:
+            reader.load_config_file()
+        assert caught.value.details == (
+            "line 4, column 1: expected ',' or '}', but got '<stream end>' "
+            "(while parsing a flow mapping at line 3, column 8)"
+        )
+        assert caught.value.file_path == reader.config_path
+
     def test_valid_yaml_returns_dict(self, tmp_path):
         """load_config_file returns a dict with an 'aion' key for valid YAML."""
         reader = _reader(tmp_path, VALID_YAML)
