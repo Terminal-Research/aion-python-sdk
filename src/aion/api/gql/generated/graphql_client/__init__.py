@@ -70,9 +70,15 @@ from .operations import (
     INSTALLABLE_SKILL_MATCHES_GQL,
     INSTALLABLE_SKILL_RELEASE_GQL,
     REPORT_SKILL_INSTALLATION_GQL,
+    VALIDATE_AGENT_REGISTRATION_GQL,
     VERSION_LOGS_GQL,
 )
 from .report_skill_installation import ReportSkillInstallation
+from .validate_agent_registration import (
+    ValidateAgentRegistration,
+    ValidateAgentRegistrationValidateAgentRegistration,
+    ValidateAgentRegistrationValidateAgentRegistrationIssues,
+)
 from .version_logs import (
     VersionLogs,
     VersionLogsVersionLogs,
@@ -133,7 +139,11 @@ __all__ = [
     "ReportSkillInstallation",
     "SkillSharingScope",
     "Upload",
+    "VALIDATE_AGENT_REGISTRATION_GQL",
     "VERSION_LOGS_GQL",
+    "ValidateAgentRegistration",
+    "ValidateAgentRegistrationValidateAgentRegistration",
+    "ValidateAgentRegistrationValidateAgentRegistrationIssues",
     "VersionLogs",
     "VersionLogsVersionLogs",
     "VersionLogsVersionLogsProperties",

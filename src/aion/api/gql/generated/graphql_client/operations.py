@@ -9,6 +9,7 @@ __all__ = [
     "INSTALLABLE_SKILL_MATCHES_GQL",
     "INSTALLABLE_SKILL_RELEASE_GQL",
     "REPORT_SKILL_INSTALLATION_GQL",
+    "VALIDATE_AGENT_REGISTRATION_GQL",
     "VERSION_LOGS_GQL",
 ]
 
@@ -73,6 +74,23 @@ subscription VersionLogs($startTime: OffsetDateTime!) {
     properties {
       key
       value
+    }
+  }
+}
+"""
+
+VALIDATE_AGENT_REGISTRATION_GQL = """
+query ValidateAgentRegistration($manifest: Json!, $behaviors: Json!, $versionId: ID) {
+  validateAgentRegistration(
+    manifest: $manifest
+    behaviors: $behaviors
+    versionId: $versionId
+  ) {
+    valid
+    issues {
+      field
+      message
+      behaviorKey
     }
   }
 }

@@ -3,6 +3,7 @@
 from typing import Any, Optional
 
 from .custom_fields import (
+    AgentRegistrationValidationFields,
     FileUploadOptionsFields,
     SkillCatalogEntryGQLFields,
     SkillCatalogPageGQLFields,
@@ -23,6 +24,70 @@ class Query:
         }
         return GraphQLField(
             field_name="versionIdByClientId", arguments=cleared_arguments
+        )
+
+    @classmethod
+    def validate_agent_registration(
+        cls, manifest: Any, behaviors: Any, *, version_id: Optional[str] = None
+    ) -> AgentRegistrationValidationFields:
+        """Checks an agent declaration using a User or Version credential.
+        Supply a versionId to check compatibility with its registered Behaviors.
+        Authorization and service failures appear in GraphQL errors.
+
+        For an agent with environment fields, pass its `configuration.json` document
+        alongside `agentCard`. The document's `configuration` map contains the fields
+        from `aion.agents.<id>.configuration` in `aion.yaml`.
+
+        ```graphql
+        {
+          validateAgentRegistration(
+            manifest: {apiVersion: "aion.manifest/v1", name: "demo",
+              endpoints: {demo: "/agents/demo"}}
+            behaviors: {
+              demo: {
+                agentCard: {
+                  name: "Demo", description: "Search Console agent", version: "1.0.0"
+                  supportedInterfaces: [{url: "https://example.org/agents/demo",
+                    protocolBinding: "JSONRPC", protocolVersion: "1.0"}]
+                  capabilities: {}, defaultInputModes: ["text/plain"]
+                  defaultOutputModes: ["text/plain"], skills: []
+                }
+                configuration: {
+                  protocolVersion: "aion.agent.configuration/v1"
+                  configuration: {
+                    gsc_property: {type: "string", required: true}
+                    page_scopes: {
+                      type: "array", items: {type: "string"}, required: true
+                      default: []
+                    }
+                  }
+                }
+              }
+            }
+          ) { valid issues { field message behaviorKey } }
+        }
+        ```
+
+        This returns `{"valid":true,"issues":[]}` in `data.validateAgentRegistration`.
+        An operator can set the required string `gsc_property` in the environment.
+        Removing only `default: []` from `page_scopes` returns this issue.
+
+        ```json
+        {"valid":false,"issues":[
+          {"field":"configurationSchema.page_scopes",
+           "message":"is required but has no default","behaviorKey":"demo"}
+        ]}
+        ```"""
+        arguments: dict[str, dict[str, Any]] = {
+            "manifest": {"type": "Json!", "value": manifest},
+            "behaviors": {"type": "Json!", "value": behaviors},
+            "versionId": {"type": "ID", "value": version_id},
+        }
+        cleared_arguments = {
+            key: value for key, value in arguments.items() if value["value"] is not None
+        }
+        return AgentRegistrationValidationFields(
+            field_name="validateAgentRegistration", arguments=cleared_arguments
         )
 
     @classmethod

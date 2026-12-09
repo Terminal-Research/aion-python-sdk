@@ -68,6 +68,8 @@ RETRY_BACKOFF_SECONDS = 0.5
 # a message with a dozen attachments does not open a connection per file.
 MAX_CONCURRENT_UPLOADS = 4
 
+_ATTACHMENT_GRANT_TTL_SECONDS = 3600
+
 _RETRYABLE_STATUSES = frozenset({408, 425, 429})
 
 # The Files API's codes for a file, or a version of it, that no longer exists:
@@ -132,6 +134,7 @@ class AionFileStorageBackend(FileStorageBackend):
             async with self._slots:
                 grant = await self._client.create_read_grant(
                     file_id, version_id,
+                    ttl_seconds=_ATTACHMENT_GRANT_TTL_SECONDS,
                     usage_attribution=context.usage_attribution if context else None,
                     runtime_context=context.runtime_context if context else None,
                 )
@@ -220,6 +223,7 @@ class AionFileStorageBackend(FileStorageBackend):
                     step = f"download grant for stored file {file_id}"
                     grant = await self._client.create_read_grant(
                         file_id, version_id,
+                        ttl_seconds=_ATTACHMENT_GRANT_TTL_SECONDS,
                         usage_attribution=context.usage_attribution,
                         runtime_context=context.runtime_context,
                     )

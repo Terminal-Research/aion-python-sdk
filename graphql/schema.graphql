@@ -163,6 +163,24 @@ type AgentBehavior {
   capabilities: [Capability!]!
 }
 
+"A field that prevents registration of the declaration."
+type AgentRegistrationIssue {
+  "Path to the field that failed validation."
+  field: String!
+  "Reason the field failed validation."
+  message: String!
+  "Agent identifier from the manifest, when applicable."
+  behaviorKey: String
+}
+
+"Result of checking the supplied registration documents."
+type AgentRegistrationValidation {
+  "Field errors across all declared Behaviors."
+  issues: [AgentRegistrationIssue!]!
+  "True when every declaration passed validation."
+  valid: Boolean!
+}
+
 "Behavior-owned declaration for one service surface."
 type Capability {
   "Unique identifier for the capability row."
@@ -319,6 +337,57 @@ type PromptTokensDetails {
 type Queries {
   "Resolves the authenticated Version identifier when the supplied client id belongs to it."
   versionIdByClientId("Client identifier to resolve" clientId: ID!): ID @auth(subjectType: "Version")
+"""
+Checks an agent declaration using a User or Version credential.
+Supply a versionId to check compatibility with its registered Behaviors.
+Authorization and service failures appear in GraphQL errors.
+
+For an agent with environment fields, pass its `configuration.json` document
+alongside `agentCard`. The document's `configuration` map contains the fields
+from `aion.agents.<id>.configuration` in `aion.yaml`.
+
+```graphql
+{
+  validateAgentRegistration(
+    manifest: {apiVersion: "aion.manifest/v1", name: "demo",
+      endpoints: {demo: "/agents/demo"}}
+    behaviors: {
+      demo: {
+        agentCard: {
+          name: "Demo", description: "Search Console agent", version: "1.0.0"
+          supportedInterfaces: [{url: "https://example.org/agents/demo",
+            protocolBinding: "JSONRPC", protocolVersion: "1.0"}]
+          capabilities: {}, defaultInputModes: ["text/plain"]
+          defaultOutputModes: ["text/plain"], skills: []
+        }
+        configuration: {
+          protocolVersion: "aion.agent.configuration/v1"
+          configuration: {
+            gsc_property: {type: "string", required: true}
+            page_scopes: {
+              type: "array", items: {type: "string"}, required: true
+              default: []
+            }
+          }
+        }
+      }
+    }
+  ) { valid issues { field message behaviorKey } }
+}
+```
+
+This returns `{"valid":true,"issues":[]}` in `data.validateAgentRegistration`.
+An operator can set the required string `gsc_property` in the environment.
+Removing only `default: []` from `page_scopes` returns this issue.
+
+```json
+{"valid":false,"issues":[
+  {"field":"configurationSchema.page_scopes",
+   "message":"is required but has no default","behaviorKey":"demo"}
+]}
+```
+"""
+  validateAgentRegistration("JSON published at /.well-known/manifest.json." manifest: Json!, "Object keyed by agent identifier in manifest.endpoints. Each entry contains an agentCard and an optional configuration document." behaviors: Json!, "Version whose registered Behaviors to compare. Omit for a first deployment." versionId: ID): AgentRegistrationValidation
   "Find writable file replacements or the destination of an upload retry."
   fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
   "Resolve an exact skill name for installation in the authenticated workspace."

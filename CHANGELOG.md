@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
+
+### Features
+
+* **core:** validate agent registration documents with the generated GraphQL client
+
+* **models:** stream synthesized speech with its media type and close the response on early exit
+
+* **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings
+
+* **models:** discover transcription and synthesis models, provider formats, and voice IDs
+
 ### Bug Fixes
 
 * **server:** report why `aion serve` did not start in one log line, and end the command with it: `Agent '<id>' did not start: <reason>`. A setting to change is reported without a traceback: an unreachable `POSTGRES_URL` with the driver's reason (a refused connection, a rejected password, a missing database), a database behind its migrations, a database user that may not create the SDK's schema, wrong authentication or file storage settings, an agent `path` that names nothing. An agent module that fails while it is imported shows its own traceback once. These failures printed the SDK's tracebacks, some twice, and the command ended with `No agent started; the errors above say why`

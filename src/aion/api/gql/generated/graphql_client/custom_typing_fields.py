@@ -51,6 +51,18 @@ class AgentBehaviorGraphQLField(GraphQLField):
         return self
 
 
+class AgentRegistrationIssueGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "AgentRegistrationIssueGraphQLField":
+        self._alias = alias
+        return self
+
+
+class AgentRegistrationValidationGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "AgentRegistrationValidationGraphQLField":
+        self._alias = alias
+        return self
+
+
 class CapabilityGraphQLField(GraphQLField):
     def alias(self, alias: str) -> "CapabilityGraphQLField":
         self._alias = alias
