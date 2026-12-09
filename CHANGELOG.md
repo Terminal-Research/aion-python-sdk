@@ -10,6 +10,10 @@
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part
 * **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error
 
+### Miscellaneous Chores
+
+* **server:** run on a2a-sdk 1.4.1, pinned exactly: a task whose start is cancelled, such as by a client that disconnects meanwhile, no longer leaves its `ActiveTask` behind
+
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
