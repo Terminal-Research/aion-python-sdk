@@ -19,6 +19,32 @@ from .exceptions import ConfigurationError
 from .models import AgentCapabilitiesConfig, AgentConfig, AionConfig, McpConfig
 
 
+def _position(mark: Any) -> str:
+    """A YAML mark as ``line L, column C``, both counted from 1."""
+    return f"line {mark.line + 1}, column {mark.column + 1}"
+
+
+def _describe_yaml_error(error: yaml.YAMLError) -> str:
+    """Where and why the YAML parser stopped, without the file's path.
+
+    PyYAML names the file in every position it reports, so its own text
+    repeats the path the error already carries; this keeps the positions and
+    the problem only, as ``line 4, column 1: expected ',' or '}', but got
+    '<stream end>' (while parsing a flow mapping at line 3, column 8)``.
+    """
+    if not isinstance(error, yaml.MarkedYAMLError) or error.problem is None:
+        return str(error)
+    text = error.problem
+    if error.problem_mark is not None:
+        text = f"{_position(error.problem_mark)}: {text}"
+    if error.context:
+        context = error.context
+        if error.context_mark is not None:
+            context = f"{context} at {_position(error.context_mark)}"
+        text = f"{text} ({context})"
+    return text
+
+
 class AionConfigReader:
     """Handles loading, parsing, and validation of Aion configuration files."""
 
@@ -59,7 +85,7 @@ class AionConfigReader:
         except yaml.YAMLError as e:
             raise ConfigurationError(
                 "Invalid YAML syntax in configuration file",
-                details=str(e),
+                details=_describe_yaml_error(e),
                 file_path=self.config_path,
             ) from e
         except UnicodeDecodeError as e:
