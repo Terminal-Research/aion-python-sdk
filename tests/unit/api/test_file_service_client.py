@@ -275,6 +275,36 @@ async def test_grants_convert_minutes_once_and_preserve_exact_ids(ttl, seconds):
 
 
 @pytest.mark.anyio("asyncio")
+@pytest.mark.parametrize("seconds", [None, 1, 61, 7 * 86400, 30 * 86400])
+async def test_grants_accept_seconds_or_no_deadline(seconds):
+    expiry = None if seconds is None else "2026-10-06T01:00:00Z"
+
+    async def handle(request):
+        assert request.url.params.get("ttlSeconds") == (None if seconds is None else str(seconds))
+        return httpx.Response(200, json={"accessExpiresAt": expiry})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        async with AionFileClient(jwt_manager=StaticTokenManager(), http_client=http) as files:
+            receipt = await files.create_read_grant("f", "v", ttl_seconds=seconds)
+            assert receipt["accessExpiresAt"] == expiry
+
+
+@pytest.mark.anyio("asyncio")
+@pytest.mark.parametrize("lifetime", [
+    {"ttl_seconds": 0}, {"ttl_seconds": -2}, {"ttl_seconds": True},
+    {"ttl_seconds": 1.5}, {"ttl_seconds": 10, "ttl_minutes": 1},
+])
+async def test_invalid_seconds_and_ambiguous_units_never_reach_http(lifetime):
+    async def unexpected(request):
+        pytest.fail("Invalid grant lifetime reached HTTP")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected)) as http:
+        async with AionFileClient(jwt_manager=StaticTokenManager(), http_client=http) as files:
+            with pytest.raises(AionFileValidationError):
+                await files.create_read_grant("f", "v", **lifetime)
+
+
+@pytest.mark.anyio("asyncio")
 @pytest.mark.parametrize("ttl", [0, -1, 1441, 1.5, True, "60"])
 async def test_invalid_grant_lifetimes_never_reach_http(ttl):
     async def unexpected(request):

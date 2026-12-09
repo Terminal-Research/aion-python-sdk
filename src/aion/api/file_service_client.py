@@ -390,6 +390,7 @@ class AionFileClient:
         file_id: UUID | str,
         version_id: UUID | str,
         *,
+        ttl_seconds: int | None = None,
         ttl_minutes: int | None = None,
         usage_attribution: str | None = None,
         runtime_context: AionRuntimeContext | None = None,
@@ -399,8 +400,10 @@ class AionFileClient:
         Args:
             file_id: Stable File identifier.
             version_id: Exact content version; never substituted with latest.
-            ttl_minutes: Whole minutes from 1 through 1,440. Omit for the
-                server's one-hour default.
+            ttl_seconds: Positive lifetime in whole seconds. Omit both lifetime
+                arguments for access until revoked or the version is retired.
+            ttl_minutes: Alternative lifetime in minutes, from 1 through 1,440.
+                Supply at most one lifetime.
             usage_attribution: Explicit carrier or active runtime attribution.
             runtime_context: Explicit preprocessing request scope, when needed.
 
@@ -412,13 +415,17 @@ class AionFileClient:
             AionFileValidationError: If the supplied lifetime is not valid.
             AionFileStorageError: If FileShare or other server checks fail.
         """
-        params = {}
         if ttl_minutes is not None:
+            if ttl_seconds is not None:
+                raise AionFileValidationError("Specify only one grant lifetime")
             if type(ttl_minutes) is not int or not 1 <= ttl_minutes <= 1440:
                 raise AionFileValidationError(
                     "ttl_minutes must be a whole number from 1 through 1440"
                 )
-            params["ttlSeconds"] = str(ttl_minutes * 60)
+            ttl_seconds = ttl_minutes * 60
+        if ttl_seconds is not None and (type(ttl_seconds) is not int or ttl_seconds <= 0):
+            raise AionFileValidationError("ttl_seconds must be a positive whole number")
+        params = {} if ttl_seconds is None else {"ttlSeconds": str(ttl_seconds)}
         return await self._request(
             "POST", f"/files/{file_id}/versions/{version_id}/grants",
             params=params, usage_attribution=usage_attribution,

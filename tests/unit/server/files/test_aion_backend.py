@@ -496,7 +496,7 @@ class TestStoredAddress:
         async def share(request):
             grants.append(request)
             assert request.url.path == "/files/file-1/versions/v-1/grants"
-            assert "ttlSeconds" not in request.url.params
+            assert request.url.params["ttlSeconds"] == "3600"
             assert request.headers["Aion-Usage-Attribution"] == "opaque"
             return httpx.Response(503) if len(grants) == 1 else granted()
 
@@ -701,7 +701,7 @@ class TestRenewLink:
         assert request.method == "POST" and request.url.path == "/files/file-1/versions/v-1/grants"
         assert request.headers["authorization"] == "Bearer token"
         assert "aion-caller-id" not in request.headers and "aion-usage-attribution" not in request.headers
-        assert "ttlSeconds" not in request.url.params
+        assert request.url.params["ttlSeconds"] == "3600"
 
     async def test_a_request_scope_sends_its_own_attribution(self):
         seen = []
