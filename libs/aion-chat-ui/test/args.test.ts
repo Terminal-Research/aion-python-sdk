@@ -144,8 +144,8 @@ describe("workspace CLI arguments", () => {
 		for (const selector of ["Personal Workspace", "019ea602-925f-7d7d-b319-2f257e59b0fb"]) {
 			expect(parseCliArgs(["workspace", selector])).toEqual({ kind: "workspace", selector });
 		}
-		expect(() => parseCliArgs(["workspace", " ", "extra"])).toThrow("Usage");
-		expect(() => parseCliArgs(["workspace", "--bad"])).toThrow("Usage");
+		expect(() => parseCliArgs(["workspace", " ", "extra"])).toThrow('aio workspace takes one name or UUID. Quote a name that contains spaces:\n\n  aio workspace "My Workspace"');
+		expect(() => parseCliArgs(["workspace", "--bad"])).toThrow('aio workspace takes one name or UUID. Quote a name that contains spaces:\n\n  aio workspace "My Workspace"');
 	});
 	it("treats option-like text after the run terminator as a message", () => {
 		expect(parseCliArgs(["run", "--", "--workspace", "Team"])).toMatchObject({

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { hashValue } from "./agents/model.js";
-import { loginInstruction } from "./credentialStore.js";
+import { signInHint } from "./hints.js";
 import { GraphQLRequestError } from "./graphql/client.js";
 
 export type AccessTokenProvider = (request?: {
@@ -9,7 +9,7 @@ export type AccessTokenProvider = (request?: {
 }) => Promise<string | undefined>;
 
 export class AccountSessionError extends Error {
-	constructor(message = `Your Aion session has ended. ${loginInstruction()} to reconnect.`, options?: ErrorOptions) {
+	constructor(message = signInHint("Your Aion session has ended. Sign in again to reconnect"), options?: ErrorOptions) {
 		super(message, options);
 		this.name = "AccountSessionError";
 	}

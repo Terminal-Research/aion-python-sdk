@@ -38,6 +38,7 @@ import {
 	selectDiscoveredAgent,
 	type AgentDiscoveryResult
 } from "./agents/discovery.js";
+import { hintSummary } from "./hints.js";
 import {
 	createExplicitAgentSource,
 	mergeAgentSources,
@@ -182,7 +183,7 @@ function formatSourceStatuses(discovery: AgentDiscoveryResult): string {
 		.map((source) => {
 			const error = errorsBySourceKey.get(source.sourceKey);
 			if (error) {
-				return `${source.description}: unavailable (${error.error ?? source.lastError ?? "unknown error"})`;
+				return `${source.description}: unavailable (${hintSummary(error.error ?? source.lastError ?? "unknown error")})`;
 			}
 			const agentCount = agentCountsBySourceKey.get(source.sourceKey) ?? 0;
 			const status =

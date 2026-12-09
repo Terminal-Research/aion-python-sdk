@@ -573,11 +573,11 @@ describe("discoverAgentSources", () => {
 			});
 
 			expect(result.agents).toEqual([]);
-			expect(result.errors[0]?.error).toBe("Authentication failed. Run /login to sign in again.");
+			expect(result.errors[0]?.error).toBe("Authentication failed. Sign in again:\n\n  aio login");
 			expect(result.sources[0]).toMatchObject({
 				type: "registry",
 				status: "unavailable",
-				lastError: "Authentication failed. Run /login to sign in again."
+				lastError: "Authentication failed. Sign in again:\n\n  aio login"
 			});
 			expect(accessTokenProvider).toHaveBeenCalledTimes(1);
 			expect(fetchImpl).not.toHaveBeenCalled();
@@ -600,7 +600,7 @@ describe("discoverAgentSources", () => {
 		});
 
 		expect(result.agents).toEqual([]);
-		expect(result.errors[0]?.error).toBe("Authentication failed. Run /login to sign in again.");
+		expect(result.errors[0]?.error).toBe("Authentication failed. Sign in again:\n\n  aio login");
 		expect(accessTokenProvider).toHaveBeenCalledTimes(2);
 		expect(accessTokenProvider).toHaveBeenNthCalledWith(2, { forceRefresh: true, rejectedAccessToken: "expired-access-token" });
 		expect(graphQLFetchImpl).toHaveBeenCalledTimes(1);

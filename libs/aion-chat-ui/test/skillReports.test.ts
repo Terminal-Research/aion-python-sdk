@@ -48,7 +48,7 @@ it.each(["refreshed", "expired", "API key"] as const)(
 				expect(refresh).toHaveBeenCalledTimes(1);
 				expect(bearers).toEqual(["Bearer " + old, "Bearer " + fresh]);
 				expect(variables[1]).toEqual(variables[0]);
-				if (mode === "expired") expect(warn).toHaveBeenCalledWith(expect.stringContaining("Run aio login"));
+				if (mode === "expired") expect(warn).toHaveBeenCalledWith(expect.stringContaining("\n\n  aio login"));
 				else expect(warn).not.toHaveBeenCalled();
 			}
 		} finally { await rm(directory, { recursive: true, force: true }); }

@@ -7,6 +7,7 @@ from typing import Optional
 import asyncclick as click
 
 from aion.cli.services import validate as service
+from aion.core.utils.hints import format_hint
 from aion.core.utils.optional_deps import (
     MissingOptionalDependency,
     is_own_module,
@@ -51,8 +52,11 @@ async def validate(local: bool, version_id: Optional[str], as_json: bool) -> Non
             if not local:
                 if not api_settings.has_credentials:
                     raise click.ClickException(
-                        "Asking the platform needs AION_CLIENT_ID and AION_CLIENT_SECRET; "
-                        "set them, or pass --local to check aion.yaml only"
+                        format_hint(
+                            "Asking the platform needs AION_CLIENT_ID and AION_CLIENT_SECRET. "
+                            "Set them, or check aion.yaml only with",
+                            "aion validate --local",
+                        )
                     )
                 report.issues.extend(
                     await service.check_on_platform(manifest, behaviors, version_id=version_id)

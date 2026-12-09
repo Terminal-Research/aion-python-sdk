@@ -26,6 +26,7 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.callback_errors import reraise_callback_error
+from aion.core.utils.hints import format_hint
 from aion.core.utils.optional_deps import (
     MissingOptionalDependency,
     missing_extra_error,
@@ -508,12 +509,14 @@ def _no_mcp_library_error(
     return MissingOptionalDependency(
         f"{_FEATURE} found no MCP library that imports:\n"
         f"  langchain-mcp-adapters: {adapters_error}\n"
-        f"  langchain.mcp: {langchain_mcp_error}\n"
-        "langchain-mcp-adapters works with mcp below 2; langchain.mcp "
-        "(langchain 1.4 or later) works with mcp 2. Install the one that "
-        "matches your mcp:\n"
-        '  pip install "langchain[mcp]>=1.4"  # mcp 2\n'
-        '  pip install "mcp<2"                # mcp 1, langchain-mcp-adapters',
+        f"  langchain.mcp: {langchain_mcp_error}\n\n"
+        + format_hint(
+            "langchain-mcp-adapters works with mcp below 2; langchain.mcp "
+            "(langchain 1.4 or later) works with mcp 2. Install the one that "
+            "matches your mcp",
+            'pip install "langchain[mcp]>=1.4"  # mcp 2',
+            'pip install "mcp<2"                # mcp 1, langchain-mcp-adapters',
+        ),
         name=langchain_mcp_error.name,
     )
 

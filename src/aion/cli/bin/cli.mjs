@@ -50222,6 +50222,37 @@ function getGraphQLHttpUrl(id, origin) {
   return getGraphQLHttpUrlForBaseUrl(getControlPlaneApiBaseUrl(id, origin));
 }
 
+// src/lib/credentialHelperEnv.ts
+var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
+
+// src/lib/hints.ts
+var currentPlace = "terminal";
+function setHintPlace(place) {
+  currentPlace = place;
+}
+function formatHint(reason, commands, note) {
+  const lines = [`${reason}:`, "", ...commands.map((command) => `  ${command}`)];
+  if (note) lines.push("", note);
+  return lines.join("\n");
+}
+function hintSummary(message) {
+  const end = message.indexOf(":\n\n");
+  return end === -1 ? message : `${message.slice(0, end)}.`;
+}
+function shellCommand(npm, python, env3 = process.env) {
+  return env3[AION_CHAT_CREDENTIAL_HELPER_ENV] ? python : npm;
+}
+function signInHint(reason) {
+  return formatHint(reason, [currentPlace === "chat" ? "/login" : shellCommand("aio login", "aion chat login")]);
+}
+function workspaceHint(reason) {
+  return formatHint(reason, [currentPlace === "chat" ? "/workspace" : shellCommand("aio workspace", "aion workspace")]);
+}
+function newGuestSessionHint(reason, note) {
+  const command = currentPlace === "chat" ? "/session new <source-key>" : `${shellCommand("aio run", "aion chat run")} --new-session --url <endpoint> "your message"`;
+  return formatHint(reason, [command], note);
+}
+
 // package.json
 var package_default = {
   name: "@terminal-research/aion",
@@ -50677,7 +50708,8 @@ function parseCliArgs(argv) {
     if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
     const selector = argv[1].trim();
     if (argv.length !== 2 || !selector || selector.startsWith("-")) {
-      throw new Error("Usage: aio workspace [name-or-uuid]. Quote workspace names containing spaces.");
+      const workspace = shellCommand("aio workspace", "aion workspace");
+      throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
     }
     return { kind: "workspace", selector };
   }
@@ -54109,6 +54141,16 @@ function requestTerminalClear({
   } catch {
     return false;
   }
+}
+function chatCannotOpen(stdin, env3 = process.env) {
+  if (stdin.isTTY) {
+    return void 0;
+  }
+  const run = shellCommand("aio run", "aion chat run", env3);
+  return formatHint(
+    "The chat needs a terminal to read keys from. To send a message from a script or a pipe, use",
+    [`${run} "your message"`]
+  );
 }
 
 // src/components/ChatComposer.tsx
@@ -58096,7 +58138,7 @@ function resolveWorkspace(account, options2 = {}) {
   const workspace = account.workspaces.find((item) => item.id === account.activeWorkspaceId);
   if (workspace) return workspace;
   throw new WorkspaceSelectionError(
-    "Aion could not confirm the active workspace for this login. Use /workspace to choose an available workspace.",
+    workspaceHint("Aion could not confirm the active workspace for this login. Choose an available workspace"),
     account
   );
 }
@@ -58935,183 +58977,6 @@ function recallNextInputHistory(entries, browse, current) {
 // src/lib/accountRequests.ts
 import { createHash as createHash2 } from "crypto";
 
-// src/lib/credentialStore.ts
-import { spawn as spawn3 } from "child_process";
-var SERVICE_NAME = "aion-chat";
-var AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
-function loginInstruction() {
-  return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
-}
-function accountName(environmentId, controlPlaneOrigin) {
-  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
-  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
-}
-function originField(environmentId, origin) {
-  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
-  return normalized ? { controlPlaneOrigin: normalized } : {};
-}
-function credentialError(action, error) {
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(
-    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
-  );
-}
-async function loadKeyring() {
-  const packageName = "@napi-rs/keyring";
-  return import(packageName);
-}
-function parseCredentialHelperCommand(value) {
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch (error) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
-    );
-  }
-  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
-    throw new Error(
-      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
-    );
-  }
-  return parsed;
-}
-function parseCredentialHelperResponse(value) {
-  if (!value.trim()) {
-    return {};
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(value);
-  } catch {
-    throw new Error("Credential helper returned invalid JSON.");
-  }
-  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
-    throw new Error("Credential helper returned an invalid refreshToken value.");
-  }
-  return parsed;
-}
-var HelperCredentialStore = class {
-  command;
-  constructor(commandValue) {
-    this.command = parseCredentialHelperCommand(commandValue);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-    return response.refreshToken?.trim() || void 0;
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
-  }
-  async getAnonymousSession(sessionKey) {
-    const response = await this.request({ action: "get-session", sessionKey });
-    return typeof response.session === "string" ? response.session : void 0;
-  }
-  async setAnonymousSession(sessionKey, session) {
-    await this.request({ action: "set-session", sessionKey, session });
-  }
-  request(request) {
-    const [executable, ...args] = this.command;
-    return new Promise((resolve3, reject) => {
-      const child = spawn3(executable, args, {
-        stdio: ["pipe", "pipe", "pipe"]
-      });
-      const timer = setTimeout(() => {
-        child.kill();
-        reject(new Error("Credential helper timed out."));
-      }, 1e4);
-      child.once("error", () => clearTimeout(timer));
-      child.once("close", () => clearTimeout(timer));
-      if (!child.stdin || !child.stdout || !child.stderr) {
-        reject(new Error("Credential helper did not expose standard streams."));
-        return;
-      }
-      let stdout = "";
-      let stderr = "";
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-      });
-      child.stderr.setEncoding("utf8");
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-      child.on("error", reject);
-      child.on("close", (code) => {
-        if (code !== 0) {
-          reject(
-            new Error(
-              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
-            )
-          );
-          return;
-        }
-        try {
-          resolve3(parseCredentialHelperResponse(stdout));
-        } catch (error) {
-          reject(error);
-        }
-      });
-      child.stdin.end(JSON.stringify(request));
-    });
-  }
-};
-var KeyringCredentialStore = class {
-  async getAnonymousSession(key) {
-    const { AsyncEntry } = await loadKeyring();
-    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
-  }
-  async setAnonymousSession(key, value) {
-    const { AsyncEntry } = await loadKeyring();
-    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
-  }
-  async getRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      const token = await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).getPassword();
-      return token ?? void 0;
-    } catch (error) {
-      throw credentialError("read", error);
-    }
-  }
-  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
-        refreshToken
-      );
-    } catch (error) {
-      throw credentialError("store", error);
-    }
-  }
-  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
-    try {
-      const { AsyncEntry } = await loadKeyring();
-      await new AsyncEntry(
-        SERVICE_NAME,
-        accountName(environmentId, controlPlaneOrigin)
-      ).deletePassword();
-    } catch (error) {
-      throw credentialError("delete", error);
-    }
-  }
-};
-var keyringCredentialStore = new KeyringCredentialStore();
-function createDefaultCredentialStore(env3 = process.env) {
-  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
-  if (helperCommand) {
-    return new HelperCredentialStore(helperCommand);
-  }
-  return keyringCredentialStore;
-}
-var defaultCredentialStore = createDefaultCredentialStore();
-
 // src/lib/sessionLogger.ts
 var import_pino = __toESM(require_pino(), 1);
 import { randomUUID as randomUUID3 } from "crypto";
@@ -59405,7 +59270,7 @@ async function executeGraphQL(options2) {
 
 // src/lib/accountRequests.ts
 var AccountSessionError = class extends Error {
-  constructor(message = `Your Aion session has ended. ${loginInstruction()} to reconnect.`, options2) {
+  constructor(message = signInHint("Your Aion session has ended. Sign in again to reconnect"), options2) {
     super(message, options2);
     this.name = "AccountSessionError";
   }
@@ -59600,6 +59465,179 @@ async function fetchCliAuthConfig(environmentId, fetchImpl = fetch, controlPlane
   return parseCliAuthConfig(await response.json());
 }
 
+// src/lib/credentialStore.ts
+import { spawn as spawn3 } from "child_process";
+var SERVICE_NAME = "aion-chat";
+function accountName(environmentId, controlPlaneOrigin) {
+  const origin = normalizeControlPlaneOrigin(environmentId, controlPlaneOrigin);
+  return `${environmentId}:user${origin ? `:${encodeURIComponent(origin)}` : ""}`;
+}
+function originField(environmentId, origin) {
+  const normalized = normalizeControlPlaneOrigin(environmentId, origin);
+  return normalized ? { controlPlaneOrigin: normalized } : {};
+}
+function credentialError(action, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `Unable to ${action} Aion login credentials from the operating system keychain: ${message}`
+  );
+}
+async function loadKeyring() {
+  const packageName = "@napi-rs/keyring";
+  return import(packageName);
+}
+function parseCredentialHelperCommand(value) {
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a JSON-encoded argv array.`
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((item) => typeof item === "string" && item.length > 0)) {
+    throw new Error(
+      `${AION_CHAT_CREDENTIAL_HELPER_ENV} must be a non-empty JSON array of strings.`
+    );
+  }
+  return parsed;
+}
+function parseCredentialHelperResponse(value) {
+  if (!value.trim()) {
+    return {};
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error("Credential helper returned invalid JSON.");
+  }
+  if (parsed.refreshToken !== void 0 && parsed.refreshToken !== null && typeof parsed.refreshToken !== "string") {
+    throw new Error("Credential helper returned an invalid refreshToken value.");
+  }
+  return parsed;
+}
+var HelperCredentialStore = class {
+  command;
+  constructor(commandValue) {
+    this.command = parseCredentialHelperCommand(commandValue);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    const response = await this.request({ action: "get", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+    return response.refreshToken?.trim() || void 0;
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    await this.request({ action: "set", environmentId, refreshToken, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    await this.request({ action: "delete", environmentId, ...originField(environmentId, controlPlaneOrigin) });
+  }
+  async getAnonymousSession(sessionKey) {
+    const response = await this.request({ action: "get-session", sessionKey });
+    return typeof response.session === "string" ? response.session : void 0;
+  }
+  async setAnonymousSession(sessionKey, session) {
+    await this.request({ action: "set-session", sessionKey, session });
+  }
+  request(request) {
+    const [executable, ...args] = this.command;
+    return new Promise((resolve3, reject) => {
+      const child = spawn3(executable, args, {
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(new Error("Credential helper timed out."));
+      }, 1e4);
+      child.once("error", () => clearTimeout(timer));
+      child.once("close", () => clearTimeout(timer));
+      if (!child.stdin || !child.stdout || !child.stderr) {
+        reject(new Error("Credential helper did not expose standard streams."));
+        return;
+      }
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) {
+          reject(
+            new Error(
+              stderr.trim() || `Credential helper exited with status ${code ?? "unknown"}.`
+            )
+          );
+          return;
+        }
+        try {
+          resolve3(parseCredentialHelperResponse(stdout));
+        } catch (error) {
+          reject(error);
+        }
+      });
+      child.stdin.end(JSON.stringify(request));
+    });
+  }
+};
+var KeyringCredentialStore = class {
+  async getAnonymousSession(key) {
+    const { AsyncEntry } = await loadKeyring();
+    return await new AsyncEntry(SERVICE_NAME, key).getPassword() ?? void 0;
+  }
+  async setAnonymousSession(key, value) {
+    const { AsyncEntry } = await loadKeyring();
+    await new AsyncEntry(SERVICE_NAME, key).setPassword(value);
+  }
+  async getRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      const token = await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).getPassword();
+      return token ?? void 0;
+    } catch (error) {
+      throw credentialError("read", error);
+    }
+  }
+  async setRefreshToken(environmentId, refreshToken, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(SERVICE_NAME, accountName(environmentId, controlPlaneOrigin)).setPassword(
+        refreshToken
+      );
+    } catch (error) {
+      throw credentialError("store", error);
+    }
+  }
+  async deleteRefreshToken(environmentId, controlPlaneOrigin) {
+    try {
+      const { AsyncEntry } = await loadKeyring();
+      await new AsyncEntry(
+        SERVICE_NAME,
+        accountName(environmentId, controlPlaneOrigin)
+      ).deletePassword();
+    } catch (error) {
+      throw credentialError("delete", error);
+    }
+  }
+};
+var keyringCredentialStore = new KeyringCredentialStore();
+function createDefaultCredentialStore(env3 = process.env) {
+  const helperCommand = env3[AION_CHAT_CREDENTIAL_HELPER_ENV];
+  if (helperCommand) {
+    return new HelperCredentialStore(helperCommand);
+  }
+  return keyringCredentialStore;
+}
+var defaultCredentialStore = createDefaultCredentialStore();
+
 // src/lib/workosSessionState.ts
 var import_proper_lockfile = __toESM(require_proper_lockfile(), 1);
 import { createHash as createHash3, randomUUID as randomUUID4 } from "crypto";
@@ -59635,7 +59673,7 @@ async function withWorkOSSessionState(profile, work) {
           };
         } catch (error) {
           if (error.code === "ENOENT") return { loginId: tokenHash };
-          throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
+          throw new Error(signInHint("Could not read the saved workspace for this session. Sign in again"), { cause: error });
         }
       },
       async save(token, workspaceScope, organizationId, previous) {
@@ -59814,7 +59852,7 @@ async function pollForToken(config, deviceCode, expiresInSeconds, initialInterva
 }
 async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
   if (!config.workos.supportsDirectRefresh) {
-    throw new AccountSessionError(`This sign-in cannot be renewed automatically. ${loginInstruction()} to reconnect.`);
+    throw new AccountSessionError(signInHint("This sign-in cannot be renewed automatically. Sign in again to reconnect"));
   }
   const response = await postForm(
     config.workos.refreshTokenUrl,
@@ -59836,7 +59874,7 @@ async function refreshSession(config, refreshToken, fetchImpl, organizationId) {
         throw new AccountSessionError();
       }
       if (response.status === 400 || response.status === 403) {
-        throw new AccountSessionError(organizationId ? `WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.` : `The sign-in service rejected this login (HTTP ${response.status}). ${loginInstruction()} to reconnect.`);
+        throw new AccountSessionError(organizationId ? signInHint("WorkOS could not authorize that workspace for this session. Sign in again and choose the workspace during sign-in") : signInHint(`The sign-in service rejected this login (HTTP ${response.status}). Sign in again to reconnect`));
       }
     }
     throw new AccountSessionError(`The sign-in service could not refresh the session (HTTP ${response.status}). Try again.`);
@@ -59904,7 +59942,7 @@ async function withStoredWorkOSLogin(environmentId, options2, use16) {
     async function renewCurrent() {
       const next = await rotate(pin, pin);
       if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
-        throw new AccountSessionError(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
+        throw new AccountSessionError(signInHint("WorkOS returned a different workspace for this login. Sign in again"));
       }
       return cacheAccessToken(profile, next, loginId);
     }
@@ -60254,7 +60292,7 @@ async function loginWorkspaces(environmentId, selector, options2 = {}) {
     });
     return activeAccount;
   });
-  if (!result) throw new Error(`${loginInstruction()} before choosing a workspace.`);
+  if (!result) throw new Error(signInHint("Sign in before choosing a workspace"));
   return result;
 }
 async function runWorkspaceCommand(selector, settingsPath, auth = {}) {
@@ -60300,7 +60338,7 @@ var MANIFEST_PATH = "/.well-known/manifest.json";
 var AGENT_CARD_PATH3 = "/.well-known/agent-card.json";
 var AGENT_PROXY_PREFIX = "/agents/";
 var REGISTRY_LOGIN_REQUIRED_MESSAGE = "/login to authenticate.";
-var REGISTRY_AUTH_FAILED_MESSAGE = "Authentication failed. Run /login to sign in again.";
+var registryAuthFailedMessage = () => signInHint("Authentication failed. Sign in again");
 var REGISTRY_CONTROL_PLANE_UNAVAILABLE_MESSAGE = "Aion Control Plane did not respond.";
 var REGISTRY_UNEXPECTED_ERROR_MESSAGE = "Unexpected error.";
 function trimTrailingSlash(value) {
@@ -60566,7 +60604,7 @@ function registryDiscoveryErrorMessage(error) {
   if (error instanceof AccountSessionError || error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
   const message = error instanceof Error ? error.message : String(error);
   if (/workos|token|auth|login|credential|jwt|expired|unauthorized|forbidden/iu.test(message)) {
-    return REGISTRY_AUTH_FAILED_MESSAGE;
+    return registryAuthFailedMessage();
   }
   if (error instanceof TypeError || error instanceof SyntaxError || /graphql|current user|fetch|network|http request|failed to fetch|response|json/iu.test(
     message
@@ -60621,7 +60659,7 @@ async function discoverRegistrySource(source, fetchImpl, now, options2) {
       sourceKey: source.sourceKey,
       error: error2
     });
-    return registryUnavailableResult(source, now, error2 instanceof AccountSessionError ? error2.message : REGISTRY_AUTH_FAILED_MESSAGE);
+    return registryUnavailableResult(source, now, error2 instanceof AccountSessionError ? error2.message : registryAuthFailedMessage());
   }
   if (!accessToken || !options2) {
     options2?.logger?.warn("registry.auth.token_missing", {
@@ -61396,7 +61434,7 @@ async function startPushNotificationServer(receiverUrl, onEvent) {
 var GUEST_HISTORY_WARNING = "A new guest session will not have access to the previous session's conversations.";
 var GuestSessionError = class extends Error {
   constructor(reason) {
-    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
+    super(reason === "temporary" ? "Guest session temporarily unavailable. Retry later; your identity has not been replaced." : newGuestSessionHint(`Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Start a new one`, GUEST_HISTORY_WARNING));
     this.reason = reason;
     this.name = "GuestSessionError";
   }
@@ -61672,7 +61710,7 @@ var SourceCredentials = class {
       if (this.isRegistry(source)) {
         const token = await this.options.accountToken();
         lifetime.throwIfAborted();
-        if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
+        if (!token) throw new Error(signInHint("This registry requires an account. Sign in"));
         const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin && getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
         if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
           throw new Error("The login workspace changed. Select the workspace again before messaging this agent.");
@@ -61718,7 +61756,7 @@ var SourceCredentials = class {
           guest.reject();
           await guest.token();
         }
-        throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
+        throw new Error(signInHint("Authentication failed. Sign in again, or check the source's explicit credentials"));
       }
       return response;
     };
@@ -61894,7 +61932,7 @@ function parseExactSlashCommand(value) {
   if (command === "/environment" || command === "/env") {
     if (!environmentId) return { kind: "environment" };
     if (!isAionEnvironmentId(environmentId) || trailing) {
-      return { kind: "invalid", message: "Use /env <production|staging|development> [development-api-origin]." };
+      return { kind: "invalid", message: formatHint("Choose an environment", ["/env production", "/env staging", "/env development [development-api-origin]"]) };
     }
     try {
       return {
@@ -62375,7 +62413,7 @@ function ChatApp({ options: options2 }) {
         disconnectWorkspace();
         setDiscoveredAgents([]);
         setRegistrySelection(void 0);
-        appendNotification("The active login changed during agent discovery. Use /workspace to reconnect.");
+        appendNotification(formatHint("The active login changed during agent discovery. Reconnect with", ["/workspace"]));
         return void 0;
       }
       const switchingScope = !!(workspaceChange || registrySelection) && !sameRegistryWorkspace(workspaceChange?.confirmed ?? registrySelection, discovery.registry);
@@ -62445,7 +62483,7 @@ function ChatApp({ options: options2 }) {
         setWorkspaceConnectionNonce((value) => value + 1);
       }
       if (discovery.registry && !discovery.agents.some((agent) => agent.registry) && !discovery.errors.some((error) => error.source.type === "registry")) {
-        appendNotification(`No agents are available in workspace "${discovery.registry.workspace.name}". Use /workspace to choose another.`);
+        appendNotification(formatHint(`No agents are available in workspace "${discovery.registry.workspace.name}". Choose another workspace`, ["/workspace"]));
       }
       if (nextSelected) {
         setSelectedAgentKey(nextSelected.agentKey);
@@ -62948,7 +62986,7 @@ ${JSON.stringify(
     }
     if (command.id === "session") {
       resetSlashSelection();
-      appendSystem("Use /session retry <source-key> or /session new <source-key>. " + GUEST_HISTORY_WARNING);
+      appendSystem(formatHint("Retry a source's guest session or start a new one", ["/session retry <source-key>", "/session new <source-key>"], GUEST_HISTORY_WARNING));
       return;
     }
     if (command.id === "exit") {
@@ -62977,7 +63015,7 @@ ${JSON.stringify(
     };
     const timer = setTimeout(() => {
       operation.cancel();
-      appendNotification("Workspace selection timed out. Please try /workspace again.");
+      appendNotification(formatHint("Workspace selection timed out. Try again", ["/workspace"]));
     }, 3e4);
     operation.signal.addEventListener("abort", finish, { once: true });
     return { operation, finish };
@@ -63254,7 +63292,7 @@ Available environments: ${AION_ENVIRONMENT_IDS.join(", ")}`
     if (command.kind === "session") {
       const source = command.sourceKey ? agentSources[command.sourceKey] : selectedAgent?.source;
       if (!source) {
-        appendSystem("Choose a source with /session new <source-key> or /session retry <source-key>. Use /sources to list keys.");
+        appendSystem([formatHint("Choose a source for the session", ["/session new <source-key>", "/session retry <source-key>"]), formatHint("List the source keys with", ["/sources"])].join("\n\n"));
         return true;
       }
       if (command.action === "new") {
@@ -64070,7 +64108,7 @@ function formatSourceStatuses(discovery) {
   return discovery.sources.map((source) => {
     const error = errorsBySourceKey.get(source.sourceKey);
     if (error) {
-      return `${source.description}: unavailable (${error.error ?? source.lastError ?? "unknown error"})`;
+      return `${source.description}: unavailable (${hintSummary(error.error ?? source.lastError ?? "unknown error")})`;
     }
     const agentCount = agentCountsBySourceKey.get(source.sourceKey) ?? 0;
     const status = source.status === "unchecked" && agentCount > 0 ? "available" : source.status ?? "unknown";
@@ -65182,7 +65220,7 @@ async function connectCatalog() {
     return new SkillCatalog(origin, apiKey, digest2(Buffer.from(apiKey)));
   }
   const token = await getStoredAccessToken(env3, { controlPlaneOrigin: config.controlPlaneOrigin });
-  if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
+  if (!token) throw new Error(signInHint("Sign in before installing or updating skills"));
   const requests = new AccountRequests(token, (rejectedAccessToken) => getStoredAccessToken(
     env3,
     { controlPlaneOrigin: config.controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }
@@ -67068,7 +67106,7 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
   const [action, ...rest] = argv;
   if (!action || action === "--help" || action === "-h") return uploadHelp(command);
-  if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
+  if (action !== "upload") throw new Error(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
   const { values, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
     "file-name": { type: "string" },
     "media-type": { type: "string" },
@@ -67100,7 +67138,7 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
   const origin = getControlPlaneApiBaseUrl(environmentId, controlPlaneOrigin);
   const token = await getStoredAccessToken(environmentId, { controlPlaneOrigin });
-  if (!token) throw new Error(`${loginInstruction()} before uploading a file.`);
+  if (!token) throw new Error(signInHint("Sign in before uploading a file"));
   const requests = new AccountRequests(token, (rejectedAccessToken) => getStoredAccessToken(
     environmentId,
     { controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }
@@ -67189,27 +67227,29 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   ].join("\n");
 }
 
+// src/lib/loginOutput.ts
+function loginTarget(environmentId, controlPlaneOrigin) {
+  return controlPlaneOrigin ?? getWebAppBaseUrl(environmentId);
+}
+function browserPageMessage(page, url, opened) {
+  return opened ? formatHint(`Opening ${page} in your browser. If it did not open, go to`, [url]) : formatHint(`Open ${page} in your browser`, [url]);
+}
+
 // src/cli.tsx
 var import_jsx_runtime12 = __toESM(require_jsx_runtime(), 1);
 async function runLoginCommand() {
   const { settings } = loadChatSettings();
   const environmentId = settings.selectedEnvironment;
   const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
-  process.stdout.write(`Starting Aion login for ${environmentId}...
+  process.stdout.write(`Signing in to ${loginTarget(environmentId, controlPlaneOrigin)}...
 `);
   const session = await loginWithWorkOS(environmentId, {
     onDeviceAuthorization: async (prompt) => {
       const url = prompt.verificationUriComplete ?? prompt.verificationUri;
-      if (await openUrlInDefaultBrowser(url)) {
-        process.stdout.write("Opening login screen in default browser.\n");
-        process.stdout.write(`Code: ${prompt.userCode}
-`);
-        return;
-      }
-      process.stdout.write(`Open this URL to continue login:
-${url}
-`);
-      process.stdout.write(`Code: ${prompt.userCode}
+      const opened = await openUrlInDefaultBrowser(url);
+      process.stdout.write(`${browserPageMessage("the sign-in page", url, opened)}
+
+Code: ${prompt.userCode}
 `);
     },
     onPending: () => {
@@ -67228,14 +67268,10 @@ Polling slowed to every ${intervalSeconds}s.
   });
   if (postAuthPath) {
     const postAuthUrl = buildWebAppRouteUrl(environmentId, postAuthPath);
-    if (await openUrlInDefaultBrowser(postAuthUrl)) {
-      process.stdout.write("\nOpening Aion app in default browser.\n");
-    } else {
-      process.stdout.write(`
-Open this URL to continue:
-${postAuthUrl}
+    const opened = await openUrlInDefaultBrowser(postAuthUrl);
+    process.stdout.write(`
+${browserPageMessage("the Aion app", postAuthUrl, opened)}
 `);
-    }
   }
   if (workspace) {
     const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, workspace));
@@ -67344,9 +67380,14 @@ async function main() {
       await runHeadlessCommand(command.options);
       return;
     }
+    const cannotOpen = chatCannotOpen(process.stdin);
+    if (cannotOpen) {
+      throw new Error(cannotOpen);
+    }
     if (!await continueAfterUpdateCheck()) {
       return;
     }
+    setHintPlace("chat");
     render_default(/* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ChatApp, { options: command.options }), {
       exitOnCtrlC: false
     });

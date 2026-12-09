@@ -171,6 +171,7 @@ import { isTerminal, requestTerminalClear, terminalColumns } from "./lib/termina
 import { getStoredAccessToken, loginWithWorkOS } from "./lib/workosAuth.js";
 import { SourceCredentials } from "./lib/sourceCredentials.js";
 import { GUEST_HISTORY_WARNING } from "./lib/anonymousSession.js";
+import { formatHint } from "./lib/hints.js";
 
 const NO_AGENT_MESSAGE_NOTICE = "Task completed with no agent message.";
 const NOTIFICATION_TTL_MS = 12_000;
@@ -387,7 +388,7 @@ function parseExactSlashCommand(value: string): ExactSlashCommand | undefined {
 	if (command === "/environment" || command === "/env") {
 		if (!environmentId) return { kind: "environment" };
 		if (!isAionEnvironmentId(environmentId) || trailing) {
-			return { kind: "invalid", message: "Use /env <production|staging|development> [development-api-origin]." };
+			return { kind: "invalid", message: formatHint("Choose an environment", ["/env production", "/env staging", "/env development [development-api-origin]"]) };
 		}
 		try {
 			return { kind: "environment", environmentId,
@@ -923,7 +924,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				disconnectWorkspace();
 				setDiscoveredAgents([]);
 				setRegistrySelection(undefined);
-				appendNotification("The active login changed during agent discovery. Use /workspace to reconnect.");
+				appendNotification(formatHint("The active login changed during agent discovery. Reconnect with", ["/workspace"]));
 				return undefined;
 			}
 			const switchingScope = !!(workspaceChange || registrySelection) &&
@@ -1008,7 +1009,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 				setWorkspaceConnectionNonce((value) => value + 1);
 			}
 			if (discovery.registry && !discovery.agents.some((agent) => agent.registry) && !discovery.errors.some((error) => error.source.type === "registry")) {
-				appendNotification(`No agents are available in workspace "${discovery.registry.workspace.name}". Use /workspace to choose another.`);
+				appendNotification(formatHint(`No agents are available in workspace "${discovery.registry.workspace.name}". Choose another workspace`, ["/workspace"]));
 			}
 			if (nextSelected) {
 				setSelectedAgentKey(nextSelected.agentKey);
@@ -1588,7 +1589,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		}
 		if (command.id === "session") {
 			resetSlashSelection();
-			appendSystem("Use /session retry <source-key> or /session new <source-key>. " + GUEST_HISTORY_WARNING);
+			appendSystem(formatHint("Retry a source's guest session or start a new one", ["/session retry <source-key>", "/session new <source-key>"], GUEST_HISTORY_WARNING));
 			return;
 		}
 
@@ -1617,7 +1618,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		};
 		const timer = setTimeout(() => {
 			operation.cancel();
-			appendNotification("Workspace selection timed out. Please try /workspace again.");
+			appendNotification(formatHint("Workspace selection timed out. Try again", ["/workspace"]));
 		}, 30_000);
 		operation.signal.addEventListener("abort", finish, { once: true });
 		return { operation, finish };
@@ -1889,7 +1890,7 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 		if (command.kind === "session") {
 			const source = command.sourceKey ? agentSources[command.sourceKey] : selectedAgent?.source;
 			if (!source) {
-				appendSystem("Choose a source with /session new <source-key> or /session retry <source-key>. Use /sources to list keys.");
+				appendSystem([formatHint("Choose a source for the session", ["/session new <source-key>", "/session retry <source-key>"]), formatHint("List the source keys with", ["/sources"])].join("\n\n"));
 				return true;
 			}
 			if (command.action === "new") {

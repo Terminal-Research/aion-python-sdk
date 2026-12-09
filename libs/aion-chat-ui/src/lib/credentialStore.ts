@@ -5,22 +5,9 @@ import type { AnonymousSessionStore } from "./anonymousSession.js";
 
 const SERVICE_NAME = "aion-chat";
 
-/**
- * JSON-encoded argv for the Python credential helper used by `aion chat`.
- *
- * Direct npm/npx chat launches leave this unset and use the installed Node
- * keyring package. The Python launcher sets it so the bundled Node UI can
- * delegate WorkOS refresh-token reads and writes to Python `keyring`, avoiding
- * npm-native keyring artifacts inside the Python package. The helper owns a
- * separate Python keyring service, so it does not reuse or mutate credentials
- * created by direct npm/npx launches.
- */
-export const AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER";
+export { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./credentialHelperEnv.js";
+import { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./credentialHelperEnv.js";
 
-/** Direct the user to the sign-in flow that owns this launcher's credentials. */
-export function loginInstruction(): string {
-	return process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "Open aion chat and enter /login" : "Run aio login";
-}
 
 export interface CredentialStore {
 	getRefreshToken(environmentId: AionEnvironmentId, controlPlaneOrigin?: string): Promise<string | undefined>;

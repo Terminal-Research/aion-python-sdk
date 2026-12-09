@@ -1,3 +1,5 @@
+import { newGuestSessionHint } from "./hints.js";
+
 /** Persistent guest credentials are separate from account refresh tokens. */
 export interface AnonymousSessionStore {
 	getAnonymousSession(key: string): Promise<string | undefined>;
@@ -25,7 +27,7 @@ export class GuestSessionError extends Error {
 	constructor(readonly reason: "expired" | "rejected" | "temporary") {
 		super(reason === "temporary"
 			? "Guest session temporarily unavailable. Retry later; your identity has not been replaced."
-			: `Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Use /session new <source-key> (or --new-session with --url). ${GUEST_HISTORY_WARNING}`);
+			: newGuestSessionHint(`Your guest session has ${reason === "expired" ? "expired" : "been rejected"}. Start a new one`, GUEST_HISTORY_WARNING));
 		this.name = "GuestSessionError";
 	}
 }

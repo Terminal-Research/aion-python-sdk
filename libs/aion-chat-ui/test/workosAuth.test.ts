@@ -131,8 +131,8 @@ describe("getStoredAccessToken", () => {
 	});
 
 	it.each([
-		[400, "invalid_grant", "Run aio login"],
-		[403, "access_denied", "Run aio login"],
+		[400, "invalid_grant", "\n\n  aio login"],
+		[403, "access_denied", "\n\n  aio login"],
 		[400, "temporarily_unavailable", "Try again"],
 		[503, "temporarily_unavailable", "HTTP 503"]
 	] as const)("explains refresh failure %i without changing the saved credential", async (status, code, message) => {

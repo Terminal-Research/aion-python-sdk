@@ -4,6 +4,7 @@ import {
 	isAionEnvironmentId,
 	getControlPlaneApiBaseUrl
 } from "./lib/environment.js";
+import { formatHint, shellCommand } from "./lib/hints.js";
 import {
 	type RequestMode,
 	type ResponseMode
@@ -423,7 +424,8 @@ export function parseCliArgs(argv: string[]): CliCommand {
 		if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
 		const selector = argv[1].trim();
 		if (argv.length !== 2 || !selector || selector.startsWith("-")) {
-			throw new Error('Usage: aio workspace [name-or-uuid]. Quote workspace names containing spaces.');
+			const workspace = shellCommand("aio workspace", "aion workspace");
+			throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
 		}
 		return { kind: "workspace", selector };
 	}
