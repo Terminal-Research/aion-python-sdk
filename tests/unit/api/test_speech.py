@@ -110,3 +110,49 @@ def test_transcription_does_not_retry_ambiguous_provider_failure():
         with pytest.raises(InternalServerError):
             speech.transcribe_audio(client, MODEL, file_id="test-file")
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_synthesis_preserves_format_and_can_close_early(asynchronous):
+    requests = []
+
+    class Body(httpx.SyncByteStream, httpx.AsyncByteStream):
+        closed = False
+        def __iter__(self):
+            yield b"first"
+            yield b"second"
+        async def __aiter__(self):
+            for part in self:
+                yield part
+        def close(self):
+            self.closed = True
+        async def aclose(self):
+            self.close()
+
+    bodies = []
+    def handler(request):
+        data = json.loads(request.content)
+        requests.append(data)
+        assert request.url.path == "/v1/audio/speech"
+        assert request.headers["Aion-Usage-Attribution"] == "request-scope"
+        body = Body()
+        bodies.append(body)
+        mime = "audio/mpeg" if data.get("response_format") == "mp3" else "audio/pcm"
+        return httpx.Response(200, headers={"content-type": mime}, stream=body)
+
+    options = [{}, {"voice": "george", "response_format": "mp3"}]
+    if asynchronous:
+        async with async_client(handler) as client:
+            for option in options:
+                async with speech.synthesize_speech_async(client, MODEL, "Exact text.", **option) as stream:
+                    assert stream.content_type == ("audio/mpeg" if option else "audio/pcm")
+                    assert await anext(stream.chunks) == b"first"
+    else:
+        with http_client(handler) as client:
+            for option in options:
+                with speech.synthesize_speech(client, MODEL, "Exact text.", **option) as stream:
+                    assert stream.content_type == ("audio/mpeg" if option else "audio/pcm")
+                    assert next(stream.chunks) == b"first"
+    assert requests == [{"input": "Exact text.", "model": MODEL, **option} for option in options]
+    assert all(b.closed for b in bodies)

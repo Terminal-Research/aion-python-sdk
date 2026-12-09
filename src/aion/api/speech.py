@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from typing import Any, BinaryIO, Literal, NotRequired, TypedDict, cast
 from uuid import UUID
 from urllib.parse import quote
 
-from openai import AsyncOpenAI, OpenAI
+from openai import AsyncOpenAI, OpenAI, omit
 
 from .callback_errors import reraise_callback_error
 from .model_service_client import aion_model_request_headers
@@ -178,6 +180,69 @@ async def transcribe_audio_async(
                              response_format, timestamp_granularities, language)
     try:
         return cast(Transcript, await client.with_options(max_retries=0).post("/audio/transcriptions", **options))
+    except Exception as exc:
+        reraise_callback_error(exc)
+        raise
+
+
+@dataclass(frozen=True)
+class SpeechStream:
+    """The provider media type and a single-pass iterator of encoded audio bytes."""
+
+    content_type: str
+    chunks: Iterator[bytes]
+
+
+@dataclass(frozen=True)
+class AsyncSpeechStream:
+    """The provider media type and an asynchronous iterator of encoded audio bytes."""
+
+    content_type: str
+    chunks: AsyncIterator[bytes]
+
+
+@contextmanager
+def synthesize_speech(
+    client: OpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None,
+) -> Iterator[SpeechStream]:
+    """Open a binary speech stream. Exit the context to release a partially consumed response.
+
+    Supply a voice listed by get_speech_model unless the endpoint permits omission.
+    Omit response_format for the provider default or pass mp3 for an encoded file.
+    Audio is never written to Aion Files or buffered in full by this helper.
+    """
+    try:
+        with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
+            model=model, input=text, voice=cast(Any, voice if voice is not None else omit),
+            response_format=cast(Any, response_format if response_format is not None else omit),
+            extra_headers=aion_model_request_headers(),
+        ) as response:
+            media_type = response.headers.get("content-type", "")
+            if not media_type.lower().startswith("audio/"):
+                raise ValueError("The speech endpoint returned an unexpected media type")
+            yield SpeechStream(media_type, response.iter_bytes())
+    except Exception as exc:
+        reraise_callback_error(exc)
+        raise
+
+
+@asynccontextmanager
+async def synthesize_speech_async(
+    client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None,
+) -> AsyncIterator[AsyncSpeechStream]:
+    """Open a binary speech stream asynchronously. Exiting the context closes the response."""
+    try:
+        async with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
+            model=model, input=text, voice=cast(Any, voice if voice is not None else omit),
+            response_format=cast(Any, response_format if response_format is not None else omit),
+            extra_headers=aion_model_request_headers(),
+        ) as response:
+            media_type = response.headers.get("content-type", "")
+            if not media_type.lower().startswith("audio/"):
+                raise ValueError("The speech endpoint returned an unexpected media type")
+            yield AsyncSpeechStream(media_type, response.iter_bytes())
     except Exception as exc:
         reraise_callback_error(exc)
         raise

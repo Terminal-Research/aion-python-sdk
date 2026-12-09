@@ -30,6 +30,8 @@ Use `list_transcription_models`, `list_speech_models`, and `get_speech_model` wi
 
 Use `transcribe_audio` for local WAV or MP3 input, or pass a readable Aion file ID and an optional version ID. Request word or segment timing on a model that supports it.
 
+Use `with synthesize_speech(client, model, text, voice=voice) as audio` and write `audio.chunks` to the destination. All speech helpers have async variants in `aion.api.speech`.
+
 ## 🚀 Getting started
 
 ### Prerequisites

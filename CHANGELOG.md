@@ -8,6 +8,8 @@
 
 ### Features
 
+* **models:** stream synthesized speech with its media type and close the response on early exit
+
 * **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings
 
 * **models:** discover transcription and synthesis models, provider formats, and voice IDs
