@@ -181,7 +181,7 @@ poetry run aion chat \
 ```
 
 **Sign-in:**
-`aion chat login` signs in to Aion in the browser; `aion chat login --env staging` selects that environment first.
+`aion chat login` signs in to Aion in the browser; with `--env` it selects that environment first.
 `/login` inside the chat signs in to the same login. Hosted chat, `aion chat run`, `aion workspace`, file uploads and
 signed-in Skills requests use it; `aion serve`, `aion validate` and `aion logs` use `AION_CLIENT_ID` and
 `AION_CLIENT_SECRET` instead.
