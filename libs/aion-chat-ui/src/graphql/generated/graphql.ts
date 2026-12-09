@@ -29,7 +29,8 @@ export type EndpointTypeGQL =
   | 'Telegram'
   | 'TelegramBot'
   | 'Twitter'
-  | 'Voice';
+  | 'Voice'
+  | 'Webhook';
 
 export type OrganizationTypeGQL =
   /** Administrative organization reserved for Aion system operations */

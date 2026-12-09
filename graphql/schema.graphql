@@ -1,6 +1,7 @@
-"Describes API authentication requirements."
-directive @auth("which authenticated subjects have access"
-subjectType: String, "which roles have access"
+"Requires authentication. Omit both subject arguments to allow any authenticated caller admitted to this operation."
+directive @auth("One allowed subject name."
+subjectType: String, "Any listed subject may call this field. Use this argument on its own for fields shared by multiple subjects."
+subjectTypes: [SubjectType!], "Role metadata for this operation."
 roles: [String]) on QUERY | MUTATION | FIELD_DEFINITION
 "Marks a fragment as being optionally deferrable. Allowing the backend to split the query and return non-deferred parts first. This implicitly uses a streaming transport protocol which requires client support."
 directive @defer(if: Boolean, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
@@ -58,6 +59,13 @@ enum CapabilityKind {
 enum SkillSharingScope {
   Aion
   Organization
+}
+
+enum SubjectType {
+  AgentIdentityClient
+  AnonymousSession
+  User
+  Version
 }
 
 "JSON-RPC request envelope for agent-to-agent workflows"
@@ -324,9 +332,9 @@ type LogEvent {
 
 type Mutations {
   "Registers behavior metadata for a deployment version. Runtime metadata is resolved according to the deployment type."
-  registerVersion("Identifier of the version being registered. This is required when authenticating as a User. When authenticating as a Version, this query will only register the Version connected to your credentials." versionId: ID, "Startup attempt claimed by a hosted runtime. This identifies the caller attempt; the control plane independently verifies runtime responses before accepting strict lifecycle registration." runtimeAttemptId: ID): [AgentBehavior!]
+  registerVersion("Identifier of the version being registered. This is required when authenticating as a User. When authenticating as a Version, this query will only register the Version connected to your credentials." versionId: ID, "Startup attempt claimed by a hosted runtime. This identifies the caller attempt; the control plane independently verifies runtime responses before accepting strict lifecycle registration." runtimeAttemptId: ID): [AgentBehavior!] @auth(subjectTypes: [User, Version])
   "Record a completed skill installation, including an idempotent retry."
-  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean
+  reportSkillInstallation("Installed skill." skillId: ID!, "Installed immutable release." releaseId: ID!, "Stable identifier for this installation and its retries." operationId: ID!, "Original time the installation completed." occurredAt: OffsetDateTime!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): Boolean @auth(subjectTypes: [User, Version, AgentIdentityClient])
 }
 
 type PromptTokensDetails {
@@ -387,15 +395,15 @@ Removing only `default: []` from `page_scopes` returns this issue.
 ]}
 ```
 """
-  validateAgentRegistration("JSON published at /.well-known/manifest.json." manifest: Json!, "Object keyed by agent identifier in manifest.endpoints. Each entry contains an agentCard and an optional configuration document." behaviors: Json!, "Version whose registered Behaviors to compare. Omit for a first deployment." versionId: ID): AgentRegistrationValidation
+  validateAgentRegistration("JSON published at /.well-known/manifest.json." manifest: Json!, "Object keyed by agent identifier in manifest.endpoints. Each entry contains an agentCard and an optional configuration document." behaviors: Json!, "Version whose registered Behaviors to compare. Omit for a first deployment." versionId: ID): AgentRegistrationValidation @auth(subjectTypes: [User, Version])
   "Find writable file replacements or the destination of an upload retry."
-  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions
+  fileUploadOptions("Active workspace in which the upload will occur." organizationId: ID!, "Workspace-relative path, including the filename." fileName: String!, "Agent artifact owner. Omit for an organization artifact." agentIdentityId: ID, "Original upload operation ID, when retrying." operationId: ID, "Continuation token returned by the preceding page." pageToken: String, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): FileUploadOptions @auth(subjectTypes: [User, Version, AgentIdentityClient])
   "Resolve an exact skill name for installation in the authenticated workspace."
-  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL
+  installableSkillMatches("Exact canonical or display name, ignoring case." name: String!, "Number of matches to skip. Defaults to zero." offset: Int, "Maximum matches to return, from 1 to 100. Defaults to 25." limit: Int, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogPageGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
   "Read the installable head of a skill by ID."
-  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL
+  installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
   "Read the pinned manifest for an eligible skill installation."
-  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL
+  installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
 }
 
 "Catalog metadata visible in the selected workspace."
@@ -510,7 +518,7 @@ type SkillWithdrawalGQL {
 
 type Subscriptions {
   "Executes an agent-to-agent JSON-RPC request and streams the responses."
-  a2aRpc("JSON-RPC request body" request: A2AJsonRpcRequestGQLInput!, "A2A capability subject" target: CapabilitySubjectGQLInput!, "Service parameters associated with the request" serviceParameters: A2AServiceParametersGQLInput, "Optional Aion resource URI selecting the effective principal. Supported forms include aion://agent/environment/{id}, aion://agent/identity/{id}, and aion://agent/identity/name/{name}. When omitted, the authenticated subject is used." principal: String): A2AJsonRpcResponseGQL
+  a2aRpc("JSON-RPC request body" request: A2AJsonRpcRequestGQLInput!, "A2A capability subject" target: CapabilitySubjectGQLInput!, "Service parameters associated with the request" serviceParameters: A2AServiceParametersGQLInput, "Optional Aion resource URI selecting the effective principal. Supported forms include aion://agent/environment/{id}, aion://agent/identity/{id}, and aion://agent/identity/name/{name}. When omitted, the authenticated subject is used." principal: String): A2AJsonRpcResponseGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
   "Streams delta chunks for an LLM chat-completion request. When `stream=true` is set, the underlying model returns partial responses; this subscription forwards those chunks to the client as they become available, enabling token-level streaming UIs."
   chatCompletionStream("Chat completion request payload." request: ChatCompletionRequestInput!, "Optional Aion resource URI selecting the effective principal. Supported forms include aion://agent/environment/{id}, aion://agent/identity/{id}, and aion://agent/identity/name/{name}. When omitted, the authenticated subject is used." principal: String): ChatCompletionStreamChunk @auth(subjectType: "Version")
   "Streams raw log events for the authenticated version."

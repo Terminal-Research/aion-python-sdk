@@ -22,6 +22,7 @@ from .enums import (
     AuthorizationPrincipalTypeGQL,
     CapabilityKind,
     SkillSharingScope,
+    SubjectType,
 )
 from .exceptions import (
     GraphQLClientError,
@@ -138,6 +139,7 @@ __all__ = [
     "REPORT_SKILL_INSTALLATION_GQL",
     "ReportSkillInstallation",
     "SkillSharingScope",
+    "SubjectType",
     "Upload",
     "VALIDATE_AGENT_REGISTRATION_GQL",
     "VERSION_LOGS_GQL",

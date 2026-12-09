@@ -9,6 +9,7 @@
 ### Features
 
 * **core:** validate agent registration documents with the generated GraphQL client
+* **core:** expose the allowed caller types for each SDK GraphQL operation
 
 * **models:** stream synthesized speech with its media type and close the response on early exit
 
