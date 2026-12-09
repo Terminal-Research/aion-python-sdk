@@ -77,6 +77,30 @@ def test_serve_asks_for_the_server_extra(run_python_without) -> None:
     assert "[server]" not in result.stdout
 
 
+def test_validate_asks_for_the_server_extra(run_python_without) -> None:
+    """It builds the documents a server publishes, so it needs the server layer too."""
+    result = run_python_without(
+        SERVER_LIBRARIES,
+        """
+        import os, tempfile
+        from asyncclick.testing import CliRunner
+        import anyio
+        from aion.cli.cli import cli
+
+        os.chdir(tempfile.mkdtemp())
+        with open("aion.yaml", "w") as file:
+            file.write("aion:\\n  agents:\\n    a:\\n      path: agent.py\\n")
+        outcome = anyio.run(CliRunner().invoke, cli, ["validate", "--local"])
+        print(outcome.exit_code)
+        print(outcome.output)
+        """,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not result.stdout.startswith("0\n")
+    assert "aion validate requires optional dependencies." in result.stdout
+
+
 def test_serve_does_not_hide_a_missing_aion_module(run_python_without) -> None:
     """Our own code missing is a packaging defect, and must not read as an extra."""
     result = run_python_without(
