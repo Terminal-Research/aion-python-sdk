@@ -188,6 +188,48 @@ Specifies which agent to interact with when multiple agents are available via a 
 
 ---
 
+### `aion validate`
+
+Checks the agents of `aion.yaml` before a deployment, so a configuration the
+platform would refuse fails here rather than at startup. It reads `aion.yaml`
+with the reader `aion serve` uses and reports what `aion serve` would refuse.
+It then builds what a deployment publishes for its registration - the manifest,
+and each agent's Agent Card and `configuration.json` - from `aion.yaml` alone,
+without importing agent code, and asks the control plane's
+`validateAgentRegistration` query whether it would register them. Asking the
+platform needs `AION_CLIENT_ID` and `AION_CLIENT_SECRET`; `--local` skips it.
+
+It prints one line per issue and exits with 1 when there is one, and with 0
+when there is none. A failure to ask the platform - credentials it refuses,
+the platform not answering - ends the command with its reason and exit
+code 1 too.
+
+**Usage:**
+
+```bash
+poetry run aion validate [OPTIONS]
+```
+
+**Options:**
+
+* `--local` - Check `aion.yaml` only, without asking the platform; no credentials needed.
+* `--version-id TEXT` - Compare the agents with those a deployment version registered. Without it they are checked as
+  a first deployment.
+* `--json` - Print `{"valid": ..., "issues": [{"field", "message", "behaviorKey"}]}`, the platform's shape. An issue
+  in `aion.yaml` itself has the field `aion.yaml`.
+
+**Examples:**
+
+```bash
+# Check before deploying, in CI or locally
+poetry run aion validate
+
+# Check aion.yaml without credentials
+poetry run aion validate --local
+```
+
+---
+
 ### `aion logs`
 
 Tails logs for the deployment version authenticated by the configured Aion

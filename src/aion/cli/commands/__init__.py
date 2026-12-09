@@ -5,6 +5,7 @@ from .chat import chat as chat
 from .workspace import workspace as workspace
 from .logs import logs as logs
 from .db import db as db
+from .validate import validate as validate
 
 __all__ = [
     "serve",
@@ -14,4 +15,5 @@ __all__ = [
     "workspace",
     "logs",
     "db",
+    "validate",
 ]

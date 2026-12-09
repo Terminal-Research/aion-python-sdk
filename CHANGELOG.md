@@ -10,6 +10,8 @@
 
 * **core:** validate agent registration documents with the generated GraphQL client
 
+* **cli:** check the agents of `aion.yaml` before a deployment with `aion validate`: what `aion serve` would refuse, then whether the platform would register them; `--local` checks the file only, `--json` prints the issues ([#262](https://github.com/Terminal-Research/aion-python-sdk/pull/262))
+
 * **models:** stream synthesized speech with its media type and close the response on early exit
 
 * **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings
