@@ -55,6 +55,33 @@ async def test_registration_custom_operation_reaches_http(version_id):
     assert len(requests) == 1
 
 
+async def test_validation_sends_environment_schema_and_returns_the_rejected_field():
+    from aion.api.gql.generated.graphql_client.client import GqlClient
+
+    manifest = {"apiVersion": "aion.manifest/v1", "name": "demo", "endpoints": {"demo": "/agents/demo"}}
+    configuration = {
+        "protocolVersion": "aion.agent.configuration/v1",
+        "configuration": {"page_scopes": {"type": "array", "items": {"type": "string"}, "default": []}},
+    }
+    behaviors = {"demo": {"configuration": configuration}}
+    rejection = {
+        "valid": False,
+        "issues": [{"field": "agentCard", "message": "is required", "behaviorKey": "demo"}],
+    }
+
+    def respond(request):
+        body = json.loads(request.content)
+        assert body["operationName"] == "ValidateAgentRegistration"
+        assert body["variables"] == {"manifest": manifest, "behaviors": behaviors}
+        return httpx.Response(200, json={"data": {"validateAgentRegistration": rejection}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
+        client = GqlClient(url="https://control-plane.test/graphql", http_client=http)
+        result = await client.validate_agent_registration(manifest=manifest, behaviors=behaviors)
+
+    assert result.validate_agent_registration.model_dump(by_alias=True) == rejection
+
+
 def load_generated_module(module_name: str):
     module_path = GENERATED_CLIENT_DIR / f"{module_name}.py"
     spec = importlib.util.spec_from_file_location(module_name, module_path)

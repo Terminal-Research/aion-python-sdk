@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** validate agent registration documents with the generated GraphQL client
+
 * **models:** stream synthesized speech with its media type and close the response on early exit
 
 * **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings

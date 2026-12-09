@@ -40,9 +40,11 @@ from .operations import (
     INSTALLABLE_SKILL_MATCHES_GQL,
     INSTALLABLE_SKILL_RELEASE_GQL,
     REPORT_SKILL_INSTALLATION_GQL,
+    VALIDATE_AGENT_REGISTRATION_GQL,
     VERSION_LOGS_GQL,
 )
 from .report_skill_installation import ReportSkillInstallation
+from .validate_agent_registration import ValidateAgentRegistration
 from .version_logs import VersionLogs
 
 
@@ -101,6 +103,27 @@ class GqlClient(AionGraphQLTransport):
             **kwargs,
         ):
             yield VersionLogs.model_validate(data)
+
+    async def validate_agent_registration(
+        self,
+        manifest: Any,
+        behaviors: Any,
+        version_id: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> ValidateAgentRegistration:
+        variables: dict[str, object] = {
+            "manifest": manifest,
+            "behaviors": behaviors,
+            "versionId": version_id,
+        }
+        response = await self.execute(
+            query=VALIDATE_AGENT_REGISTRATION_GQL,
+            operation_name="ValidateAgentRegistration",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return ValidateAgentRegistration.model_validate(data)
 
     async def installable_skill_matches(
         self,

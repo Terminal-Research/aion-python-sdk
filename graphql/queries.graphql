@@ -66,6 +66,17 @@ subscription VersionLogs($startTime: OffsetDateTime!) {
   }
 }
 
+query ValidateAgentRegistration(
+  $manifest: Json!, $behaviors: Json!, $versionId: ID
+) {
+  validateAgentRegistration(
+    manifest: $manifest, behaviors: $behaviors, versionId: $versionId
+  ) {
+    valid
+    issues { field message behaviorKey }
+  }
+}
+
 query InstallableSkillMatches($name: String!, $offset: Int!, $limit: Int!, $usageAttribution: String) {
   installableSkillMatches(name: $name, offset: $offset, limit: $limit, usageAttribution: $usageAttribution) {
     items { id organizationId organizationName publisherId publisher { name handle }

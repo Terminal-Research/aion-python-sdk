@@ -5,6 +5,8 @@ from typing import Any, Union
 from .base_operation import GraphQLField, GraphQLLeafField
 from .custom_typing_fields import (
     AgentBehaviorGraphQLField,
+    AgentRegistrationIssueGraphQLField,
+    AgentRegistrationValidationGraphQLField,
     CapabilityGraphQLField,
     FileReplacementTargetGraphQLField,
     FileUploadCandidateGraphQLField,
@@ -60,6 +62,54 @@ class AgentBehaviorFields(GraphQLField):
         return self
 
     def alias(self, alias: str) -> "AgentBehaviorFields":
+        self._alias = alias
+        return self
+
+
+class AgentRegistrationIssueFields(GraphQLField):
+    """A field that prevents registration of the declaration."""
+
+    field = GraphQLLeafField("field", AgentRegistrationIssueGraphQLField)
+    "Path to the field that failed validation."
+    message = GraphQLLeafField("message", AgentRegistrationIssueGraphQLField)
+    "Reason the field failed validation."
+    behavior_key = GraphQLLeafField("behaviorKey", AgentRegistrationIssueGraphQLField)
+    "Agent identifier from the manifest, when applicable."
+
+    def fields(
+        self, *subfields: AgentRegistrationIssueGraphQLField
+    ) -> "AgentRegistrationIssueFields":
+        """Subfields should come from the AgentRegistrationIssueFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "AgentRegistrationIssueFields":
+        self._alias = alias
+        return self
+
+
+class AgentRegistrationValidationFields(GraphQLField):
+    """Result of checking the supplied registration documents."""
+
+    @classmethod
+    def issues(cls) -> "AgentRegistrationIssueFields":
+        """Field errors across all declared Behaviors."""
+        return AgentRegistrationIssueFields("issues")
+
+    valid = GraphQLLeafField("valid", AgentRegistrationValidationGraphQLField)
+    "True when every declaration passed validation."
+
+    def fields(
+        self,
+        *subfields: Union[
+            AgentRegistrationValidationGraphQLField, "AgentRegistrationIssueFields"
+        ],
+    ) -> "AgentRegistrationValidationFields":
+        """Subfields should come from the AgentRegistrationValidationFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "AgentRegistrationValidationFields":
         self._alias = alias
         return self
 
