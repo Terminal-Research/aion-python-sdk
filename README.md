@@ -30,7 +30,17 @@ Use `list_transcription_models`, `list_speech_models`, and `get_speech_model` wi
 
 Use `transcribe_audio` for local WAV or MP3 input, or pass a readable Aion file ID and an optional version ID. Request word or segment timing on a model that supports it.
 
-Use `with synthesize_speech(client, model, text, voice=voice) as audio` and write `audio.chunks` to the destination. All speech helpers have async variants in `aion.api.speech`.
+Use `with synthesize_speech(client, model, text, voice=voice) as audio` and write `audio.chunks` to the destination. All speech helpers have async variants in `aion.api.speech`. Configure the async client with Aion’s awaitable token provider so each request can obtain a current token.
+
+```python
+from openai import AsyncOpenAI
+from aion.api.model_service_client import aion_jwt_api_key, aion_model_base_url
+from aion.api.speech import list_speech_models_async
+
+async def available_speech_models():
+    async with AsyncOpenAI(base_url=aion_model_base_url(), api_key=aion_jwt_api_key) as client:
+        return await list_speech_models_async(client)
+```
 
 ## 🚀 Getting started
 

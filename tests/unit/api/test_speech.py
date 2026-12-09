@@ -9,7 +9,7 @@ import httpx
 import pytest
 from openai import AsyncOpenAI, OpenAI
 
-from aion.api import speech
+from aion.api import model_service_client, speech
 
 MODEL = "elevenlabs/eleven-v4"
 
@@ -39,6 +39,29 @@ def catalog(request):
         return httpx.Response(200, json={"data": [model]})
     assert request.url.path == "/v1/audio/speech/models/" + MODEL
     return httpx.Response(200, json=model)
+
+
+@pytest.mark.asyncio
+async def test_async_discovery_refreshes_the_runtime_credential(monkeypatch):
+    tokens = iter(["first", "second"])
+    observed = []
+
+    async def next_token():
+        return next(tokens)
+
+    def respond(request):
+        observed.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"data": []})
+
+    monkeypatch.setattr(model_service_client.aion_jwt_manager, "get_token", next_token)
+    async with AsyncOpenAI(
+        base_url="https://aion.test/v1",
+        api_key=model_service_client.aion_jwt_api_key,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+    ) as client:
+        await speech.list_transcription_models_async(client)
+        await speech.list_speech_models_async(client)
+    assert observed == ["Bearer first", "Bearer second"]
 
 
 def test_discovery_distinguishes_operations_and_retains_unknown_metadata():
