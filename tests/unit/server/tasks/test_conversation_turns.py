@@ -12,7 +12,7 @@ from a2a.types import Task, TaskState, TaskStatus
 from aion.server.tasks.admission import ContextHolder, InMemoryContextAdmission
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
 from aion.server.tasks.turns import (
-    UNSTORED_TURN_SECONDS,
+    LEFT_TURN_SECONDS,
     ContextTakenError,
     ConversationTurns,
     TurnTake,
@@ -93,7 +93,7 @@ async def test_a_context_whose_holding_task_ended_is_free(turns, admission, task
     ids=TaskState.Name,
 )
 async def test_a_context_whose_holding_task_has_no_outcome_stays_held(turns, tasks, state) -> None:
-    """A task waiting for input frees its context when its turn ends, not by its state."""
+    """A task waiting for input frees its context when its turn ends, or once its turn is a minute old."""
     await turns.take(CONTEXT, "t1")
     await store(tasks, "t1", state)
 
@@ -104,9 +104,52 @@ async def test_a_turn_whose_task_was_never_stored_holds_the_context_for_a_minute
     await turns.take(CONTEXT, "t1")
     assert await turns.take(CONTEXT, "t2") == TurnTake(refused_by="t1")
 
-    admission.entries[CONTEXT].turn_taken_at -= timedelta(seconds=UNSTORED_TURN_SECONDS)
+    admission.entries[CONTEXT].turn_taken_at -= timedelta(seconds=LEFT_TURN_SECONDS)
 
     assert await turns.take(CONTEXT, "t2") == TAKEN
+
+
+@pytest.mark.parametrize(
+    "state", [TaskState.TASK_STATE_INPUT_REQUIRED, TaskState.TASK_STATE_AUTH_REQUIRED], ids=TaskState.Name
+)
+async def test_a_turn_left_holding_the_context_of_a_waiting_task_holds_it_for_a_minute(
+        turns, admission, tasks, state
+) -> None:
+    """The turn that asked did not release the context: it frees itself once the turn is a minute old."""
+    await turns.take(CONTEXT, "t1")
+    await store(tasks, "t1", state)
+    admission.entries[CONTEXT].turn_taken_at -= timedelta(seconds=LEFT_TURN_SECONDS)
+
+    assert await turns.take(CONTEXT, "t2") == TAKEN
+    assert await holder(admission) == "t2"
+
+
+async def test_a_working_task_holds_its_context_however_old_its_turn(turns, admission, tasks) -> None:
+    await turns.take(CONTEXT, "t1")
+    await store(tasks, "t1", TaskState.TASK_STATE_WORKING)
+    admission.entries[CONTEXT].turn_taken_at -= timedelta(hours=1)
+
+    assert await turns.take(CONTEXT, "t2") == TurnTake(refused_by="t1")
+
+
+async def test_the_reply_to_a_waiting_task_left_holding_the_context_takes_it_again(turns, admission, tasks) -> None:
+    """With a new time, so no other message takes the context before the reply's turn starts."""
+    await turns.take(CONTEXT, "t1")
+    await store(tasks, "t1", TaskState.TASK_STATE_INPUT_REQUIRED)
+    admission.entries[CONTEXT].turn_taken_at -= timedelta(hours=1)
+
+    assert await turns.take(CONTEXT, "t1") == TAKEN
+    assert (await admission.turn(CONTEXT)).age < LEFT_TURN_SECONDS
+    assert await turns.take(CONTEXT, "t2") == TurnTake(refused_by="t1")
+
+
+async def test_the_reply_to_a_waiting_task_holding_the_context_a_moment_writes_nothing(turns, admission, tasks) -> None:
+    await turns.take(CONTEXT, "t1")
+    await store(tasks, "t1", TaskState.TASK_STATE_INPUT_REQUIRED)
+    taken_at = admission.entries[CONTEXT].turn_taken_at
+
+    assert await turns.take(CONTEXT, "t1") == HELD
+    assert admission.entries[CONTEXT].turn_taken_at == taken_at
 
 
 async def test_of_concurrent_tasks_one_takes_the_context(turns, admission) -> None:

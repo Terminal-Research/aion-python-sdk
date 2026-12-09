@@ -358,8 +358,13 @@ server or many:
   and in `TurnSessionService.append_event` and `append_events`), and a turn
   that lost it stops on `ContextTakenError` without writing.
 - A server that stops between taking the context and storing the task leaves
-  a turn with no task; it is ignored once it is `UNSTORED_TURN_SECONDS` (60)
-  old. A server that dies during a turn leaves the task `WORKING` and the
+  a turn with no task. A turn that ends waiting for input and does not release
+  the context - the server stops first, or the release fails - leaves a turn
+  of a task waiting for input. Either is ignored once it is
+  `LEFT_TURN_SECONDS` (60) old; until then a waiting task's turn may be its
+  reply's, which takes the context before the task is working again. The
+  reply of a task left holding the context that long takes it again with a
+  new time. A server that dies during a turn leaves the task `WORKING` and the
   context held until the task is cancelled or settled `task_abandoned` (see
   `AION_STALE_TASK_TIMEOUT`). A server that stops cleanly fails its running
   tasks with `server_shutdown`, which frees their contexts.

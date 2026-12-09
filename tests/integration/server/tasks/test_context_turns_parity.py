@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from datetime import timedelta
 from typing import Any, Optional
 from unittest.mock import Mock
 
@@ -48,7 +49,7 @@ from aion.server.tasks.admission import InMemoryContextAdmission, PostgresContex
 from aion.server.tasks.contexts import InMemoryContextCatalog, PostgresContextCatalog
 from aion.server.tasks.outcomes import ClusterTaskOutcomes
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
-from aion.server.tasks.turns import UNSTORED_TURN_SECONDS, ConversationTurns
+from aion.server.tasks.turns import LEFT_TURN_SECONDS, ConversationTurns
 
 from tests.support.aion_tokens import CLIENT_ID, ISSUER, SigningKey
 from tests.support.executors import FakeFrameworkExecutor, request_executor
@@ -200,6 +201,22 @@ class TurnsServer:
     async def holder(self, context_id: str) -> Optional[str]:
         return (await self.admission.turn(context_id)).task_id
 
+    async def leave(self, context_id: str, task_id: str, age: float) -> None:
+        """Leave the turn of ``task_id`` holding the context, as a turn that did not release it, ``age`` seconds ago."""
+        assert await self.admission.swap_turn(context_id, None, task_id)
+        if isinstance(self.admission, InMemoryContextAdmission):
+            self.admission.entries[context_id].turn_taken_at -= timedelta(seconds=age)
+            return
+        async with db_manager.get_session() as session:
+            await session.execute(
+                text(
+                    "UPDATE context_reservations SET turn_taken_at = clock_timestamp() - make_interval(secs => :age) "
+                    "WHERE context_id = :context"
+                ),
+                {"age": age, "context": context_id},
+            )
+            await session.commit()
+
     async def aclose(self) -> None:
         self.framework.release.set()
         await self.client.aclose()
@@ -321,6 +338,33 @@ async def test_a_reply_to_a_question_takes_the_conversation_as_the_tasks_next_tu
     assert await server.holder(context_id) is None
 
 
+@pytest.mark.parametrize(("age", "free"), [(LEFT_TURN_SECONDS + 1, True), (5, False)], ids=["old", "recent"])
+async def test_a_question_left_holding_the_conversation_holds_it_for_a_minute(server, age, free) -> None:
+    """The turn that asked did not release the context: another participant gets in once it is a minute old."""
+    alice, bob, context_id = SIGNER.invocation_token(str(uuid.uuid4())), SIGNER.invocation_token(str(uuid.uuid4())), str(uuid.uuid4())
+    asked = _task_of(await server.send("ask", context_id, alice))
+    await server.leave(context_id, asked["id"], age)
+
+    answer = await server.send("done", context_id, bob)
+
+    if free:
+        assert _task_of(answer)["status"]["state"] == "TASK_STATE_COMPLETED"
+    else:
+        assert _refusal(answer)[1] == {"code": codes.CONTEXT_BUSY, "retryable": "true"}
+
+
+async def test_the_reply_to_a_question_left_holding_the_conversation_runs(server) -> None:
+    alice, context_id = _session(), str(uuid.uuid4())
+    asked = _task_of(await server.send("ask", context_id, alice))
+    await server.leave(context_id, asked["id"], LEFT_TURN_SECONDS + 1)
+
+    answered = _task_of(await server.send("done", context_id, alice))
+
+    assert answered["id"] == asked["id"]
+    assert answered["status"]["state"] == "TASK_STATE_COMPLETED"
+    assert await server.holder(context_id) is None
+
+
 async def test_a_message_into_the_running_task_is_not_refused_as_busy(server) -> None:
     """It is that task's next turn, which a2a-sdk queues behind the running one."""
     alice, context_id = _session(), str(uuid.uuid4())
@@ -399,7 +443,7 @@ async def test_of_concurrent_messages_on_two_servers_one_starts_a_turn(two_serve
     assert _refusal(refused[0])[1]["code"] == codes.CONTEXT_BUSY
 
 
-@pytest.mark.parametrize(("age", "free"), [(UNSTORED_TURN_SECONDS + 1, True), (5, False)], ids=["old", "recent"])
+@pytest.mark.parametrize(("age", "free"), [(LEFT_TURN_SECONDS + 1, True), (5, False)], ids=["old", "recent"])
 async def test_a_turn_whose_task_was_never_stored_holds_the_conversation_for_a_minute(two_servers, age, free) -> None:
     first, _ = two_servers
     alice, context_id = _session(), str(uuid.uuid4())
