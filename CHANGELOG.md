@@ -8,6 +8,8 @@
 
 ### Features
 
+* **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings
+
 * **models:** discover transcription and synthesis models, provider formats, and voice IDs
 
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)

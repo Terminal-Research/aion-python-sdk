@@ -28,6 +28,8 @@ terminal client to try it out.
 
 Use `list_transcription_models`, `list_speech_models`, and `get_speech_model` with an Aion-configured OpenAI client to discover compatible models and provider controls.
 
+Use `transcribe_audio` for local WAV or MP3 input, or pass a readable Aion file ID and an optional version ID. Request word or segment timing on a model that supports it.
+
 ## 🚀 Getting started
 
 ### Prerequisites
