@@ -82,6 +82,16 @@ make chat-pack-check
 
 ## Behavior
 
+### Hints
+
+A message that tells the reader what to run ends with the command on its own line: the reason, a colon, a blank line,
+then each command indented by two spaces (`formatHint` in `src/lib/hints.ts`). The command depends on where the message
+is shown, so errors are built with `signInHint`, `workspaceHint` and `newGuestSessionHint` rather than with a fixed
+command: in a terminal they name `aio login` or `aio workspace` (`aion chat login`, `aion workspace` when the Python
+package started the CLI), inside the chat `/login` or `/workspace`. `cli.tsx` sets the place to the chat just before it
+renders the UI; one-shot commands keep the terminal. Where a message is one entry of a list, `hintSummary` keeps only its
+reason; the hint itself is shown on its own line elsewhere.
+
 ### Chat and agent discovery
 
 ```bash
@@ -196,7 +206,7 @@ aio login
 aion-chat login
 ```
 
-`aio login` signs you in to Aion so you can use hosted agents in your workspace from `aio chat` or `aio run`. The login flow opens the Aion sign-in page in the default browser when possible and shows the user code in the terminal. If your account needs additional setup, the CLI opens the appropriate Aion web app page after sign-in.
+`aio login` signs you in to Aion so you can use hosted agents in your workspace from `aio chat` or `aio run`. It names the environment by its address (the web app, or the custom development API origin), opens the Aion sign-in page in the default browser and prints the page's link and the user code in the terminal. The link is printed even when the browser command started, because that does not mean the page appeared (SSH, WSL, another window). If your account needs additional setup, the CLI opens the appropriate Aion web app page after sign-in, with its link printed the same way. The Python package runs the same flow as `aion chat login`.
 
 Inside the composer, `/login` is visible in the slash command picker and runs the same login flow.
 

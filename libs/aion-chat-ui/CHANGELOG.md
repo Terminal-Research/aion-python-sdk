@@ -5,6 +5,15 @@
 
 ## Unreleased
 
+### Features
+
+* put the command that fixes a problem on its own indented line in every hint, in the terminal and in the chat; a hint names `aio login` or `/login`, `aio workspace` or `/workspace` by where it is shown
+* name the environment by its address in `aio login`, and always print the link to the sign-in page and to the Aion app
+
+### Bug Fixes
+
+* exit with an error that names `aio run` when `aio chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
+
 ## 0.2.2 (2026-12-08)
 
 ### ⚠ BREAKING CHANGES

@@ -1,7 +1,7 @@
 import ansiEscapes from "ansi-escapes";
 import { describe, expect, it, vi } from "vitest";
 
-import { requestTerminalClear } from "../src/lib/terminal.js";
+import { chatCannotOpen, requestTerminalClear } from "../src/lib/terminal.js";
 
 describe("requestTerminalClear", () => {
 	it("requests a screen and scrollback clear for an interactive terminal", () => {
@@ -40,5 +40,23 @@ describe("requestTerminalClear", () => {
 				}
 			})
 		).toBe(false);
+	});
+});
+
+describe("chatCannotOpen", () => {
+	it("lets the chat open when stdin is a terminal", () => {
+		expect(chatCannotOpen({ isTTY: true }, {})).toBeUndefined();
+	});
+
+	it("points a pipe or a script to aio run", () => {
+		expect(chatCannotOpen({ isTTY: undefined }, {})).toBe(
+			"The chat needs a terminal to read keys from. To send a message from a script or a pipe, use:\n\n  aio run \"your message\""
+		);
+	});
+
+	it("points to aion chat run when the Python package started the CLI", () => {
+		expect(chatCannotOpen({ isTTY: false }, { AION_CHAT_CREDENTIAL_HELPER: "[\"python\"]" })).toBe(
+			"The chat needs a terminal to read keys from. To send a message from a script or a pipe, use:\n\n  aion chat run \"your message\""
+		);
 	});
 });

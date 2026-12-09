@@ -10,7 +10,7 @@ it and names the agent server extras when it is missing.
 
 ### `aion workspace`
 
-Sign in with `/login` inside `aion chat`. Run `aion workspace` to list workspace names and UUIDs.
+Sign in first with `aion chat login`. Run `aion workspace` to list workspace names and UUIDs.
 Use `aion workspace "Terminal Research"` to switch, or pass the UUID if names overlap.
 The `/workspace` picker switches the same Python login. Hosted chat, file uploads and signed-in Skills requests use that workspace.
 The standalone npm CLI keeps its own login.
@@ -179,6 +179,12 @@ poetry run aion chat \
   --push-notifications \
   --header "X-Client=aionto-sdk"
 ```
+
+**Sign-in:**
+`aion chat login` signs in to Aion in the browser; `aion chat login --env staging` selects that environment first.
+`/login` inside the chat signs in to the same login. Hosted chat, `aion chat run`, `aion workspace`, file uploads and
+signed-in Skills requests use it; `aion serve`, `aion validate` and `aion logs` use `AION_CLIENT_ID` and
+`AION_CLIENT_SECRET` instead.
 
 **Push Notifications:**
 When enabled, the chat interface can receive real-time notifications from the agent. Ensure your push receiver service is running on the specified URL.

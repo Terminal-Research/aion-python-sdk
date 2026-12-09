@@ -10,6 +10,7 @@ from aion.core.utils.optional_deps import (
     is_own_module,
     missing_extra_error,
     missing_server_extra_error,
+    server_extras_hint,
 )
 
 
@@ -35,8 +36,9 @@ def test_missing_extra_error_names_the_install_command() -> None:
     assert isinstance(error, MissingOptionalDependency)
     assert isinstance(error, ImportError)
     assert str(error) == (
-        "LangGraph authoring requires optional dependencies.\n"
-        'Install them with: pip install "aionto-sdk[langgraph-authoring]"'
+        "LangGraph authoring requires optional dependencies. Install them with:\n"
+        "\n"
+        '  pip install "aionto-sdk[langgraph-authoring]"'
     )
 
 
@@ -72,3 +74,12 @@ def test_missing_server_extra_error_carries_the_missing_module_name() -> None:
     error = missing_server_extra_error("aion.server", cause)
 
     assert error.name == "fastapi"
+
+
+def test_server_extras_hint_lists_one_command_per_framework() -> None:
+    assert server_extras_hint() == (
+        "Install one of the agent server extras:\n"
+        "\n"
+        '  pip install "aionto-sdk[langgraph-server]"  # LangGraph agents\n'
+        '  pip install "aionto-sdk[adk-server]"        # Google ADK agents'
+    )

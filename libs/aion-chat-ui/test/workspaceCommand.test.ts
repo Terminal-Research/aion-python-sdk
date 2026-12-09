@@ -218,7 +218,7 @@ describe("aio workspace", () => {
 		expect(d.requested).toEqual([null]);
 		d.options.readiness = "Ready";
 		d.options.denySwitch = true;
-		await expect(d.run(team.id)).rejects.toThrow("Run aio login");
+		await expect(d.run(team.id)).rejects.toThrow("\n\n  aio login");
 		expect(d.preference()).toBeUndefined();
 		await expect(d.run()).resolves.toContain(`${home.id}  (current)`);
 	});
@@ -254,7 +254,7 @@ describe("aio workspace", () => {
 	it("directs signed-out users to login before making any request", async () => {
 		const d = device();
 		await d.auth.credentialStore.deleteRefreshToken();
-		await expect(d.run()).rejects.toThrow("Run aio login");
+		await expect(d.run()).rejects.toThrow("\n\n  aio login");
 		expect(d.requested).toEqual([]);
 	});
 });

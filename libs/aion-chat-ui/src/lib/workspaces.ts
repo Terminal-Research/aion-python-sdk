@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import type { RegistryAccount, RegistryWorkspace } from "./graphql/registry.js";
+import { workspaceHint } from "./hints.js";
 import { createAgentKey, hashValue, type AgentRecord } from "./agents/model.js";
 
 export interface RegistryAccountPreference {
@@ -46,7 +47,7 @@ export function resolveWorkspace(
 	const workspace = account.workspaces.find((item) => item.id === account.activeWorkspaceId);
 	if (workspace) return workspace;
 	throw new WorkspaceSelectionError(
-		"Aion could not confirm the active workspace for this login. Use /workspace to choose an available workspace.",
+		workspaceHint("Aion could not confirm the active workspace for this login. Choose an available workspace"),
 		account
 	);
 }

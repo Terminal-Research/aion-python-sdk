@@ -154,7 +154,7 @@ async def test_refuses_without_credentials_unless_local(project, platform, monke
 
     assert refused.exit_code == 1
     assert "AION_CLIENT_ID and AION_CLIENT_SECRET" in refused.output
-    assert "--local" in refused.output
+    assert "check aion.yaml only with:\n\n  aion validate --local" in refused.output
     assert local.exit_code == 0, local.output
     assert local.output == "aion.yaml is valid; the platform was not asked (--local)\n"
     assert platform["calls"] == []

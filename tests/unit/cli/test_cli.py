@@ -76,6 +76,73 @@ async def test_workspace_forwards_selector_and_exit_status(monkeypatch, selector
     assert result.exit_code == 7
 
 
+@pytest.mark.parametrize("exit_code", [0, 3])
+async def test_chat_login_runs_the_bundle_login_and_reports_its_exit_status(monkeypatch, exit_code) -> None:
+    """Sign in through the bundle's login command and pass its exit status to the shell."""
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    calls = []
+
+    def launch(arguments):
+        calls.append(arguments)
+        return exit_code
+
+    monkeypatch.setattr(chat_module, "launch_chat_command", launch)
+    result = await CliRunner().invoke(cli, ["chat", "login"])
+    assert calls == [["login"]]
+    assert result.exit_code == exit_code
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["chat", "login", "--env", "staging"],
+        ["chat", "--env", "staging", "login"],
+        ["chat", "login", "--env=staging"],
+    ],
+)
+async def test_chat_login_saves_the_environment_before_signing_in(monkeypatch, args) -> None:
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    calls = []
+    monkeypatch.setattr(chat_module, "launch_chat_command", lambda arguments: calls.append(arguments) or 0)
+    result = await CliRunner().invoke(cli, args)
+    assert calls == [["env", "staging"], ["login"]]
+    assert result.exit_code == 0
+
+
+async def test_chat_login_passes_a_development_origin(monkeypatch) -> None:
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    calls = []
+    monkeypatch.setattr(chat_module, "launch_chat_command", lambda arguments: calls.append(arguments) or 0)
+    result = await CliRunner().invoke(
+        cli, ["chat", "login", "--env", "development", "http://localhost:8081"]
+    )
+    assert calls == [["env", "development", "http://localhost:8081"], ["login"]]
+    assert result.exit_code == 0
+
+
+async def test_chat_login_does_not_sign_in_when_the_environment_is_not_saved(monkeypatch) -> None:
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    calls = []
+    monkeypatch.setattr(chat_module, "launch_chat_command", lambda arguments: calls.append(arguments) or 4)
+    result = await CliRunner().invoke(cli, ["chat", "login", "--env", "staging"])
+    assert calls == [["env", "staging"]]
+    assert result.exit_code == 4
+
+
+async def test_chat_login_takes_no_arguments(monkeypatch) -> None:
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    monkeypatch.setattr(chat_module, "launch_chat_command", lambda arguments: pytest.fail("launched"))
+    result = await CliRunner().invoke(cli, ["chat", "login", "extra"])
+    assert result.exit_code == 2
+
+
+async def test_login_is_not_a_top_level_command() -> None:
+    """The account login belongs to the chat; deployment commands use client credentials."""
+    result = await CliRunner().invoke(cli, ["login"])
+    assert result.exit_code != 0
+    assert "No such command" in result.output
+
+
 async def test_files_forwards_paths_options_and_exit_status(monkeypatch) -> None:
     calls = []
 
@@ -340,16 +407,6 @@ def test_logs_worker_cancellation_stops_subscription_task() -> None:
     assert cancelled.wait(timeout=2)
     assert not thread.is_alive()
     assert errors == []
-
-
-async def test_login_is_not_a_python_cli_command() -> None:
-    """Ensure chat UI login remains scoped to the npm CLI and composer."""
-    runner = CliRunner()
-
-    result = await runner.invoke(cli, ["login"])
-
-    assert result.exit_code != 0
-    assert "No such command" in result.output
 
 
 async def test_environment_is_not_a_python_cli_command() -> None:

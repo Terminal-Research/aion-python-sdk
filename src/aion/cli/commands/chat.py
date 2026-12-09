@@ -15,6 +15,7 @@ from aion.cli.services.chat import (
     launch_chat,
     launch_chat_run,
 )
+from aion.cli.services.chat.launcher import launch_chat_command
 from aion.cli.utils.header_parser import parse_headers
 
 
@@ -24,7 +25,7 @@ def _normalize_environment_args(args: list[str], *, group: bool = False) -> list
     index = 0
     while index < len(args):
         value = args[index]
-        if value == "--" or (group and value == "run"):
+        if value == "--" or (group and value in {"run", "login"}):
             normalized.extend(args[index:])
             break
         if value.startswith("--env="):
@@ -54,7 +55,7 @@ class _ChatGroup(click.Group):
         return await super().parse_args(ctx, _normalize_environment_args(args, group=True))
 
 
-class _ChatRunCommand(click.Command):
+class _ChatSubcommand(click.Command):
     async def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
         return await super().parse_args(ctx, _normalize_environment_args(args))
 
@@ -148,7 +149,7 @@ def chat(
     raise click.exceptions.Exit(exit_code)
 
 
-@chat.command(name="run", cls=_ChatRunCommand, context_settings={"max_content_width": 100})
+@chat.command(name="run", cls=_ChatSubcommand, context_settings={"max_content_width": 100})
 @click.option("--env", "environment_id", type=click.Choice(["production", "staging", "development"]),
               help="Save the selected environment. Use --env development [origin] for a custom HTTP(S) API origin, e.g. http://localhost:8081. The agent endpoint set with --url is separate.")
 @click.option("--control-plane-origin", default=None, hidden=True)
@@ -276,6 +277,45 @@ def run(
 
     try:
         exit_code = launch_chat_run(options)
+    except BinaryResolutionError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    raise click.exceptions.Exit(exit_code)
+
+
+@chat.command(name="login", cls=_ChatSubcommand)
+@click.option("--env", "environment_id", type=click.Choice(["production", "staging", "development"]),
+              help="Save the selected environment and sign in to it. Use --env development [origin] for a custom HTTP(S) API origin, e.g. http://localhost:8081.")
+@click.option("--control-plane-origin", default=None, hidden=True)
+@click.pass_context
+def login(
+    ctx: click.Context,
+    environment_id: Optional[str],
+    control_plane_origin: Optional[str],
+) -> None:
+    """Sign in to Aion in the browser for chat, workspace, files and skills commands.
+
+    The login is the one /login inside the chat writes: aion chat, aion chat run,
+    aion workspace, aion files and aion skills use it. aion serve, aion validate
+    and aion logs authenticate with AION_CLIENT_ID and AION_CLIENT_SECRET instead.
+
+    Without --env, it signs in to the selected environment.
+    """
+    if environment_id is None and ctx.parent is not None:
+        environment_id = ctx.parent.params.get("environment_id")
+        control_plane_origin = control_plane_origin or ctx.parent.params.get("control_plane_origin")
+    _validate_environment_origin(environment_id, control_plane_origin)
+    try:
+        if environment_id:
+            # The bundle's login takes no options; selecting the environment is
+            # its own command, which saves the choice the login then reads.
+            selection = ["env", environment_id]
+            if control_plane_origin:
+                selection.append(control_plane_origin)
+            exit_code = launch_chat_command(selection)
+            if exit_code:
+                raise click.exceptions.Exit(exit_code)
+        exit_code = launch_chat_command(["login"])
     except BinaryResolutionError as exc:
         raise click.ClickException(str(exc)) from exc
 

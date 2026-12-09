@@ -8,7 +8,8 @@ import mime from "mime";
 import { chooseUploadDestination, pickUploadChoice, uuidPattern as uuid } from "./fileUploadChoice.js";
 import { AccountRequests } from "./lib/accountRequests.js";
 import { loadChatSettings } from "./lib/chatSettings.js";
-import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./lib/credentialStore.js";
+import { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./lib/credentialStore.js";
+import { formatHint, signInHint } from "./lib/hints.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "./lib/environment.js";
 import { runLoginBootstrap } from "./lib/graphql/authBootstrap.js";
 import { getStoredAccessToken } from "./lib/workosAuth.js";
@@ -101,7 +102,7 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
 	const [action, ...rest] = argv;
 	if (!action || action === "--help" || action === "-h") return uploadHelp(command);
-	if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
+	if (action !== "upload") throw new Error(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
 	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
 		"file-name": { type: "string" }, "media-type": { type: "string" }, "keep-both": { type: "boolean" },
 		replace: { type: "string" }, tag: { type: "string", multiple: true },
@@ -127,7 +128,7 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
 	const origin = getControlPlaneApiBaseUrl(environmentId, controlPlaneOrigin);
 	const token = await getStoredAccessToken(environmentId, { controlPlaneOrigin });
-	if (!token) throw new Error(`${loginInstruction()} before uploading a file.`);
+	if (!token) throw new Error(signInHint("Sign in before uploading a file"));
 	const requests = new AccountRequests(token, rejectedAccessToken => getStoredAccessToken(environmentId,
 		{ controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }));
 	const { activeOrganizationId: workspace } = await runLoginBootstrap({

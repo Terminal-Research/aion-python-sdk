@@ -11,7 +11,7 @@ import type { InstallableSkillQuery, InstallableSkillQueryVariables, Installable
 	ReportSkillInstallationMutation, ReportSkillInstallationMutationVariables } from "../graphql/generated/graphql.js";
 import { fetchRegistryAccount } from "../lib/graphql/registry.js";
 import { getStoredAccessToken } from "../lib/workosAuth.js";
-import { loginInstruction } from "../lib/credentialStore.js";
+import { signInHint } from "../lib/hints.js";
 import { registryAccountScope, resolveWorkspace } from "../lib/workspaces.js";
 
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -166,7 +166,7 @@ export async function connectCatalog(): Promise<SkillCatalog> {
 		return new SkillCatalog(origin, apiKey, digest(Buffer.from(apiKey)));
 	}
 	const token = await getStoredAccessToken(env, { controlPlaneOrigin: config.controlPlaneOrigin });
-	if (!token) throw new Error(`${loginInstruction()} before installing or updating skills.`);
+	if (!token) throw new Error(signInHint("Sign in before installing or updating skills"));
 	const requests = new AccountRequests(token, rejectedAccessToken => getStoredAccessToken(env,
 		{ controlPlaneOrigin: config.controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }));
 	const account = await fetchRegistryAccount({ environmentId: env, accessToken: requests,

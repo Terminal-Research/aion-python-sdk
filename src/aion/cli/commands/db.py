@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 import asyncclick as click
 
+from aion.core.utils.hints import format_hint
 from aion.core.utils.optional_deps import (
     MissingOptionalDependency,
     is_own_module,
@@ -56,7 +57,9 @@ async def check() -> None:
     for item in checks:
         click.echo(f"{item.name}: {item.state.value} ({item.detail})")
     if any(item.state is SchemaState.BEHIND for item in checks):
-        raise click.ClickException("The database is behind this SDK version; run `aion db migrate`.")
+        raise click.ClickException(
+            format_hint("The database is behind this SDK version. Apply the migrations with", "aion db migrate")
+        )
 
 
 def _schemas() -> str:

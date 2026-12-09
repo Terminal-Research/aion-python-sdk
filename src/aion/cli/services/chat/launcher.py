@@ -14,6 +14,7 @@ import sys
 from typing import Callable, Optional
 
 from aion.core.exceptions import AionError
+from aion.core.utils.hints import format_hint
 
 
 # RuntimeError stays a base: this was one before the SDK grew a common
@@ -215,8 +216,10 @@ def resolve_chat_command() -> list[str]:
         return [node_binary, str(packaged_js_bundle)]
 
     raise BinaryResolutionError(
-        "Unable to locate the standalone chat artifact. "
-        "Build and stage it with 'npm run prepare:python' from libs/aion-chat-ui."
+        format_hint(
+            "Unable to locate the standalone chat artifact. Build and stage it from libs/aion-chat-ui with",
+            "npm run prepare:python",
+        )
     )
 
 
