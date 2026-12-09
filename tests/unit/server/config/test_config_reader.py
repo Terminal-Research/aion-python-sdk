@@ -10,7 +10,7 @@ import pytest
 
 from aion.core.config.exceptions import ConfigurationError
 from aion.core.config.models import AionConfig
-from aion.core.config.reader import AionConfigReader
+from aion.core.config.reader import AionConfigReader, InvalidKeysError, sdk_version
 
 
 def _reader(tmp_path: Path, content: str) -> AionConfigReader:
@@ -94,9 +94,9 @@ class TestValidateAndParseConfig:
         assert "my_agent" in config.agents
 
     def test_invalid_agent_version_raises_config_error(self, tmp_path):
-        """validate_and_parse_config raises ConfigurationError with 'validation failed' for an invalid agent version."""
+        """validate_and_parse_config raises ConfigurationError naming the invalid key for an invalid agent version."""
         reader = _reader(tmp_path, VALID_YAML)
-        with pytest.raises(ConfigurationError, match="validation failed"):
+        with pytest.raises(ConfigurationError, match="Invalid keys in aion.yaml"):
             reader.validate_and_parse_config({
                 "aion": {
                     "agents": {
@@ -107,18 +107,54 @@ class TestValidateAndParseConfig:
 
 
     @pytest.mark.parametrize(
-        ("agent", "known"),
+        ("agent", "key"),
         [
-            ({"path": "x:Y", "capabilties": {"streaming": False}}, "capabilities, configuration, description"),
-            ({"path": "x:Y", "capabilities": {"stream": False}}, "Known keys at this level: streaming"),
+            ({"path": "x:Y", "capabilties": {"streaming": False}}, "aion.agents.bad.capabilties"),
+            ({"path": "x:Y", "capabilities": {"stream": False}}, "aion.agents.bad.capabilities.stream"),
         ],
     )
-    def test_an_unknown_key_names_the_keys_known_beside_it(self, tmp_path, agent, known):
-        """An unknown key of an agent, or of its capabilities, is refused with the keys that may stand there."""
+    def test_an_unsupported_key_is_ignored_with_a_warning(self, tmp_path, caplog, agent, key):
+        """A key this SDK version does not support is dropped, named in a warning, and the file loads."""
         reader = _reader(tmp_path, VALID_YAML)
-        with pytest.raises(ConfigurationError) as refused:
-            reader.validate_and_parse_config({"aion": {"agents": {"bad": agent}}})
-        assert known in refused.value.details
+        with caplog.at_level("WARNING", logger="aion.core.config.reader"):
+            config = reader.validate_and_parse_config({"aion": {"agents": {"bad": agent}, "mcp": {"port": 9000}}})
+        assert config.agents["bad"].path == "x:Y"
+        assert reader.unsupported_keys == [key, "aion.mcp"]
+        (record,) = caplog.records
+        assert record.levelname == "WARNING"
+        assert record.getMessage() == "\n".join([
+            f"Unsupported keys in aion.yaml (ignored by aionto-sdk {sdk_version()}):",
+            f"  - {key}",
+            "  - aion.mcp",
+        ])
+
+    def test_the_raw_data_keeps_its_unsupported_keys(self, tmp_path):
+        """Dropping a key changes a copy, not the mapping the caller passed."""
+        reader = _reader(tmp_path, VALID_YAML)
+        raw = {"aion": {"agents": {"a": {"path": "x:Y"}}, "mcp": {"port": 9000}}}
+        reader.validate_and_parse_config(raw)
+        assert raw["aion"]["mcp"] == {"port": 9000}
+
+    def test_a_wrong_value_refuses_the_file_and_the_unsupported_keys_are_still_named(self, tmp_path):
+        """A supported key with a wrong value fails; an unsupported one beside it is not an error."""
+        reader = _reader(tmp_path, VALID_YAML)
+        with pytest.raises(InvalidKeysError) as refused:
+            reader.validate_and_parse_config({
+                "aion": {"agents": {"bad": {"version": "one", "skills": [{"id": "s", "name": 5}]}}, "mcp": {"port": 9000}}
+            })
+        assert str(refused.value) == "\n".join([
+            "Invalid keys in aion.yaml:",
+            "  - aion.agents.bad.path: required",
+            "  - aion.agents.bad.version: Version must be in format X.Y.Z",
+            "  - aion.agents.bad.skills[0].name: Input should be a valid string",
+        ])
+        assert reader.unsupported_keys == ["aion.mcp"]
+
+    def test_a_valid_file_has_no_unsupported_keys(self, tmp_path):
+        """Nothing is reported for a file that only uses supported keys."""
+        reader = _reader(tmp_path, VALID_YAML)
+        reader.load_and_validate_config()
+        assert reader.unsupported_keys == []
 
 
 class TestLoadAndValidateConfig:

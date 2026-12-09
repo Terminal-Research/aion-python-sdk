@@ -11,6 +11,7 @@ import httpx
 import pytest
 from asyncclick.testing import CliRunner
 
+from aion.core.config.reader import sdk_version
 from aion.api.gql.generated.graphql_client import ValidateAgentRegistration
 from aion.api.gql.generated.graphql_client.exceptions import GraphQLClientGraphQLMultiError
 from aion.cli.cli import cli
@@ -130,7 +131,7 @@ async def test_json_prints_the_platforms_shape(project, credentials, platform) -
     result = await CliRunner().invoke(cli, ["validate", "--json"])
 
     assert result.exit_code == 1
-    assert json.loads(result.output) == {"valid": False, "issues": [issue]}
+    assert json.loads(result.output) == {"valid": False, "issues": [issue], "warnings": []}
 
 
 async def test_version_id_is_passed_to_the_platform(project, credentials, platform) -> None:
@@ -168,7 +169,7 @@ async def test_reports_what_aion_serve_would_refuse_without_asking_the_platform(
       agents:
         seo:
           path: agent.py
-          nmae: SEO
+          version: one
     """)
 
     result = await CliRunner().invoke(cli, ["validate", "--json"])
@@ -178,8 +179,65 @@ async def test_reports_what_aion_serve_would_refuse_without_asking_the_platform(
     assert report["valid"] is False
     (issue,) = report["issues"]
     assert issue["field"] == "aion.yaml"
-    assert issue["message"].startswith("Unknown key 'agents -> seo -> nmae' in aion.yaml")
+    assert issue["message"] == "Invalid key 'aion.agents.seo.version': Version must be in format X.Y.Z"
     assert platform["calls"] == []
+
+
+async def test_an_unsupported_key_is_a_warning_and_the_file_stays_valid(project, credentials, platform) -> None:
+    project("""
+    aion:
+      agents:
+        seo:
+          path: agent.py
+          nmae: SEO
+      mcp:
+        port: 9000
+    """)
+
+    result = await CliRunner().invoke(cli, ["validate", "--local"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        f"Unsupported keys in aion.yaml (ignored by aionto-sdk {sdk_version()}):",
+        "  - aion.agents.seo.nmae",
+        "  - aion.mcp",
+        "aion.yaml is valid; the platform was not asked (--local)",
+    ]
+
+
+async def test_unsupported_keys_are_warnings_beside_the_issues(project, credentials, platform) -> None:
+    project("""
+    aion:
+      agents:
+        seo:
+          path: agent.py
+          version: one
+      mcp:
+        port: 9000
+    """)
+
+    result = await CliRunner().invoke(cli, ["validate", "--json"])
+
+    assert result.exit_code == 1
+    report = json.loads(result.output)
+    assert [issue["message"] for issue in report["issues"]] == [
+        "Invalid key 'aion.agents.seo.version': Version must be in format X.Y.Z"
+    ]
+    assert report["warnings"] == [{
+        "field": "aion.yaml",
+        "message": f"Unsupported key 'aion.mcp' is ignored by aionto-sdk {sdk_version()}",
+        "behaviorKey": None,
+    }]
+    assert platform["calls"] == []
+
+    text = await CliRunner().invoke(cli, ["validate", "--local"])
+
+    assert text.output.splitlines() == [
+        f"Unsupported keys in aion.yaml (ignored by aionto-sdk {sdk_version()}):",
+        "  - aion.mcp",
+        "Invalid keys in aion.yaml:",
+        "  - aion.agents.seo.version: Version must be in format X.Y.Z",
+    ]
 
 
 @pytest.mark.parametrize(

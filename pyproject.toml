@@ -64,9 +64,6 @@ server = [
     "uvicorn>=0.23.2",
     "fastapi>=0.115.2",
     "python-logstash-async>=4.0.1,<5.0.0",
-    # The only release of asgi-proxy-lib is a pre-release, and pip will not
-    # pick one up from an unbounded specifier - hence the exact pin.
-    "asgi-proxy-lib==0.2a0",
     # This block is "a2a-sdk[http-server,telemetry,encryption]", written out.
     # It cannot be written that way: Poetry's solver (2.4.1) fails on a package
     # that appears plain in [project.dependencies] and bracketed in more than
@@ -166,7 +163,6 @@ langgraph-server = [
     "uvicorn>=0.23.2",
     "fastapi>=0.115.2",
     "python-logstash-async>=4.0.1,<5.0.0",
-    "asgi-proxy-lib==0.2a0",
     "starlette",
     "sse-starlette>=1.6.5",
     "opentelemetry-api>=1.33.0",
@@ -196,7 +192,6 @@ adk-server = [
     "uvicorn>=0.23.2",
     "fastapi>=0.115.2",
     "python-logstash-async>=4.0.1,<5.0.0",
-    "asgi-proxy-lib==0.2a0",
     "starlette",
     "sse-starlette>=1.6.5",
     "opentelemetry-api>=1.33.0",

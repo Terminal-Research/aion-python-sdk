@@ -5,6 +5,7 @@
 ### ⚠ BREAKING CHANGES
 
 * **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
+* **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
 
 ### Features
 
@@ -17,6 +18,8 @@
 * **cli:** name the environment by its address in `aion chat login`, and always print the link to the sign-in page and to the Aion app
 
 * **cli:** check the agents of `aion.yaml` before a deployment with `aion validate`: what `aion serve` would refuse, then whether the platform would register them; `--local` checks the file only, `--json` prints the issues ([#262](https://github.com/Terminal-Research/aion-python-sdk/pull/262))
+
+* **server:** start with an `aion.yaml` that has keys this SDK version does not support: they are ignored and listed in one warning, `Unsupported keys in aion.yaml (ignored by aionto-sdk <version>)`. A wrong value or a missing required key still stops the start, listed under `Invalid keys in aion.yaml` with each key's path, such as `aion.agents.echo.version`. `aion validate` prints both lists and reports the unsupported keys in `warnings` of `--json`; they do not fail the check
 
 * **models:** stream synthesized speech with its media type and close the response on early exit
 

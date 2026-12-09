@@ -2,21 +2,28 @@
 
 Handles loading, parsing, and validation of YAML configuration files
 using Pydantic models.
+
+A key this SDK version does not support is dropped with a warning, so an
+``aion.yaml`` written for another SDK version still starts the server. A
+supported key with a wrong value refuses the whole file.
 """
 
 from __future__ import annotations
 
+import copy
 import logging
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import yaml
 from pydantic import ValidationError
 
+from aion.core.utils.optional_deps import DISTRIBUTION
 from aion.core.utils.path import get_config_path
 
 from .exceptions import ConfigurationError
-from .models import AgentCapabilitiesConfig, AgentConfig, AionConfig, McpConfig
+from .models import AgentConfig, AionConfig
 
 
 def _position(mark: Any) -> str:
@@ -45,8 +52,97 @@ def _describe_yaml_error(error: yaml.YAMLError) -> str:
     return text
 
 
+def sdk_version() -> str:
+    """The installed SDK version, for messages about keys it does not support."""
+    try:
+        return version(DISTRIBUTION)
+    except PackageNotFoundError:
+        return "0.0.0+dev"
+
+
+def _key_path(location: tuple, root: str = "aion") -> str:
+    """A validation location as the key's path in ``aion.yaml``.
+
+    ``("agents", "seo", "skills", 0, "nmae")`` becomes
+    ``aion.agents.seo.skills[0].nmae``.
+    """
+    path = root
+    for part in location:
+        path += f"[{part}]" if isinstance(part, int) else f".{part}"
+    return path
+
+
+def _drop_key(data: Any, location: tuple) -> bool:
+    """Remove the key at ``location`` from ``data``; False when it is not there."""
+    *parents, key = location
+    for part in parents:
+        try:
+            data = data[part]
+        except (KeyError, IndexError, TypeError):
+            return False
+    if not isinstance(data, dict) or key not in data:
+        return False
+    del data[key]
+    return True
+
+
+INVALID_KEYS_HEADING = "Invalid keys in aion.yaml:"
+"""The heading of the list of keys whose values refuse ``aion.yaml``."""
+
+
+def unsupported_keys_heading() -> str:
+    """The heading of the list of keys this SDK version ignores."""
+    return f"Unsupported keys in aion.yaml (ignored by {DISTRIBUTION} {sdk_version()}):"
+
+
+def key_list(heading: str, items: Iterable[str]) -> str:
+    """A heading and one ``  - item`` line for each item, as ``aion serve`` and ``aion validate`` print them."""
+    return "\n".join([heading, *(f"  - {item}" for item in items)])
+
+
+def _problems(error: ValidationError, root: str = "aion") -> List[Tuple[str, str]]:
+    """``(key, reason)`` for each error, the key as its path in ``aion.yaml``."""
+    problems = []
+    for err in error.errors():
+        if err["type"] == "missing":
+            reason = "required"
+        elif err["type"] == "extra_forbidden":
+            reason = "not supported"
+        else:
+            reason = err["msg"].removeprefix("Value error, ")
+        problems.append((_key_path(err["loc"], root), reason))
+    return problems
+
+
+class InvalidKeysError(ConfigurationError):
+    """``aion.yaml`` gives a supported key a value this SDK refuses, or lacks a required one.
+
+    Its text is :data:`INVALID_KEYS_HEADING` and one line per key:
+    ``  - aion.agents.echo.version: Version must be in format X.Y.Z``.
+
+    Attributes:
+        problems: ``(key, reason)`` for each refused key, in file order.
+    """
+
+    def __init__(self, problems: Iterable[Tuple[str, str]], file_path: Optional[Path] = None):
+        self.problems = list(problems)
+        text = key_list(INVALID_KEYS_HEADING, (f"{key}: {reason}" for key, reason in self.problems))
+        super().__init__(INVALID_KEYS_HEADING, details=text, file_path=file_path)
+        self.args = (text,)
+
+    def __str__(self) -> str:
+        return self.args[0]
+
+
 class AionConfigReader:
-    """Handles loading, parsing, and validation of Aion configuration files."""
+    """Handles loading, parsing, and validation of Aion configuration files.
+
+    Attributes:
+        unsupported_keys: The paths of the keys the last validation dropped
+            because this SDK version does not support them, such as
+            ``aion.mcp``. Filled even when the file is refused for another
+            reason.
+    """
 
     def __init__(
         self,
@@ -55,6 +151,7 @@ class AionConfigReader:
     ):
         self.config_path = config_path or get_config_path()
         self.logger = logger_ or logging.getLogger(__name__)
+        self.unsupported_keys: List[str] = []
 
     def load_config_file(self) -> Dict[str, Any]:
         if not self.config_path.exists():
@@ -123,74 +220,40 @@ class AionConfigReader:
 
         return aion_data
 
-    @staticmethod
-    def _known_keys(location: tuple) -> str:
-        """The keys accepted beside the unknown one, for the error message.
+    def _validate(self, data: Dict[str, Any]) -> AionConfig:
+        """Validate ``data``, leaving out the keys this SDK version does not support.
 
-        An unknown key is almost always a typo or a key from another product's
-        config, and either way the useful half of the message is what could
-        have stood there instead. The location tells which model was being
-        validated: an unknown key directly under `aion` is the top level, one
-        two levels down under `agents` is an agent, and one under an agent's
-        `capabilities` is a capability.
+        The models refuse a key they do not declare. Here every such key is
+        recorded in :attr:`unsupported_keys`, removed from ``data`` and named
+        in a warning of its own, and ``data`` is validated again without
+        them, so only the errors of supported keys refuse the file.
+
+        Raises:
+            ValidationError: A supported key has a wrong value, or a required
+                one is missing.
         """
-        if len(location) >= 4 and location[0] == "agents" and location[2] == "capabilities":
-            model = AgentCapabilitiesConfig
-        elif len(location) >= 3 and location[0] == "agents":
-            model = AgentConfig
-        elif len(location) >= 2 and location[0] == "mcp":
-            model = McpConfig
-        else:
-            model = AionConfig
-        return ", ".join(sorted(model.model_fields))
-
-    def _format_pydantic_error(self, error: ValidationError) -> str:
-        error_messages = []
-
-        for err in error.errors():
-            location = " -> ".join(str(loc) for loc in err["loc"])
-            error_type = err["type"]
-            message = err["msg"]
-
-            if error_type == "extra_forbidden":
-                readable_msg = (
-                    f"Unknown key '{location}' in aion.yaml. "
-                    f"Known keys at this level: {self._known_keys(err['loc'])}"
-                )
-            elif error_type == "missing":
-                readable_msg = f"Required field '{location}' is missing"
-            elif error_type == "value_error":
-                readable_msg = f"Invalid value for '{location}': {message}"
-            elif error_type == "type_error":
-                readable_msg = f"Wrong type for '{location}': {message}"
-            elif error_type == "enum":
-                readable_msg = f"Invalid enum value for '{location}': {message}"
-            elif "greater_than" in error_type:
-                readable_msg = f"Value for '{location}' must be greater than specified minimum: {message}"
-            elif "less_than" in error_type:
-                readable_msg = f"Value for '{location}' must be less than specified maximum: {message}"
-            else:
-                readable_msg = f"Validation error for '{location}': {message}"
-
-            error_messages.append(readable_msg)
-
-        return "\n".join(error_messages)
+        try:
+            return AionConfig(**data)
+        except ValidationError as error:
+            for err in error.errors():
+                if err["type"] == "extra_forbidden" and _drop_key(data, err["loc"]):
+                    self.unsupported_keys.append(_key_path(err["loc"]))
+            if not self.unsupported_keys:
+                raise
+        self.logger.warning(key_list(unsupported_keys_heading(), self.unsupported_keys))
+        return AionConfig(**data)
 
     def validate_and_parse_config(self, config_data: Dict[str, Any]) -> AionConfig:
+        self.unsupported_keys = []
         try:
-            normalized_data = self._normalize_config_structure(config_data)
+            normalized_data = copy.deepcopy(self._normalize_config_structure(config_data))
             self.logger.debug(
                 "Validating configuration with keys: %s", list(normalized_data.keys())
             )
-            return AionConfig(**normalized_data)
+            return self._validate(normalized_data)
 
         except ValidationError as e:
-            formatted_error = self._format_pydantic_error(e)
-            raise ConfigurationError(
-                "Configuration validation failed",
-                details=formatted_error,
-                file_path=self.config_path,
-            ) from e
+            raise InvalidKeysError(_problems(e), file_path=self.config_path) from e
         except Exception as e:
             raise ConfigurationError(
                 "Unexpected error during configuration validation",
@@ -223,7 +286,5 @@ class AionConfigReader:
         try:
             return AgentConfig(**agent_data)
         except ValidationError as e:
-            formatted_error = self._format_pydantic_error(e)
-            raise ConfigurationError(
-                "Agent configuration validation failed", details=formatted_error
-            ) from e
+            details = "\n".join(f"{key}: {reason}" for key, reason in _problems(e, root="agent"))
+            raise ConfigurationError("Agent configuration validation failed", details=details) from e
