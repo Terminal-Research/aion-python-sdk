@@ -6,6 +6,10 @@
 
 * **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
 
+### Features
+
+* **models:** discover transcription and synthesis models, provider formats, and voice IDs
+
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 
 ### ⚠ BREAKING CHANGES

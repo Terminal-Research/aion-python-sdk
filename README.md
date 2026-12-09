@@ -24,6 +24,10 @@ terminal client to try it out.
 - **Multi-agent**: a built-in proxy fronts several agents behind one endpoint,
   and `aion chat` talks to any of them from the terminal.
 
+## Recorded audio
+
+Use `list_transcription_models`, `list_speech_models`, and `get_speech_model` with an Aion-configured OpenAI client to discover compatible models and provider controls.
+
 ## 🚀 Getting started
 
 ### Prerequisites
