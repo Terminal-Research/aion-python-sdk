@@ -181,9 +181,20 @@ async def test_an_abandoned_task_frees_its_context_and_takes_no_message(
     task_id, stream = await start_working(owner, context_id=context_id)
     with contextlib.suppress(Exception):
         await stream.aclose()
-    await asyncio.sleep(STALE_SECONDS + 0.5)
 
-    into_the_task = await rpc_script(other, task_id=task_id, outputs=[COMPLETED])
+    async def refused_as_finished():
+        """The answer to a message into the task once the task is past the timeout; None while it is still running.
+
+        The timeout counts from the task's last write, which may come after
+        the stream closed; a message into a task still within it is refused
+        as one into a running task, and changes nothing.
+        """
+        answer = await rpc_script(other, task_id=task_id, outputs=[COMPLETED])
+        if "still running" in answer.get("error", {}).get("message", ""):
+            return None
+        return answer
+
+    into_the_task = await eventually(refused_as_finished, what="the task settled as abandoned", timeout=SETTLED_WITHIN)
     after = await run_script(other, context_id=context_id, outputs=[COMPLETED])
 
     assert "terminal state" in into_the_task["error"]["message"], into_the_task

@@ -479,8 +479,8 @@ Tasks their server abandoned - hung or dead - settled by the other server of the
 |---|---|---|---|---|---|
 | [No request is needed; the task waiting for input outlives the timeout untouched.](distributed/test_abandoned_tasks.py#L161 "test_a_hung_turn_is_settled_by_the_other_servers_sweep_and_a_waiting_task_is_left") | `distributed` | — | `default` | ✓ | ✓ |
 | [Past the timeout the context of an evolution takes a new task; the old task refuses a message.](distributed/test_abandoned_tasks.py#L175 "test_an_abandoned_task_frees_its_context_and_takes_no_message") | `distributed` | — | `default` | ✓ | ✓ |
-| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L194 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
-| [The FAILED ``task_abandoned`` the survivor writes reaches the push callback the dead server's task was given.](distributed/test_abandoned_tasks.py#L216 "test_the_task_the_survivor_settles_is_pushed_to_its_callback") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L205 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The FAILED ``task_abandoned`` the survivor writes reaches the push callback the dead server's task was given.](distributed/test_abandoned_tasks.py#L227 "test_the_task_the_survivor_settles_is_pushed_to_its_callback") | `distributed` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/distributed/test_cancel.py`
 
