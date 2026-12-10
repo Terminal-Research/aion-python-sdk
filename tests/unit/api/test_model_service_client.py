@@ -360,7 +360,10 @@ async def test_attribution_conflict_stops_before_http(monkeypatch, asynchronous,
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
-async def test_custom_transport_forwards_bearer_carrier_and_original_error(monkeypatch, asynchronous):
+@pytest.mark.parametrize("compressed", [False, True])
+async def test_custom_transport_forwards_bearer_carrier_and_original_error(monkeypatch, asynchronous, compressed):
+    import gzip
+    import json
     from functools import partial
     from openai import AsyncOpenAI, OpenAI
     from aion.api.callback_errors import async_callback_response_hook, callback_response_hook
@@ -372,7 +375,12 @@ async def test_custom_transport_forwards_bearer_carrier_and_original_error(monke
     requests = []
     def serve(request):
         requests.append(request)
-        return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+        payload = {"error": {"code": "daemon_identity_required"}}
+        if compressed:
+            return httpx.Response(403, headers={"content-type": "application/json", "content-encoding": "gzip"},
+                                  content=gzip.compress(json.dumps(payload).encode()))
+        return httpx.Response(403, json=payload)
+
     config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
     if asynchronous:
         http = model_service_client.AsyncModelHttpClient(transport=httpx.MockTransport(serve), event_hooks={
@@ -391,6 +399,9 @@ async def test_custom_transport_forwards_bearer_carrier_and_original_error(monke
             with pytest.raises(AionDaemonIdentityRequired) as failed:
                 client.chat.completions.create(model="m", messages=[])
     assert failed.value.response.status_code == 403
+    assert failed.value.response.json() == {"error": {"code": "daemon_identity_required"}}
+    if compressed:
+        assert failed.value.response.headers["content-encoding"] == "gzip"
     assert http.is_closed
     assert [(r.headers["Authorization"], r.headers["Aion-Usage-Attribution"]) for r in requests] == [
         ("Bearer key", "current")]

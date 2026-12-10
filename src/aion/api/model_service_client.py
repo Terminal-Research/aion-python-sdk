@@ -56,8 +56,11 @@ class _ModelCallbackFailure(httpx.Response):
     def __init__(self, request: httpx.Request, error: AionAuthenticationError | AionDaemonIdentityRequired) -> None:
         response = getattr(error, "response", None)
         if isinstance(response, httpx.Response):
-            super().__init__(response.status_code, request=response.request, headers=response.headers,
-                             content=response.content, extensions=response.extensions)
+            # HTTPX has already decoded the body in the response hook. Attach
+            # its wire headers after buffering so HTTPX does not decode it twice.
+            super().__init__(response.status_code, request=response.request, content=response.content,
+                             extensions=response.extensions)
+            self.headers = response.headers.copy()
         else:
             # Attribution validation rejected the prepared request locally.
             # The caller receives its original exception, with no HTTP status.

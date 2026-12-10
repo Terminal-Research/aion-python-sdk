@@ -245,4 +245,5 @@ Use `audio.chunks` for incremental delivery and `audio.content_type` for the pro
 For a custom OpenAI HTTPX transport with the default callback error semantics, use
 `ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching
 request and response hooks. The OpenAI status check surfaces a local attribution conflict or a missing daemon
-directly, including on OpenAI versions that retry exceptions raised during HTTPX send.
+directly, including on OpenAI versions that retry exceptions raised during HTTPX send. For a missing-daemon
+response, the exception retains the original HTTP response, its headers and its decoded body.
