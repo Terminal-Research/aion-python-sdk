@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-334 scenarios in 62 files, 747 runs across 2 frameworks: 667 run, 79 skipped, 1 independent of the framework.
+336 scenarios in 62 files, 751 runs across 2 frameworks: 671 run, 79 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -94,8 +94,8 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `lifecycle` | cancel, concurrency, push notifications, startup | 16 | `make tests-scenarios TAGS=lifecycle` |
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
-| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 21 | `make tests-scenarios-distributed` |
+| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 25 | `make tests-scenarios-persistence` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 22 | `make tests-scenarios-distributed` |
 | `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 107 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
@@ -477,9 +477,10 @@ Tasks their server abandoned - hung or dead - settled by the other server of the
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [No request is needed; the task waiting for input outlives the timeout untouched.](distributed/test_abandoned_tasks.py#L154 "test_a_hung_turn_is_settled_by_the_other_servers_sweep_and_a_waiting_task_is_left") | `distributed` | — | `default` | ✓ | ✓ |
-| [Past the timeout the context of an evolution takes a new task; the old task refuses a message.](distributed/test_abandoned_tasks.py#L168 "test_an_abandoned_task_frees_its_context_and_takes_no_message") | `distributed` | — | `default` | ✓ | ✓ |
-| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L187 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [No request is needed; the task waiting for input outlives the timeout untouched.](distributed/test_abandoned_tasks.py#L161 "test_a_hung_turn_is_settled_by_the_other_servers_sweep_and_a_waiting_task_is_left") | `distributed` | — | `default` | ✓ | ✓ |
+| [Past the timeout the context of an evolution takes a new task; the old task refuses a message.](distributed/test_abandoned_tasks.py#L175 "test_an_abandoned_task_frees_its_context_and_takes_no_message") | `distributed` | — | `default` | ✓ | ✓ |
+| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L194 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The FAILED ``task_abandoned`` the survivor writes reaches the push callback the dead server's task was given.](distributed/test_abandoned_tasks.py#L216 "test_the_task_the_survivor_settles_is_pushed_to_its_callback") | `distributed` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/distributed/test_cancel.py`
 
@@ -837,10 +838,11 @@ What a server restart does to the tasks the previous process held.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The task read back after a restart is the task that was read before it.](persistence/test_restart.py#L68 "test_a_completed_task_is_unchanged_by_a_restart") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [Every reply of a multi-step turn is still there, in order, afterwards.](persistence/test_restart.py#L95 "test_a_multi_step_history_survives_a_restart") | `persistence` | `steps` | `default` | ✓ | ✓ |
-| [A shutdown cancels what it is running and says so on the task it leaves.](persistence/test_restart.py#L120 "test_a_running_task_is_settled_by_an_orderly_shutdown") | `persistence` | `slow` | `default` | ✓ | ✓ |
-| [A killed process settles nothing, and its successor does not either.](persistence/test_restart.py#L136 "test_a_crashed_servers_task_stays_active_until_it_is_cancelled") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [The task read back after a restart is the task that was read before it.](persistence/test_restart.py#L70 "test_a_completed_task_is_unchanged_by_a_restart") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [Every reply of a multi-step turn is still there, in order, afterwards.](persistence/test_restart.py#L97 "test_a_multi_step_history_survives_a_restart") | `persistence` | `steps` | `default` | ✓ | ✓ |
+| [A shutdown cancels what it is running and says so on the task it leaves.](persistence/test_restart.py#L122 "test_a_running_task_is_settled_by_an_orderly_shutdown") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [The FAILED a shutdown writes reaches the task's push callback, with the reason, as a caller that returned at once learns it.](persistence/test_restart.py#L143 "test_an_orderly_shutdown_pushes_the_task_it_settles") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [A killed process settles nothing, and its successor does not either.](persistence/test_restart.py#L169 "test_a_crashed_servers_task_stays_active_until_it_is_cancelled") | `persistence` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/persistence/test_resubscribe.py`
 
@@ -881,7 +883,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `think <n>` | Think n thoughts, then reply | `streaming` | 6 | ✓ | ✓ |
 | `react` | React to the inbound message, then reply | `events` | 4 | ✓ | ✓ |
 | `steps <n>` | Emit n working statuses, then complete | `events` | 6 | ✓ | ✓ |
-| `slow <sec>` | Reply after n seconds | `lifecycle` | 22 | ✓ | ✓ |
+| `slow <sec>` | Reply after n seconds | `lifecycle` | 24 | ✓ | ✓ |
 | `artifacts` | Emit a two-part data artifact, an inline file and a url | `artifacts`, `files` | 3 | ✓ | ✓ |
 | `send-file <route>` | Send one inline file: artifact \| reply \| outbox-message \| outbox-task | `files` | 3 | ✓ | ✓ |
 | `card` | Emit one card | `artifacts` | 5 | ✓ | ✓ |

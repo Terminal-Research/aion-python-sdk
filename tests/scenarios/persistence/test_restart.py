@@ -29,8 +29,10 @@ from a2a.types import TaskState
 
 from tests.scenarios.commands import echo_text, step_text
 from tests.scenarios.harness import (
+    CallbackServer,
     ScenarioClient,
     ServeProcess,
+    eventually,
     final_task,
     reply_texts,
     run_until_working,
@@ -131,6 +133,37 @@ async def test_a_running_task_is_settled_by_an_orderly_shutdown(
 
     assert settled.status.state == TaskState.TASK_STATE_FAILED
     assert settled_reason(settled) == "server_shutdown"
+
+
+async def _working(client: ScenarioClient, task_id: str):
+    stored = await client.get_task(task_id)
+    return stored if stored.status.state == TaskState.TASK_STATE_WORKING else None
+
+
+@pytest.mark.command("slow")
+async def test_an_orderly_shutdown_pushes_the_task_it_settles(
+    pg_server: ServeProcess,
+    pg_client: ScenarioClient,
+) -> None:
+    """The FAILED a shutdown writes reaches the task's push callback, with the reason, as a caller that returned at once learns it."""
+    callback = await CallbackServer.start()
+    try:
+        opened = final_task(
+            await pg_client.send(
+                f"slow {SLOW_SECONDS}", push_notification_url=callback.url, stream=False, return_immediately=True
+            )
+        )
+        await eventually(lambda: _working(pg_client, opened.task_id), what="the task working")
+
+        pg_server.restart()
+        pushed = await callback.terminal_task(timeout=30)
+    finally:
+        await callback.stop()
+
+    assert pushed is not None, "no terminal notification arrived"
+    assert pushed["id"] == opened.task_id
+    assert pushed["status"]["state"] == "TASK_STATE_FAILED"
+    assert pushed["metadata"][SETTLED_REASON_KEY] == "server_shutdown"
 
 
 @pytest.mark.command("slow")

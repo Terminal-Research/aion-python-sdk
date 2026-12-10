@@ -74,6 +74,10 @@ class Notification:
         return None
 
 
+_TERMINAL_STATES = ("TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED")
+"""The task states a terminal notification can carry."""
+
+
 class CallbackServer:
     """An HTTP server that accepts push notification callbacks.
 
@@ -225,6 +229,23 @@ class CallbackServer:
                 with self._lock:
                     return list(self.notifications)
             await asyncio.sleep(min(0.1, remaining))
+
+    async def terminal_task(self, *, timeout: float = 15.0) -> Optional[dict]:
+        """The first task a notification delivered in a terminal state, as JSON; None if none came within ``timeout``.
+
+        A terminal notification carries the whole ``task``; the others carry
+        a ``statusUpdate`` or an ``artifactUpdate``.
+        """
+        deadline = asyncio.get_event_loop().time() + timeout
+        while True:
+            with self._lock:
+                for notification in self.notifications:
+                    task = notification.body.get("task", {})
+                    if task.get("status", {}).get("state") in _TERMINAL_STATES:
+                        return task
+            if asyncio.get_event_loop().time() >= deadline:
+                return None
+            await asyncio.sleep(0.1)
 
     async def stop(self) -> None:
         """Shut down the server and join the background thread."""

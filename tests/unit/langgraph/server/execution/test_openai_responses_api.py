@@ -13,11 +13,15 @@ import json
 from typing import Any
 from unittest.mock import Mock
 
+from importlib.metadata import version
+
 import httpx
 import pytest
 from a2a.types import Message, Part, Role, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
+from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, MessagesState, StateGraph
+from packaging.version import Version
 from pydantic import BaseModel
 
 from aion.core.a2a import ArtifactId
@@ -30,6 +34,12 @@ from tests.unit.langgraph.server.helpers import make_execution_config, make_mock
 langchain_openai = pytest.importorskip("langchain_openai")
 
 REFUSAL = "I can't help with that."
+
+_REFUSAL_BLOCK_UNREAD = (
+    AIMessage(content=[{"type": "refusal", "refusal": REFUSAL}]).content_blocks[0]["type"] == "refusal"
+    and Version(version("langchain-openai")) < Version("1.7.4")
+)
+"""langchain-core gives a refusal as a block of its own, which langchain-openai reads only from 1.7.4."""
 _RESPONSE = {
     "id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-x", "status": "in_progress",
     "output": [], "parallel_tool_calls": True, "tool_choice": "auto", "tools": [], "usage": None,
@@ -177,6 +187,10 @@ async def test_a_refusal_streams_as_the_answers_text():
     assert events[-1].status.state == TaskState.TASK_STATE_COMPLETED
 
 
+@pytest.mark.skipif(
+    _REFUSAL_BLOCK_UNREAD,
+    reason="langchain-openai below 1.7.4 does not read the refusal block of this langchain-core",
+)
 async def test_a_refusal_of_a_structured_answer_fails_the_task_with_its_words():
     structured = _model().with_structured_output(_Forecast)
 
