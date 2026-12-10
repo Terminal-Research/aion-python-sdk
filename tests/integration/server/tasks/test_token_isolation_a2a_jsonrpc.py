@@ -33,6 +33,7 @@ from aion.server.core.middlewares.aion_context import AionContextMiddleware
 from aion.server.core.middlewares.auth import AionAuthMiddleware
 
 from tests.support.aion_tokens import CLIENT_ID, ISSUER, SigningKey, subject
+from tests.support.subscriptions import subscriptions_attached
 
 from .jsonrpc_harness import (
     TASK_NOT_FOUND,
@@ -243,11 +244,12 @@ async def test_a_live_task_is_subscribed_to_only_by_its_owner(server, callers) -
 
     assert error_of(await _call(server, bob, "SubscribeToTask", {"id": held["id"]})) == TASK_NOT_FOUND
 
-    subscription = asyncio.create_task(_call(server, alice, "SubscribeToTask", {"id": held["id"]}))
-    await asyncio.sleep(0.2)
-    assert not subscription.done(), subscription.result()
-    server.agent.release.set()
-    events = await asyncio.wait_for(subscription, timeout=20)
+    with subscriptions_attached(server.handler) as attached:
+        subscription = asyncio.create_task(_call(server, alice, "SubscribeToTask", {"id": held["id"]}))
+        await asyncio.wait_for(attached.wait(), timeout=20)
+        assert not subscription.done(), subscription.result()
+        server.agent.release.set()
+        events = await asyncio.wait_for(subscription, timeout=20)
 
     assert all("error" not in event for event in events), events
     tasks = [event["result"]["task"] for event in events]

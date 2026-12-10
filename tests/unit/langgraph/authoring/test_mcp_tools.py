@@ -17,7 +17,9 @@ from aion.api.control_plane import (
 )
 from aion.core.exceptions import MissingOptionalDependency
 from aion.langgraph.authoring.mcp import (
+    AionLangGraphMcpResolver,
     aion_langgraph_mcp_client,
+    aion_langgraph_mcp_server_config,
     aion_langgraph_mcp_server_config_sync,
     load_aion_mcp_tools,
 )
@@ -129,6 +131,78 @@ def test_langgraph_mcp_server_config_sync_resolves_runtime_references() -> None:
         "aion_metatools",
         "aion_distribution_distribution_id_mcp_primary",
     }
+
+
+async def test_langgraph_mcp_server_config_resolves_the_same_servers_as_the_sync_one() -> None:
+    """The async config reads the token from an async manager and names the same servers at the same addresses."""
+    references = dict(
+        capability_references=[CapabilityReference.global_mcp()],
+        runtime_capability_references=[RuntimeCapabilityReference.mcp(key="mcp.twitter.distribution")],
+        base_url="https://api.example.test",
+    )
+
+    config = await aion_langgraph_mcp_server_config(
+        FakeRuntimeContext(), jwt_manager=FakeAsyncTokenManager(), **references
+    )
+    sync_config = aion_langgraph_mcp_server_config_sync(
+        FakeRuntimeContext(), jwt_manager=FakeSyncTokenManager(), **references
+    )
+
+    assert {name: server["url"] for name, server in config.items()} == {
+        name: server["url"] for name, server in sync_config.items()
+    }
+    assert config["aion_environment_env_id_mcp_twitter_distribution"]["transport"] == "http"
+
+
+class TestAionLangGraphMcpResolver:
+    """The resolver holds the references once and resolves them for each runtime context it is given."""
+
+    @staticmethod
+    def resolver() -> AionLangGraphMcpResolver:
+        return AionLangGraphMcpResolver(
+            capability_references=(CapabilityReference.global_mcp(),),
+            runtime_capability_references=(
+                RuntimeCapabilityReference.primary_mcp(CapabilitySubjectSource.INCOMING_DISTRIBUTION),
+            ),
+            base_url="https://api.example.test",
+            jwt_manager=FakeAsyncTokenManager(),
+            sync_jwt_manager=FakeSyncTokenManager(),
+        )
+
+    EXPECTED_SERVERS = {
+        "aion_metatools": "https://api.example.test/mcp/capabilities/mcp.aion.metatools",
+        "aion_distribution_distribution_id_mcp_primary": "https://api.example.test/distributions/distribution-id/mcp",
+    }
+
+    async def test_server_config_resolves_the_runtime_references_against_the_context(self) -> None:
+        config = await self.resolver().server_config(FakeRuntimeContext())
+
+        assert {name: server["url"] for name, server in config.items()} == self.EXPECTED_SERVERS
+
+    def test_server_config_sync_resolves_the_same_servers(self) -> None:
+        config = self.resolver().server_config_sync(FakeRuntimeContext())
+
+        assert {name: server["url"] for name, server in config.items()} == self.EXPECTED_SERVERS
+
+    async def test_load_tools_gives_the_client_the_resolved_config_and_returns_its_tools(self) -> None:
+        captured = {}
+
+        class FakeClient:
+            def __init__(self, config):
+                captured["config"] = config
+
+            async def get_tools(self):
+                return ["tool-a"]
+
+        tools = await self.resolver().load_tools(FakeRuntimeContext(), client_factory=FakeClient)
+
+        assert tools == ["tool-a"]
+        assert {name: server["url"] for name, server in captured["config"].items()} == self.EXPECTED_SERVERS
+
+    def test_client_is_built_by_the_factory_from_the_resolved_config(self) -> None:
+        client = self.resolver().client(FakeRuntimeContext(), client_factory=lambda config: config)
+
+        assert {name: server["url"] for name, server in client.items()} == self.EXPECTED_SERVERS
 
 
 async def test_load_aion_mcp_tools_uses_client_factory() -> None:

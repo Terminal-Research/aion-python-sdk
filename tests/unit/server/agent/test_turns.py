@@ -500,6 +500,14 @@ class FailingOutcomes:
         raise RuntimeError("the journal is unreachable")
 
 
+async def _until(condition: Callable[[], bool], timeout: float = 5.0) -> None:
+    """Wait until ``condition()`` holds, or ``timeout`` seconds have passed; the test's assert says which."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while loop.time() < deadline and not condition():
+        await asyncio.sleep(0.01)
+
+
 def stopped_within(queue: RecordingQueue) -> list[TaskStatusUpdateEvent]:
     return [event for event in statuses(queue) if "stopped_within" in MessageToDict(event).get("metadata", {}).get(URI, {})]
 
@@ -582,12 +590,12 @@ async def test_a_turn_stops_following_its_task_when_it_ends() -> None:
     outcomes = Outcomes()
     requests = over(scripted(BUSY, wait_for_cancel=True), outcomes=outcomes)
     _queue, run = await running(requests, new_request())
-    await asyncio.sleep(0)
+    await _until(lambda: outcomes.followed == [TASK_ID])
     assert outcomes.followed == [TASK_ID]
 
     await requests.cancel(continuing(stored_task()), RecordingQueue())
     await run
-    await asyncio.sleep(0.01)
+    await _until(lambda: outcomes.stopped_following == [TASK_ID])
 
     assert outcomes.stopped_following == [TASK_ID]
     assert requests._followers == set()
@@ -599,7 +607,7 @@ async def test_a_turn_runs_on_when_its_task_cannot_be_followed(caplog) -> None:
 
     with caplog.at_level(logging.WARNING):
         _queue, run = await running(requests, new_request())
-        await asyncio.sleep(0.05)
+        await _until(lambda: "Could not follow the outcome of task" in caplog.text)
 
     assert "Could not follow the outcome of task" in caplog.text
     assert not run.done() and executor.cancels == []

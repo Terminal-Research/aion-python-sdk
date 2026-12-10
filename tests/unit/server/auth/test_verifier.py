@@ -186,7 +186,7 @@ async def test_a_session_token_off_the_contract_is_refused(token, reason) -> Non
     ("issued_at", "claims", "reason"),
     [
         (lambda now: now - 3600 - 31, {}, "expired"),
-        (lambda now: now + 31, {}, "not valid yet"),
+        (lambda now: now + 60, {}, "not valid yet"),
         (lambda now: now, {"nbf": "later"}, "'nbf' is not a whole number"),
         (lambda now: now, {"exp": "later"}, "'exp' is not a whole number"),
         (lambda now: now, {"iat": 1.5}, "'iat' is not a whole number"),

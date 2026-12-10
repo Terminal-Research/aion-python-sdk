@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-322 scenarios in 60 files, 723 runs across 2 frameworks: 654 run, 68 skipped, 1 independent of the framework.
+336 scenarios in 62 files, 751 runs across 2 frameworks: 671 run, 79 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -49,6 +49,7 @@ Features a framework's native agent does not have; a native scenario driving one
 | adk | `prebuilt-agent` | ADK's LlmAgent is already its one standard way to build an agent; the rest of the native group runs it |
 | adk | `subgraph` | ADK has no graphs inside graphs; it composes agents as sub_agents, which is a feature of its own |
 | langgraph | `agent-sequence` | LangGraph has no workflow agent; a graph's edges are its sequence, and an interrupt between its nodes is `core/test_interrupts` |
+| langgraph | `agent-loop` | LangGraph has no loop agent; a graph loops with an edge back to an earlier node |
 | langgraph | `agent-transfer` | LangGraph has no transfer between agents of its own; a graph routes with its edges and keeps who is active in its state |
 | langgraph | `error-response` | a LangChain chat model has no error response; it reports a failed call by raising, which `fail-after` drives |
 | langgraph | `session-state` | LangGraph has no output_key or tool-written session state; its state is the graph's own channels |
@@ -90,12 +91,12 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `daemon` | daemon extension identity and environment | 7 | `make tests-scenarios TAGS=daemon` |
 | `authentication` | bearer tokens: required, verified, and naming the caller | 6 | `make tests-scenarios TAGS=authentication` |
 | `config` | aion.yaml configuration and deployment variants | 8 | `make tests-scenarios TAGS=config` |
-| `lifecycle` | cancel, concurrency, push notifications, startup | 15 | `make tests-scenarios TAGS=lifecycle` |
+| `lifecycle` | cancel, concurrency, push notifications, startup | 16 | `make tests-scenarios TAGS=lifecycle` |
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
-| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 21 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 96 | `make tests-scenarios TAGS=native` |
+| `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 25 | `make tests-scenarios-persistence` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 22 | `make tests-scenarios-distributed` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 107 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -377,20 +378,21 @@ Push notification delivery to a real HTTP callback.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The server POSTs a terminal notification to the registered URL.](core/test_push_notifications.py#L230 "test_push_notification_reaches_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [Every stream-delta update the stream carried reaches the callback, in order; the task pushed last holds the whole text.](core/test_push_notifications.py#L277 "test_a_streamed_answer_is_pushed_as_it_was_streamed") | `lifecycle` | `stream` | `push` | ✓ | ✓ |
-| [Each thought reaches the callback as the update it was on the stream; the task pushed last holds them all.](core/test_push_notifications.py#L293 "test_thoughts_are_pushed") | `lifecycle` | `think` | `push` | ✓ | ✓ |
-| [The reaction reaches the callback as it reached the stream, and the task pushed last keeps it.](core/test_push_notifications.py#L307 "test_a_reaction_is_pushed") | `lifecycle` | `react` | `push` | ✓ | ✓ |
-| [The ``aion:assistant-answer`` update reaches the callback before the completed task, which holds it.](core/test_push_notifications.py#L336 "test_the_answer_of_a_task_that_only_talked_is_pushed") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [The FAILED a crash leaves reaches the callback as the full Task.](core/test_push_notifications.py#L352 "test_a_crashed_agent_s_failure_is_pushed") | `lifecycle` | `fail` | `push` | ✓ | ✓ |
-| [A task that stops for input is pushed once, as the full Task, after the turn's earlier events.](core/test_push_notifications.py#L371 "test_an_interrupt_is_pushed_to_a_caller_that_returned_immediately") | `lifecycle` | `ask` | `push` | ✓ | ✓ |
-| [A unary send's notifications carry status times in the order of the turn.](core/test_push_notifications.py#L408 "test_pushed_status_times_follow_the_turn_of_a_unary_send") | `lifecycle` | `steps` | `default` | ✓ | ✓ |
-| [The pushed body identifies the task the notification is about.](core/test_push_notifications.py#L439 "test_push_notification_carries_the_task_id") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [The callback accepts the delivery, because it arrived authenticated.](core/test_push_notifications.py#L462 "test_a_declared_credential_is_presented_to_the_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [The first delivery is answered 503; it arrives again, and the turn's other events follow it in order.](core/test_push_notifications.py#L496 "test_a_delivery_the_callback_could_not_take_is_tried_again") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [The callback really checks: the same delivery without credentials is rejected.](core/test_push_notifications.py#L525 "test_an_undeclared_credential_is_refused_by_the_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
-| [The four push config methods, on a task of this caller; a config created without an id takes the task's.](core/test_push_notifications.py#L547 "test_a_push_config_is_created_read_listed_and_deleted") | `lifecycle` | `echo` | `default` | ✓ | ✓ |
-| [A terminal state the agent hands over in an outbox Task reaches the callback once, as the full Task.](core/test_push_notifications.py#L573 "test_an_outcome_set_through_the_outbox_is_pushed") | `lifecycle` | `outbox-failed` | `push` | ✓ | ✓ |
+| [The server POSTs a terminal notification to the registered URL.](core/test_push_notifications.py#L231 "test_push_notification_reaches_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [Every stream-delta update the stream carried reaches the callback, in order; the task pushed last holds the whole text.](core/test_push_notifications.py#L278 "test_a_streamed_answer_is_pushed_as_it_was_streamed") | `lifecycle` | `stream` | `push` | ✓ | ✓ |
+| [Each thought reaches the callback as the update it was on the stream; the task pushed last holds them all.](core/test_push_notifications.py#L294 "test_thoughts_are_pushed") | `lifecycle` | `think` | `push` | ✓ | ✓ |
+| [The reaction reaches the callback as it reached the stream, and the task pushed last keeps it.](core/test_push_notifications.py#L308 "test_a_reaction_is_pushed") | `lifecycle` | `react` | `push` | ✓ | ✓ |
+| [The ``aion:assistant-answer`` update reaches the callback before the completed task, which holds it.](core/test_push_notifications.py#L337 "test_the_answer_of_a_task_that_only_talked_is_pushed") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [The FAILED a crash leaves reaches the callback as the full Task.](core/test_push_notifications.py#L353 "test_a_crashed_agent_s_failure_is_pushed") | `lifecycle` | `fail` | `push` | ✓ | ✓ |
+| [A cancel reaches the callback as the CANCELED Task, as a hosted caller that returned at once learns it.](core/test_push_notifications.py#L372 "test_a_cancelled_task_is_pushed_as_canceled") | `lifecycle` | `slow` | `push` | ✓ | ✓ |
+| [A task that stops for input is pushed once, as the full Task, after the turn's earlier events.](core/test_push_notifications.py#L394 "test_an_interrupt_is_pushed_to_a_caller_that_returned_immediately") | `lifecycle` | `ask` | `push` | ✓ | ✓ |
+| [A unary send's notifications carry status times in the order of the turn.](core/test_push_notifications.py#L431 "test_pushed_status_times_follow_the_turn_of_a_unary_send") | `lifecycle` | `steps` | `default` | ✓ | ✓ |
+| [The pushed body identifies the task the notification is about.](core/test_push_notifications.py#L462 "test_push_notification_carries_the_task_id") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [The callback accepts the delivery, because it arrived authenticated.](core/test_push_notifications.py#L485 "test_a_declared_credential_is_presented_to_the_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [The first delivery is answered 503; it arrives again, and the turn's other events follow it in order.](core/test_push_notifications.py#L519 "test_a_delivery_the_callback_could_not_take_is_tried_again") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [The callback really checks: the same delivery without credentials is rejected.](core/test_push_notifications.py#L548 "test_an_undeclared_credential_is_refused_by_the_callback") | `lifecycle` | `echo` | `push` | ✓ | ✓ |
+| [The four push config methods, on a task of this caller; a config created without an id takes the task's.](core/test_push_notifications.py#L570 "test_a_push_config_is_created_read_listed_and_deleted") | `lifecycle` | `echo` | `default` | ✓ | ✓ |
+| [A terminal state the agent hands over in an outbox Task reaches the callback once, as the full Task.](core/test_push_notifications.py#L596 "test_an_outcome_set_through_the_outbox_is_pushed") | `lifecycle` | `outbox-failed` | `push` | ✓ | ✓ |
 
 ### `tests/scenarios/core/test_reactions.py`
 
@@ -475,9 +477,10 @@ Tasks their server abandoned - hung or dead - settled by the other server of the
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [No request is needed; the task waiting for input outlives the timeout untouched.](distributed/test_abandoned_tasks.py#L154 "test_a_hung_turn_is_settled_by_the_other_servers_sweep_and_a_waiting_task_is_left") | `distributed` | — | `default` | ✓ | ✓ |
-| [Past the timeout the context of an evolution takes a new task; the old task refuses a message.](distributed/test_abandoned_tasks.py#L168 "test_an_abandoned_task_frees_its_context_and_takes_no_message") | `distributed` | — | `default` | ✓ | ✓ |
-| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L187 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [No request is needed; the task waiting for input outlives the timeout untouched.](distributed/test_abandoned_tasks.py#L161 "test_a_hung_turn_is_settled_by_the_other_servers_sweep_and_a_waiting_task_is_left") | `distributed` | — | `default` | ✓ | ✓ |
+| [Past the timeout the context of an evolution takes a new task; the old task refuses a message.](distributed/test_abandoned_tasks.py#L175 "test_an_abandoned_task_frees_its_context_and_takes_no_message") | `distributed` | — | `default` | ✓ | ✓ |
+| [An evolution turn and a framework turn die with their server; the survivor settles both and serves on.](distributed/test_abandoned_tasks.py#L205 "test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor") | `distributed` | `slow` | `default` | ✓ | ✓ |
+| [The FAILED ``task_abandoned`` the survivor writes reaches the push callback the dead server's task was given.](distributed/test_abandoned_tasks.py#L227 "test_the_task_the_survivor_settles_is_pushed_to_its_callback") | `distributed` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/distributed/test_cancel.py`
 
@@ -569,6 +572,17 @@ An ADK ``App`` served as the agent, with its plugins.
 |---|---|---|---|---|---|
 | [The apps plugin runs with its agent](native/test_app.py#L30 "test_the_apps_plugin_runs_with_its_agent") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
+### `tests/scenarios/native/test_approval_middleware.py`
+
+LangChain's ``HumanInTheLoopMiddleware`` on a prebuilt agent, answered through the server.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [The question names the call and carries the schema of the decisions](native/test_approval_middleware.py#L48 "test_the_question_names_the_call_and_carries_the_schema_of_the_decisions") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A reply that is not a decision is refused and the task keeps waiting](native/test_approval_middleware.py#L61 "test_a_reply_that_is_not_a_decision_is_refused_and_the_task_keeps_waiting") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [An approval runs the tool](native/test_approval_middleware.py#L75 "test_an_approval_runs_the_tool") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A rejection does not run the tool and the agent answers](native/test_approval_middleware.py#L89 "test_a_rejection_does_not_run_the_tool_and_the_agent_answers") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+
 ### `tests/scenarios/native/test_async_factory.py`
 
 An agent built by an ``async def`` factory.
@@ -629,6 +643,17 @@ Features only one framework has, used the way that framework documents them.
 | [``tool_context.save_artifact`` becomes an artifact on the wire and on the task, beside the streamed answer.](native/test_framework_features.py#L63 "test_an_artifact_a_tool_saves_reaches_the_client") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [``tool_context.list_artifacts`` names what the agent saved, not the artifacts the SDK fills with its answers.](native/test_framework_features.py#L77 "test_the_artifacts_the_agent_lists_are_the_ones_it_kept") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 | [What ``output_key`` and a tool wrote is there when the next turn runs.](native/test_framework_features.py#L87 "test_output_key_and_tool_state_are_in_the_next_turns_state") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+
+### `tests/scenarios/native/test_loop_pause.py`
+
+A pause inside a loop of agents.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A step asking in the first round pauses the task](native/test_loop_pause.py#L31 "test_a_step_asking_in_the_first_round_pauses_the_task") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [The step that asked finishes with the answer, the round goes on, and the next round's first step asks.](native/test_loop_pause.py#L38 "test_the_answer_finishes_the_round_and_the_next_round_asks_again") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [Each answer resumes the loop where it stopped, until it has run ``max_iterations`` rounds.](native/test_loop_pause.py#L51 "test_answering_every_round_runs_the_loop_to_its_end") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
+| [After the loop ran out its rounds, a new message starts it again, and its first step asks again.](native/test_loop_pause.py#L66 "test_the_next_turn_starts_the_loop_from_its_first_round") | `native` | — | `default` | [skip](#frameworks) | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_memory.py`
 
@@ -743,11 +768,14 @@ An agent whose work happens inside a subgraph.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The model's words arrive as they are produced, as one section, and are not sent again as a message.](native/test_subgraph.py#L44 "test_a_model_inside_a_subgraph_streams_its_answer") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [The streamed answer of a subgraph is the tasks answer](native/test_subgraph.py#L54 "test_the_streamed_answer_of_a_subgraph_is_the_tasks_answer") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [``thread.reply`` one level down: the message arrives and is the task's answer.](native/test_subgraph.py#L64 "test_a_reply_from_a_node_of_a_subgraph_reaches_the_client") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [A thought from a node of a subgraph reaches the client](native/test_subgraph.py#L77 "test_a_thought_from_a_node_of_a_subgraph_reaches_the_client") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [Two subgraphs answer side by side: one section each, never a word of the other's in it.](native/test_subgraph.py#L83 "test_two_subgraphs_streaming_at_once_each_arrive_whole") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The model's words arrive as they are produced, as one section, and are not sent again as a message.](native/test_subgraph.py#L45 "test_a_model_inside_a_subgraph_streams_its_answer") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The streamed answer of a subgraph is the tasks answer](native/test_subgraph.py#L55 "test_the_streamed_answer_of_a_subgraph_is_the_tasks_answer") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [``thread.reply`` one level down: the message arrives and is the task's answer.](native/test_subgraph.py#L65 "test_a_reply_from_a_node_of_a_subgraph_reaches_the_client") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A thought from a node of a subgraph reaches the client](native/test_subgraph.py#L78 "test_a_thought_from_a_node_of_a_subgraph_reaches_the_client") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [Two subgraphs answer side by side: one section each, never a word of the other's in it.](native/test_subgraph.py#L84 "test_two_subgraphs_streaming_at_once_each_arrive_whole") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [``interrupt()`` in a node of a subgraph: INPUT_REQUIRED with the question, as from the parent graph.](native/test_subgraph.py#L99 "test_interrupt_inside_a_subgraph_pauses_the_task_for_input") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The reply reaches the node that asked, one level down, and its answer finishes the task.](native/test_subgraph.py#L107 "test_the_reply_resumes_the_subgraph_where_it_asked") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The resumed turn leaves no question pending: a new message in the context runs the graph again.](native/test_subgraph.py#L119 "test_the_next_turn_after_a_resumed_subgraph_starts_afresh") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
 
 ### `tests/scenarios/native/test_tool_confirmation.py`
 
@@ -810,10 +838,11 @@ What a server restart does to the tasks the previous process held.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The task read back after a restart is the task that was read before it.](persistence/test_restart.py#L68 "test_a_completed_task_is_unchanged_by_a_restart") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [Every reply of a multi-step turn is still there, in order, afterwards.](persistence/test_restart.py#L95 "test_a_multi_step_history_survives_a_restart") | `persistence` | `steps` | `default` | ✓ | ✓ |
-| [A shutdown cancels what it is running and says so on the task it leaves.](persistence/test_restart.py#L120 "test_a_running_task_is_settled_by_an_orderly_shutdown") | `persistence` | `slow` | `default` | ✓ | ✓ |
-| [A killed process settles nothing, and its successor does not either.](persistence/test_restart.py#L136 "test_a_crashed_servers_task_stays_active_until_it_is_cancelled") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [The task read back after a restart is the task that was read before it.](persistence/test_restart.py#L70 "test_a_completed_task_is_unchanged_by_a_restart") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [Every reply of a multi-step turn is still there, in order, afterwards.](persistence/test_restart.py#L97 "test_a_multi_step_history_survives_a_restart") | `persistence` | `steps` | `default` | ✓ | ✓ |
+| [A shutdown cancels what it is running and says so on the task it leaves.](persistence/test_restart.py#L122 "test_a_running_task_is_settled_by_an_orderly_shutdown") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [The FAILED a shutdown writes reaches the task's push callback, with the reason, as a caller that returned at once learns it.](persistence/test_restart.py#L143 "test_an_orderly_shutdown_pushes_the_task_it_settles") | `persistence` | `slow` | `default` | ✓ | ✓ |
+| [A killed process settles nothing, and its successor does not either.](persistence/test_restart.py#L169 "test_a_crashed_servers_task_stays_active_until_it_is_cancelled") | `persistence` | `slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/persistence/test_resubscribe.py`
 
@@ -854,7 +883,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `think <n>` | Think n thoughts, then reply | `streaming` | 6 | ✓ | ✓ |
 | `react` | React to the inbound message, then reply | `events` | 4 | ✓ | ✓ |
 | `steps <n>` | Emit n working statuses, then complete | `events` | 6 | ✓ | ✓ |
-| `slow <sec>` | Reply after n seconds | `lifecycle` | 21 | ✓ | ✓ |
+| `slow <sec>` | Reply after n seconds | `lifecycle` | 24 | ✓ | ✓ |
 | `artifacts` | Emit a two-part data artifact, an inline file and a url | `artifacts`, `files` | 3 | ✓ | ✓ |
 | `send-file <route>` | Send one inline file: artifact \| reply \| outbox-message \| outbox-task | `files` | 3 | ✓ | ✓ |
 | `card` | Emit one card | `artifacts` | 5 | ✓ | ✓ |

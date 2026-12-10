@@ -27,7 +27,7 @@ from typing import Annotated, Any, Optional
 from aion.langgraph.authoring import inline_files
 from aion.langgraph.authoring.models import _file_inlining_chat_openai
 from langchain.agents import create_agent
-from langchain.agents.middleware import SummarizationMiddleware
+from langchain.agents.middleware import HumanInTheLoopMiddleware, SummarizationMiddleware
 from langchain.agents.structured_output import ProviderStrategy, ToolStrategy
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -50,6 +50,7 @@ from tests.scenarios.agents.native_script import (
     Forecast,
     forecast_for,
     ModelFailure,
+    COUNT_TOOL,
     ModelTurn,
     UserMessage,
     append_progress,
@@ -68,6 +69,7 @@ from tests.scenarios.agents.native_script import (
 __all__ = [
     "Forecast",
     "ScriptedChatModel",
+    "create_approval_agent",
     "create_async_graph",
     "create_graph",
     "create_prebuilt_agent",
@@ -289,6 +291,18 @@ def create_prebuilt_agent():
     first. The server has to supply the checkpointer for it to run at all.
     """
     return create_agent(ScriptedChatModel(), tools=_tools())
+
+
+def create_approval_agent():
+    """The prebuilt agent with ``HumanInTheLoopMiddleware``: ``count_call`` runs only once the user approves it.
+
+    The middleware asks with ``interrupt()`` for one decision per tool call;
+    the user may approve or reject, as LangChain's docs show.
+    """
+    approval = HumanInTheLoopMiddleware(
+        interrupt_on={COUNT_TOOL: {"allowed_decisions": ["approve", "reject"]}}
+    )
+    return create_agent(ScriptedChatModel(), tools=_tools(), middleware=[approval])
 
 
 def create_summarizing_agent():
