@@ -9,6 +9,9 @@ The latest user message says which road the turn takes:
     reply <text>    the subgraph: a node thinks ``THOUGHT`` and replies with
                     <text> through the thread, writing nothing into the
                     graph's state
+    ask <action>    the subgraph: a node asks ``ask_question(action)`` with
+                    ``interrupt()`` and answers with ``asked_answer`` of the
+                    reply, so the pause and the resume happen one level down
     both-graphs     two subgraphs at once, each with a model that streams
                     ``branch_answer`` of its own name
     both            the same two models at once, as plain nodes of the parent
@@ -31,6 +34,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, Huma
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.runtime import Runtime
+from langgraph.types import interrupt
 
 from tests.scenarios.agents.langgraph_native.graph import ScriptedChatModel
 from tests.scenarios.agents.native_script import (
@@ -41,14 +45,16 @@ from tests.scenarios.agents.native_script import (
     tokens,
 )
 
-__all__ = ["create_graph"]
+__all__ = ["ask_question", "asked_answer", "create_graph"]
 
 REPLY_COMMAND = "reply"
+ASK_COMMAND = "ask"
 BOTH_GRAPHS_COMMAND = "both-graphs"
 BOTH_NODES_COMMAND = "both"
 
 MODEL_NODE = "model"
 REPLY_NODE = "reply"
+ASK_NODE = "ask"
 SUBGRAPH_NODE = "worker"
 
 
@@ -68,7 +74,17 @@ def _command(state: MessagesState) -> str:
 
 
 def _route(state: MessagesState) -> str:
-    return REPLY_NODE if _command(state) == REPLY_COMMAND else MODEL_NODE
+    return {REPLY_COMMAND: REPLY_NODE, ASK_COMMAND: ASK_NODE}.get(_command(state), MODEL_NODE)
+
+
+def ask_question(action: str) -> str:
+    """The question the subgraph's ``ask`` node puts to the user."""
+    return f"Proceed with {action} below?"
+
+
+def asked_answer(action: str, answer: str) -> str:
+    """What the ``ask`` node answers once the user replied."""
+    return f"{action}: {answer}"
 
 
 class BranchModel(BaseChatModel):
@@ -125,13 +141,23 @@ async def reply(state: MessagesState, *, runtime: Runtime[AionRuntimeContext]) -
     await Thread.from_context(runtime.context).reply(text)
 
 
+def ask(state: MessagesState) -> dict:
+    action = _latest_user_text(state["messages"]).strip().partition(" ")[2]
+    answer = interrupt(ask_question(action))
+    if not isinstance(answer, str):
+        raise TypeError(f"interrupt() returned {type(answer).__name__}, not the text of the reply")
+    return {"messages": [AIMessage(content=asked_answer(action, answer))]}
+
+
 def _subgraph():
     builder = StateGraph(MessagesState, context_schema=AionRuntimeContext)
     builder.add_node(MODEL_NODE, call_model)
     builder.add_node(REPLY_NODE, reply)
-    builder.add_conditional_edges(START, _route, [MODEL_NODE, REPLY_NODE])
+    builder.add_node(ASK_NODE, ask)
+    builder.add_conditional_edges(START, _route, [MODEL_NODE, REPLY_NODE, ASK_NODE])
     builder.add_edge(MODEL_NODE, END)
     builder.add_edge(REPLY_NODE, END)
+    builder.add_edge(ASK_NODE, END)
     return builder.compile()
 
 

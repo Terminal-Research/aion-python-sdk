@@ -29,6 +29,7 @@ import json
 
 import pytest
 import pytest_asyncio
+from a2a.types import TaskState
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from tests.scenarios.commands import (
@@ -366,6 +367,28 @@ async def test_a_crashed_agent_s_failure_is_pushed(
     terminal = _find_terminal(notifications)
     assert terminal is not None, f"no terminal notification among {len(notifications)} received"
     assert _task_from_notification(terminal)["status"]["state"] == "TASK_STATE_FAILED"
+
+
+@pytest.mark.variant("push")
+@pytest.mark.command("slow")
+async def test_a_cancelled_task_is_pushed_as_canceled(
+    push_client: ScenarioClient,
+    callback: CallbackServer,
+) -> None:
+    """A cancel reaches the callback as the CANCELED Task, as a hosted caller that returned at once learns it."""
+    opened = final_task(
+        await push_client.send(
+            "slow 30", push_notification_url=callback.url, stream=False, return_immediately=True
+        )
+    )
+
+    cancelled = await push_client.cancel(opened.task_id)
+
+    assert cancelled.status.state == TaskState.TASK_STATE_CANCELED
+    notifications = await _wait_for_terminal(callback)
+    terminal = _find_terminal(notifications)
+    assert terminal is not None, f"no terminal notification among {len(notifications)} received"
+    assert _task_from_notification(terminal)["status"]["state"] == "TASK_STATE_CANCELED"
 
 
 @pytest.mark.variant("push")
