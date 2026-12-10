@@ -4,13 +4,14 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
 
 ### Features
 
 * **core:** validate agent registration documents with the generated GraphQL client
 * **core:** expose the allowed caller types for each SDK GraphQL operation
+
+* **files:** set the lifetime of a public link from `create_read_grant` in seconds with `ttl_seconds`; `ttl_minutes` still works, and only one of them can be given. Without a lifetime the link lasts until it is revoked. Links in agent replies last one hour.
 
 * **cli:** sign in from the shell with `aion chat login`, optionally to another environment with `--env`; it shares the login of `/login` inside `aion chat`
 
