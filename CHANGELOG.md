@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** select whole or streaming chat and Responses results with the native client
+
 * **adk:** normalize inline recordings for audio-capable chat models
 
 * **langgraph:** send canonical audio formats in chat messages

@@ -103,9 +103,6 @@ def test_builds_openai_compatible_kwargs(monkeypatch, caplog):
     assert kwargs == {
         "base_url": "https://api.example.test/v1",
         "api_key": api_key,
-        "default_headers": {
-            "Accept": "application/json, text/event-stream",
-        },
     }
     assert config.litellm_kwargs() == {
         "api_base": "https://api.example.test/v1",
@@ -134,9 +131,7 @@ def test_static_kwargs_do_not_resolve_request_attribution(monkeypatch):
     openai_kwargs["http_client"].close()
     litellm_kwargs = config.litellm_kwargs()
 
-    assert openai_kwargs["default_headers"] == {
-        "Accept": "application/json, text/event-stream",
-    }
+    assert "default_headers" not in openai_kwargs
     # The model service answers a streamed call only to a client that accepts
     # an event stream, whichever client library sends it.
     assert litellm_kwargs["extra_headers"] == {
@@ -282,3 +277,54 @@ async def test_custom_http_clients_allocate_no_other_pool(monkeypatch):
             monkeypatch.setattr(model_service_client, "_aion_model_async_http_client", lambda *a: pytest.fail("unused pool"))
             assert config.openai_kwargs(http_client=sync)["http_client"] is sync
             assert config.async_openai_kwargs(http_client=asynchronous)["http_client"] is asynchronous
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("resource", ["chat", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_native_response_negotiation(monkeypatch, asynchronous, resource, stream):
+    import json
+    from openai import OpenAI, AsyncOpenAI
+    from aion.core.runtime.context import ForwardedAttribution
+
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda:
+                        AionRuntimeContext(callback_attribution=ForwardedAttribution("active")))
+    def handle(request):
+        body = json.loads(request.content)
+        assert request.headers["Authorization"] == "Bearer token"
+        assert request.headers["Aion-Usage-Attribution"] == "active"
+        wants_stream = "text/event-stream" in request.headers["Accept"] or body.get("stream", False)
+        if resource == "chat":
+            part = "delta" if wants_stream else "message"
+            payload = {"id": "id", "choices": [{"index": 0, part: {"role": "assistant", "content": "ok"}}]}
+        elif wants_stream:
+            payload = {"type": "response.output_text.delta", "delta": "ok"}
+        else:
+            payload = {"id": "id", "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]}
+        if wants_stream:
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="data: "+json.dumps(payload)+"\n\n")
+        return httpx.Response(200, json=payload)
+    async def handle_async(_, request):
+        return handle(request)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: handle(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+    config = model_service_client.AionModelClientConfig("https://aion.test/v1", "token")
+    def call(client):
+        args = {"stream": True} if stream else {}
+        if resource == "chat":
+            return client.chat.completions.create(model="m", messages=[], **args)
+        return client.responses.create(model="m", input="hello", **args)
+    if asynchronous:
+        async with AsyncOpenAI(**config.async_openai_kwargs()) as client:
+            response = await call(client)
+            if stream:
+                response, = [item async for item in response]
+    else:
+        with OpenAI(**config.openai_kwargs()) as client:
+            response = call(client)
+            if stream:
+                response, = list(response)
+    if resource == "chat":
+        choice = response.choices[0]
+        assert (choice.delta if stream else choice.message).content == "ok"
+    else:
+        assert (response.delta if stream else response.output_text) == "ok"

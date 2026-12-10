@@ -43,12 +43,8 @@ reaches the model service.
 def _aion_lite_llm_client(base_client_type: type[Any]) -> Any:
     """Create a LiteLLM client that resolves Aion JWTs per request and streams every request.
 
-    Aion's model service answers every request with a stream, a request
-    without one included, and LiteLLM cannot read that as the answer to a
-    request without one. A request without a stream - ADK's own, such as
-    the run of an agent behind an ``AgentTool``, or a run without
-    ``StreamingMode.SSE`` - is streamed, read to its end, and answered with
-    the response its chunks make (``_assembled``).
+    The wrapper streams the request to provide chunks in SSE mode or one
+    assembled response when ADK requests a whole reply.
 
     Every request also skips LiteLLM's MCP gateway (``_skip_mcp_handler``).
     LiteLLM imports the gateway for any request with tools, and since

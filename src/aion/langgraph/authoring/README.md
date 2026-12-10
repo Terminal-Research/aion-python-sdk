@@ -41,18 +41,8 @@ configured `AION_CLIENT_ID` and `AION_CLIENT_SECRET`. With
 settings instead. Any other keyword arguments are passed through to LangChain.
 Look up available model IDs in the Aion control plane model catalog.
 
-Aion's model service answers every request with a stream, a request that asks
-for none included, which `ChatOpenAI` cannot read as the answer to such a
-request. The model these helpers build streams every request it makes and
-sets `Accept: text/event-stream` even if you supply a different header value:
-`astream`, and a run that streams the graph's messages as `aion serve` does
-for an agent that streams, get the chunks as they come, and a call without a
-stream - `invoke` or `ainvoke` outside such a run, a model with
-`disable_streaming`, a run of an agent whose `capabilities.streaming` is
-false - gets the one answer the chunks make. A model with
-`configurable_fields` or `config_prefix` is LangChain's own
-`ChatOpenAI`, built per call, and like any other client of the service it has
-to be called with a stream.
+The Aion chat wrapper streams the model request and assembles one answer for `invoke` or `ainvoke`.
+The configurable LangChain model supports whole responses and streams.
 
 A call without `await` - `invoke` or `stream` - belongs in a synchronous
 node, which LangGraph runs in a worker thread: the files of its request are
