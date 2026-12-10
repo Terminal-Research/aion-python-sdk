@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextvars import ContextVar
 from types import SimpleNamespace
 
 import httpx
@@ -96,7 +98,9 @@ def test_builds_openai_compatible_kwargs(monkeypatch, caplog):
     api_key = config.api_key
     assert callable(api_key)
 
-    assert config.openai_kwargs() == {
+    kwargs = config.openai_kwargs()
+    kwargs.pop("http_client").close()
+    assert kwargs == {
         "base_url": "https://api.example.test/v1",
         "api_key": api_key,
         "default_headers": {
@@ -127,6 +131,7 @@ def test_static_kwargs_do_not_resolve_request_attribution(monkeypatch):
     )
 
     openai_kwargs = config.openai_kwargs()
+    openai_kwargs["http_client"].close()
     litellm_kwargs = config.litellm_kwargs()
 
     assert openai_kwargs["default_headers"] == {
@@ -145,35 +150,12 @@ def test_langchain_kwargs_add_request_scoped_clients(monkeypatch):
         base_url="https://api.example.test/v1",
         api_key=api_key_provider,
     )
-    captured_providers = []
-
-    def sync_client(**kwargs):
-        captured_providers.append(kwargs["api_key_provider"])
-        return "sync-client"
-
-    def async_client(**kwargs):
-        captured_providers.append(kwargs["api_key_provider"])
-        return "async-client"
-
-    monkeypatch.setattr(
-        model_service_client,
-        "_aion_model_http_client",
-        lambda api_key_provider: sync_client(api_key_provider=api_key_provider),
-    )
-    monkeypatch.setattr(
-        model_service_client,
-        "_aion_model_async_http_client",
-        lambda api_key_provider: async_client(
-            api_key_provider=api_key_provider
-        ),
-    )
-
     kwargs = config.langchain_openai_kwargs()
-
     assert kwargs["api_key"] == "aion-runtime-token"
-    assert kwargs["http_client"] == "sync-client"
-    assert kwargs["http_async_client"] == "async-client"
-    assert captured_providers == [api_key_provider, api_key_provider]
+    assert isinstance(kwargs["http_client"], httpx.Client)
+    assert isinstance(kwargs["http_async_client"], httpx.AsyncClient)
+    kwargs["http_client"].close()
+    asyncio.run(kwargs["http_async_client"].aclose())
 
 
 @pytest.mark.parametrize("key", ["Aion-Principal-Selector", "aion-principal-selector"])
@@ -222,7 +204,7 @@ def test_model_http_client_refreshes_credentials_and_scope_per_request(monkeypat
         "aion.api.callback_attribution.get_aion_runtime_context", lambda: next(contexts)
     )
     tokens = iter(["version-1", "version-2"])
-    with model_service_client._aion_model_http_client(lambda: next(tokens)) as client:
+    with model_service_client._aion_model_http_client(lambda: next(tokens), "https://api.example.test") as client:
         requests = [
             client.build_request("POST", "https://api.example.test/v1/chat/completions")
             for _ in range(2)
@@ -242,3 +224,61 @@ def test_graphql_model_principal_normalization_remains_lenient(caplog):
         "aion://agent/environment/env-id"
     ) is None
     assert "environment selector will not be sent" in caplog.text
+
+
+@pytest.mark.parametrize("async_client", [False, True])
+async def test_raw_client_scopes_each_send_and_translates_callback_errors(monkeypatch, async_client):
+    from openai import AsyncOpenAI, OpenAI
+    from aion.core.exceptions import AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+
+    current = ContextVar("test_carrier", default=None)
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", current.get)
+    seen = []
+    def handle(request):
+        seen.append((request.url.host, request.headers.get("Aion-Usage-Attribution"),
+                     request.headers.get("Authorization")))
+        if request.url.host == "elsewhere.test":
+            return httpx.Response(200, json={"data": []})
+        if current.get() is None:
+            return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+        return httpx.Response(307, headers={"Location": "https://elsewhere.test/models"})
+
+    async def handle_async(_, request):
+        await asyncio.sleep(0)
+        return handle(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, req: handle(req))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "token")
+    def context(carrier):
+        return AionRuntimeContext(callback_attribution=ForwardedAttribution(carrier))
+
+    if async_client:
+        async with AsyncOpenAI(**config.async_openai_kwargs()) as client:
+            async def run(carrier):
+                current.set(context(carrier))
+                await client.models.list()
+            await asyncio.gather(run("first"), run("second"))
+            with pytest.raises(AionDaemonIdentityRequired):
+                await client.responses.create(model="m", input="test")
+    else:
+        with OpenAI(**config.openai_kwargs()) as client:
+            for carrier in ("first", "second"):
+                current.set(context(carrier))
+                client.models.list()
+            current.set(None)
+            with pytest.raises(AionDaemonIdentityRequired):
+                client.chat.completions.create(model="m", messages=[])
+    assert [row[1] for row in seen if row[0] == "model.test"] == ["first", "second", None]
+    assert [row for row in seen if row[0] == "elsewhere.test"] == [("elsewhere.test", None, None)] * 2
+
+
+async def test_custom_http_clients_allocate_no_other_pool(monkeypatch):
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    with httpx.Client() as sync:
+        async with httpx.AsyncClient() as asynchronous:
+            monkeypatch.setattr(model_service_client, "_aion_model_http_client", lambda *a: pytest.fail("unused pool"))
+            monkeypatch.setattr(model_service_client, "_aion_model_async_http_client", lambda *a: pytest.fail("unused pool"))
+            assert config.openai_kwargs(http_client=sync)["http_client"] is sync
+            assert config.async_openai_kwargs(http_client=asynchronous)["http_client"] is asynchronous

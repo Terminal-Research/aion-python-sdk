@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** attach current attribution to sync and async OpenAI clients at send time
+
 * **core:** validate agent registration documents with the generated GraphQL client
 * **core:** expose the allowed caller types for each SDK GraphQL operation
 

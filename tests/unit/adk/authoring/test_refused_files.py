@@ -10,6 +10,7 @@ model class under the SDK's.
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
 import base64
 
 import litellm
@@ -79,6 +80,7 @@ def _serve(monkeypatch, service: _ModelService) -> _ModelService:
     monkeypatch.setattr(litellm, "acreate_file", acreate_file)
     monkeypatch.setattr(models, "aion_openai_config", lambda: _Config())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="jwt"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda headers=None: {})
     return service
 

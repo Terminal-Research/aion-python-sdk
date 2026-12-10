@@ -12,6 +12,7 @@ from aion.core.agent.model_files import place_held_documents
 from aion.core.exceptions import TaskFailedError
 from aion.core.runtime import AionRuntimeContext, get_aion_runtime_context
 from aion.api.model_service_client import (
+    aion_jwt_api_key,
     aion_model_api_key,
     aion_model_request_headers,
 )
@@ -105,7 +106,7 @@ def _aion_lite_llm_client(base_client_type: type[Any]) -> Any:
             # Resolve runtime values at call time: the bearer token may refresh
             # between completions, and principal headers depend on the active
             # Aion runtime context for this request.
-            request_kwargs["api_key"] = aion_model_api_key()
+            request_kwargs["api_key"] = await aion_jwt_api_key()
             request_kwargs["extra_headers"] = aion_model_request_headers(
                 request_kwargs.get("extra_headers")
             )

@@ -34,11 +34,11 @@ Use `with synthesize_speech(client, model, text, voice=voice) as audio` and writ
 
 ```python
 from openai import AsyncOpenAI
-from aion.api.model_service_client import aion_jwt_api_key, aion_model_base_url
+from aion.api import aion_openai_config
 from aion.api.speech import list_speech_models_async
 
 async def available_speech_models():
-    async with AsyncOpenAI(base_url=aion_model_base_url(), api_key=aion_jwt_api_key) as client:
+    async with AsyncOpenAI(**aion_openai_config().async_openai_kwargs()) as client:
         return await list_speech_models_async(client)
 ```
 

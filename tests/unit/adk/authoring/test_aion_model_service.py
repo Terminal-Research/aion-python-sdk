@@ -10,6 +10,7 @@ chunks make, and a refused file is left out with a note.
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
 import json
 
 import httpx
@@ -60,6 +61,7 @@ def _serve(monkeypatch, service: AionModelService) -> AionModelService:
     monkeypatch.setattr(litellm, "acreate_file", acreate_file)
     monkeypatch.setattr(models, "aion_openai_config", lambda: _Config())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="jwt"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda headers=None: {})
     return service
 

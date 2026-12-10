@@ -1,10 +1,26 @@
 """Preserve actionable callback configuration failures across HTTP adapters."""
 
 from collections.abc import Mapping
+from functools import cache
 
 import httpx
 
 from aion.core.exceptions import AionDaemonIdentityRequired
+
+
+@cache
+def _daemon_error_type() -> type[AionDaemonIdentityRequired]:
+    # OpenAI retries arbitrary exceptions from HTTPX hooks as connection errors.
+    # A native OpenAI error passes through its send loop without a retry.
+    try:
+        from openai import OpenAIError
+    except ImportError:
+        return AionDaemonIdentityRequired
+
+    class ModelDaemonIdentityRequired(AionDaemonIdentityRequired, OpenAIError):
+        pass
+
+    return ModelDaemonIdentityRequired
 
 
 def raise_callback_error(payload: object) -> None:
@@ -20,7 +36,7 @@ def raise_callback_error(payload: object) -> None:
         return
     details = error.get("data", error)
     if isinstance(details, Mapping) and details.get("code") == AionDaemonIdentityRequired.code:
-        raise AionDaemonIdentityRequired(details.get("resourceType"), details.get("resourceId"))
+        raise _daemon_error_type()(details.get("resourceType"), details.get("resourceId"))
 
 
 def callback_response_hook(response: httpx.Response) -> None:

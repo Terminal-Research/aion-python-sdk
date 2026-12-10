@@ -305,7 +305,7 @@ async def test_all_clients_keep_concurrent_execution_attribution(api, resume):
         if len(started) == 3:
             barrier.set()
         await barrier.wait()
-        async with _aion_model_async_http_client(lambda: "version-token") as model:
+        async with _aion_model_async_http_client(VersionToken().get_token, api.url) as model:
             response = await model.post(api.url + "/v1/chat/completions", json={})
             assert response.status_code == 200
         endpoint = await aion_mcp_endpoint(jwt_manager=VersionToken(), base_url=api.url)
@@ -372,7 +372,7 @@ async def test_missing_daemon_is_typed_without_retries(api, client_kind, self_in
     ))
     with pytest.raises(AionDaemonIdentityRequired) as caught:
         if client_kind == "model":
-            async with _aion_model_async_http_client(lambda: "version-token") as client:
+            async with _aion_model_async_http_client(VersionToken().get_token, api.url) as client:
                 await client.post(api.url + "/v1/chat/completions", json={})
         elif client_kind == "mcp":
             endpoint = await aion_mcp_endpoint(jwt_manager=VersionToken(), base_url=api.url)
@@ -449,7 +449,7 @@ async def test_model_transport_strips_retired_caller_before_sending(api, carrier
     headers = [("Aion-Caller-Id", "untrusted"), ("aion-caller-id", "")]
     if carrier:
         headers.append((AION_USAGE_ATTRIBUTION_HEADER, carrier))
-    async with _aion_model_async_http_client(lambda: "version-token") as model:
+    async with _aion_model_async_http_client(VersionToken().get_token, api.url) as model:
         response = await model.post(api.url + "/v1/chat/completions",
                                     json={}, headers=headers)
     assert response.status_code == 200

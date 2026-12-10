@@ -81,7 +81,9 @@ follows redirects. Public File contracts and examples are in the
 configured for Aion. They select the alpha endpoint on the configured host,
 attach current request attribution, and disable additional SDK retries for the
 call. The client retains its credentials, timeout and lifecycle. The async helper
-accepts `AsyncOpenAI`; use `aion_jwt_api_key` as its asynchronous key provider.
+accepts `AsyncOpenAI`; build it with `AsyncOpenAI(**aion_openai_config().async_openai_kwargs())`.
+Both configurations install origin-scoped request attribution and callback error handling.
+Supply a custom HTTPX client via `http_client=…` on the kwargs method. It owns its hooks, and closing OpenAI closes that client.
 
 Import the helpers and their request and answer types from `aion.api.decisions`:
 
