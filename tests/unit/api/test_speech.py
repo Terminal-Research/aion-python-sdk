@@ -179,3 +179,19 @@ async def test_synthesis_preserves_format_and_can_close_early(asynchronous):
                     assert next(stream.chunks) == b"first"
     assert requests == [{"input": "Exact text.", "model": MODEL, **option} for option in options]
     assert all(b.closed for b in bodies)
+
+
+@pytest.mark.parametrize(("mime", "wire"), [
+    ("audio/mpeg", "mp3"), ("Audio/X-WAV; codecs=1", "wav"), ("audio/vnd.wave", "wav"),
+    ("audio/wave", "wav"), ("audio/x-flac", "flac"),
+])
+def test_chat_recording_part(mime, wire):
+    assert speech.chat_audio_part(b"\xff", media_type=mime) == {
+        "type": "input_audio", "input_audio": {"format": wire, "data": "/w=="},
+    }
+
+
+@pytest.mark.parametrize(("data", "mime"), [(b"", "audio/wav"), (b"x", "image/png"), (b"x", "audio/")])
+def test_invalid_chat_recording(data, mime):
+    with pytest.raises(ValueError):
+        speech.chat_audio_part(data, media_type=mime)

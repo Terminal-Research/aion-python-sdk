@@ -2,17 +2,39 @@
 
 from __future__ import annotations
 
+import base64
+
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
-from typing import Any, BinaryIO, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NotRequired, TypedDict, cast
 from uuid import UUID
 from urllib.parse import quote
 
-from openai import AsyncOpenAI, OpenAI, omit
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI, OpenAI
+
+from ._audio import chat_audio_format
 
 from .callback_errors import reraise_callback_error
 from .model_service_client import aion_model_request_headers
+
+
+def chat_audio_part(data: bytes, *, media_type: str) -> dict[str, Any]:
+    """Build a chat input_audio content part from a recording.
+
+    Args:
+        data: Nonempty encoded recording bytes.
+        media_type: Audio MIME type, such as audio/mpeg or audio/wav.
+
+    Returns:
+        A content part ready to place beside text or images in a user message.
+    """
+    if not data:
+        raise ValueError("data must contain a recording")
+    return {"type": "input_audio", "input_audio": {
+        "format": chat_audio_format(media_type), "data": base64.b64encode(data).decode("ascii"),
+    }}
 
 
 class SpeechEndpoint(TypedDict):
@@ -212,6 +234,8 @@ def synthesize_speech(
     Omit response_format for the provider default or pass mp3 for an encoded file.
     Audio is never written to Aion Files or buffered in full by this helper.
     """
+    from openai import omit
+
     try:
         with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
             model=model, input=text, voice=cast(Any, voice if voice is not None else omit),
@@ -233,6 +257,8 @@ async def synthesize_speech_async(
     response_format: str | None = None,
 ) -> AsyncIterator[AsyncSpeechStream]:
     """Open a binary speech stream asynchronously. Exiting the context closes the response."""
+    from openai import omit
+
     try:
         async with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
             model=model, input=text, voice=cast(Any, voice if voice is not None else omit),

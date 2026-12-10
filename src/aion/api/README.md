@@ -232,3 +232,5 @@ to, and asks for again when it has expired. Grant retries do not repeat a
 confirmed upload. Receipts retain File/version IDs and separate access/retention
 deadlines. No finite retention is added unless the uploader supplies an absolute
 deadline. Grant failure is a delivery failure, even if the upload committed.
+
+Use `aion.api.speech.chat_audio_part(data, media_type="audio/wav")` to put a recording beside a question in chat.

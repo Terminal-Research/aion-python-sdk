@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** build chat audio parts from recording bytes and MIME types
+
 * **core:** attach current attribution to sync and async OpenAI clients at send time
 
 * **core:** validate agent registration documents with the generated GraphQL client
