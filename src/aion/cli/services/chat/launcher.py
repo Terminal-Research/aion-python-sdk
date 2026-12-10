@@ -91,6 +91,7 @@ class ChatRunLaunchOptions:
         request_mode: A2A request mode to use.
         response_mode: Output rendering mode to use.
         message: Message text, or ``-`` to read from standard input.
+        files: Paths of files to attach after the message text, in order.
         new_session: Explicitly replace the endpoint's guest identity and access.
     """
 
@@ -107,6 +108,7 @@ class ChatRunLaunchOptions:
     new_session: bool = False
     environment_id: Optional[str] = None
     control_plane_origin: Optional[str] = None
+    files: tuple[str, ...] = ()
 
     def to_args(self) -> list[str]:
         """Convert the options to CLI arguments for the standalone UI."""
@@ -134,6 +136,8 @@ class ChatRunLaunchOptions:
             args.extend(["--push-receiver", self.push_receiver])
         args.extend(["--request-mode", self.request_mode])
         args.extend(["--response-mode", self.response_mode])
+        for path in self.files:
+            args.extend(["--file", path])
         if self.message:
             args.extend([self.message] if self.message == "-" else ["--", self.message])
 

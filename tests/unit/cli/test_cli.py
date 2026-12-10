@@ -274,6 +274,31 @@ async def test_chat_run_launches_headless_ui(monkeypatch) -> None:
     assert options.message == "hello there"
 
 
+async def test_chat_run_forwards_files_in_order(monkeypatch) -> None:
+    """Ensure each ``--file`` of ``aion chat run`` reaches the chat UI, in order."""
+    runner = CliRunner()
+    chat_module = importlib.import_module("aion.cli.commands.chat")
+    called: dict[str, object] = {}
+
+    def fake_launch(options):
+        called["options"] = options
+        return 0
+
+    monkeypatch.setattr(chat_module, "launch_chat_run", fake_launch)
+
+    result = await runner.invoke(
+        cli, ["chat", "run", "--file", "./app.py", "--file", "notes.md", "Why does it fail?"]
+    )
+
+    assert result.exit_code == 0
+    options = called["options"]
+    assert options.files == ("./app.py", "notes.md")
+    args = options.to_args()
+    assert args[args.index("--file"):] == [
+        "--file", "./app.py", "--file", "notes.md", "--", "Why does it fail?"
+    ]
+
+
 async def test_chat_run_help_describes_headless_usage() -> None:
     """Ensure ``aion chat run --help`` includes headless usage guidance."""
     runner = CliRunner()
@@ -284,6 +309,7 @@ async def test_chat_run_help_describes_headless_usage() -> None:
     assert "Agent selection:" in result.output
     assert "a2a mode writes raw A2A JSON" in result.output
     assert "aion chat run --agent @team-agent" in result.output
+    assert "Write #<path> to attach that file" in result.output
 
 
 async def test_logs_tails_authenticated_version_logs(monkeypatch) -> None:

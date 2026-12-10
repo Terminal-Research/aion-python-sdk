@@ -18,6 +18,8 @@
 
 * **cli:** name the environment by its address in `aion chat login`, and always print the link to the sign-in page and to the Aion app
 
+* **cli:** attach a file to `aion chat run` with `--file <path>`, repeatable; the files follow the message text
+
 * **cli:** check the agents of `aion.yaml` before a deployment with `aion validate`: what `aion serve` would refuse, then whether the platform would register them; `--local` checks the file only, `--json` prints the issues ([#262](https://github.com/Terminal-Research/aion-python-sdk/pull/262))
 
 * **server:** start with an `aion.yaml` that has keys this SDK version does not support: they are ignored and listed in one warning, `Unsupported keys in aion.yaml (ignored by aionto-sdk <version>)`. A wrong value or a missing required key still stops the start, listed under `Invalid keys in aion.yaml` with each key's path, such as `aion.agents.echo.version`. `aion validate` prints both lists and reports the unsupported keys in `warnings` of `--json`; they do not fail the check
@@ -34,6 +36,8 @@
 * **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback
 * **server:** free a conversation a minute after a turn that asked the user a question failed to release it, as when the server stopped first; other participants' messages got `context_busy` until the task's author answered or cancelled it
 * **server:** report a YAML syntax error in `aion.yaml` by line and column, without repeating the file's path in every position
+* **cli:** attach only a file marked with `#` in `aion chat` and `aion chat run`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text
+* **cli:** print the error of an `aion chat run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead
 * **cli:** exit with an error that names `aion chat run` when `aion chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
 * **adk:** build an agent's ADK `Runner` when the server loads the agent: the `App`'s plugins are closed when the server stops even if it served no turn, and an `App` ADK refuses to run, such as one with two plugins of one name, fails the agent's load. The plugins of a server that served no turn were never closed, and such an `App` failed every turn
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part

@@ -40,6 +40,7 @@ import {
 	applyFileSuggestion,
 	buildMessageParts,
 	clearFileMention,
+	FileAttachmentError,
 	createComposerInputState,
 	deleteComposerTextBackward,
 	deleteComposerWordBackward,
@@ -1976,6 +1977,16 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			return;
 		}
 
+		// A `#` file that cannot be attached keeps the draft and names the reason.
+		let parts: Awaited<ReturnType<typeof buildMessageParts>>;
+		try {
+			parts = await buildMessageParts(trimmed);
+		} catch (error) {
+			if (!(error instanceof FileAttachmentError)) throw error;
+			appendStatus(error.message);
+			return;
+		}
+
 		recordSubmission(draft);
 		replaceDraft("");
 
@@ -1983,7 +1994,6 @@ export function ChatApp({ options }: { options: ChatCliOptions }): React.JSX.Ele
 			credentials.signal, connectionSignalRef.current ?? credentials.signal,
 			foregroundLifetimeRef.current.signal, operationSignal
 		]);
-		const parts = await buildMessageParts(trimmed);
 		if (requestSignal.aborted) return;
 		const attachedFiles = parts
 			.filter((part) => part.content?.$case === "raw" || part.content?.$case === "url")

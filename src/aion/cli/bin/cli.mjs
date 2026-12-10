@@ -28936,7 +28936,7 @@ var require_thread_stream = __commonJS({
     var { version } = require_package();
     var { EventEmitter: EventEmitter3 } = __require("events");
     var { Worker: Worker2 } = __require("worker_threads");
-    var { join: join2 } = __require("path");
+    var { join: join3 } = __require("path");
     var { pathToFileURL } = __require("url");
     var { wait: wait2 } = require_wait();
     var {
@@ -28987,7 +28987,7 @@ var require_thread_stream = __commonJS({
     function createWorker(stream, opts) {
       const { filename, workerData } = opts;
       const bundlerOverrides = "__bundlerPathsOverrides" in globalThis ? globalThis.__bundlerPathsOverrides : {};
-      const toExecute = bundlerOverrides["thread-stream-worker"] || join2(__dirname, "lib", "worker.js");
+      const toExecute = bundlerOverrides["thread-stream-worker"] || join3(__dirname, "lib", "worker.js");
       const worker = new Worker2(toExecute, {
         ...opts.workerOpts,
         name: opts.workerOpts?.name || "thread-stream",
@@ -29455,7 +29455,7 @@ var require_transport = __commonJS({
     var { createRequire: createRequire2 } = __require("module");
     var { existsSync: existsSync3 } = __require("fs");
     var getCallers = require_caller();
-    var { join: join2, isAbsolute: isAbsolute2, sep } = __require("path");
+    var { join: join3, isAbsolute: isAbsolute2, sep } = __require("path");
     var { fileURLToPath: fileURLToPath2 } = __require("url");
     var sleep = require_atomic_sleep();
     var onExit = require_on_exit_leak_free();
@@ -29608,7 +29608,7 @@ var require_transport = __commonJS({
         throw new Error("only one of target or targets can be specified");
       }
       if (targets) {
-        target = bundlerOverrides["pino-worker"] || join2(__dirname, "worker.js");
+        target = bundlerOverrides["pino-worker"] || join3(__dirname, "worker.js");
         options2.targets = targets.filter((dest) => dest.target).map((dest) => {
           return {
             ...dest,
@@ -29626,7 +29626,7 @@ var require_transport = __commonJS({
           });
         });
       } else if (pipeline) {
-        target = bundlerOverrides["pino-worker"] || join2(__dirname, "worker.js");
+        target = bundlerOverrides["pino-worker"] || join3(__dirname, "worker.js");
         options2.pipelines = [pipeline.map((dest) => {
           return {
             ...dest,
@@ -29649,7 +29649,7 @@ var require_transport = __commonJS({
           return origin;
         }
         if (origin === "pino/file") {
-          return join2(__dirname, "..", "file.js");
+          return join3(__dirname, "..", "file.js");
         }
         let fixTarget2;
         for (const filePath of callers) {
@@ -30630,7 +30630,7 @@ var require_safe_stable_stringify = __commonJS({
               return circularValue;
             }
             let res = "";
-            let join2 = ",";
+            let join3 = ",";
             const originalIndentation = indentation;
             if (Array.isArray(value)) {
               if (value.length === 0) {
@@ -30644,7 +30644,7 @@ var require_safe_stable_stringify = __commonJS({
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join2 = `,
+                join3 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -30652,13 +30652,13 @@ ${indentation}`;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join2;
+                res += join3;
               }
               const tmp = stringifyFnReplacer(String(i2), value, stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join2}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join3}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -30679,7 +30679,7 @@ ${originalIndentation}`;
             let separator = "";
             if (spacer !== "") {
               indentation += spacer;
-              join2 = `,
+              join3 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -30693,13 +30693,13 @@ ${indentation}`;
               const tmp = stringifyFnReplacer(key2, value, stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join2;
+                separator = join3;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...":${whitespace}"${getItemCount(removedKeys)} not stringified"`;
-              separator = join2;
+              separator = join3;
             }
             if (spacer !== "" && separator.length > 1) {
               res = `
@@ -30740,7 +30740,7 @@ ${originalIndentation}`;
             }
             const originalIndentation = indentation;
             let res = "";
-            let join2 = ",";
+            let join3 = ",";
             if (Array.isArray(value)) {
               if (value.length === 0) {
                 return "[]";
@@ -30753,7 +30753,7 @@ ${originalIndentation}`;
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join2 = `,
+                join3 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -30761,13 +30761,13 @@ ${indentation}`;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join2;
+                res += join3;
               }
               const tmp = stringifyArrayReplacer(String(i2), value[i2], stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join2}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join3}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -30780,7 +30780,7 @@ ${originalIndentation}`;
             let whitespace = "";
             if (spacer !== "") {
               indentation += spacer;
-              join2 = `,
+              join3 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -30789,7 +30789,7 @@ ${indentation}`;
               const tmp = stringifyArrayReplacer(key2, value[key2], stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join2;
+                separator = join3;
               }
             }
             if (spacer !== "" && separator.length > 1) {
@@ -30847,20 +30847,20 @@ ${originalIndentation}`;
               indentation += spacer;
               let res2 = `
 ${indentation}`;
-              const join3 = `,
+              const join4 = `,
 ${indentation}`;
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
               let i2 = 0;
               for (; i2 < maximumValuesToStringify - 1; i2++) {
                 const tmp2 = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
                 res2 += tmp2 !== void 0 ? tmp2 : "null";
-                res2 += join3;
+                res2 += join4;
               }
               const tmp = stringifyIndent(String(i2), value[i2], stack, spacer, indentation);
               res2 += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res2 += `${join3}"... ${getItemCount(removedKeys)} not stringified"`;
+                res2 += `${join4}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               res2 += `
 ${originalIndentation}`;
@@ -30876,16 +30876,16 @@ ${originalIndentation}`;
               return '"[Object]"';
             }
             indentation += spacer;
-            const join2 = `,
+            const join3 = `,
 ${indentation}`;
             let res = "";
             let separator = "";
             let maximumPropertiesToStringify = Math.min(keyLength, maximumBreadth);
             if (isTypedArrayWithEntries(value)) {
-              res += stringifyTypedArray(value, join2, maximumBreadth);
+              res += stringifyTypedArray(value, join3, maximumBreadth);
               keys = keys.slice(value.length);
               maximumPropertiesToStringify -= value.length;
-              separator = join2;
+              separator = join3;
             }
             if (deterministic) {
               keys = sort(keys, comparator);
@@ -30896,13 +30896,13 @@ ${indentation}`;
               const tmp = stringifyIndent(key2, value[key2], stack, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}: ${tmp}`;
-                separator = join2;
+                separator = join3;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...": "${getItemCount(removedKeys)} not stringified"`;
-              separator = join2;
+              separator = join3;
             }
             if (separator !== "") {
               res = `
@@ -50405,6 +50405,11 @@ Message input:
   Pass the message as positional text, pass "-" to read stdin, or pipe stdin with no
   positional message.
 
+Files:
+      --file <path>              Repeatable. Attach a text file of up to 512 KB to the message
+  A path in the message is sent as text. Write #<path> to attach that file instead, as
+  in "Why does #./app.py fail?". A file that cannot be attached stops the run.
+
 Agent selection:
       --agent <selector>         Discovered agent handle, display id, identity id, or agent key
       --agent-id <agent-id>      Agent identifier for proxy-aware routing with --url
@@ -50609,6 +50614,7 @@ function parseRunArgs(argv) {
   let readMessageFromStdin = false;
   const headers = {};
   const messageArgs = [];
+  const files = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     switch (arg) {
@@ -50664,6 +50670,10 @@ function parseRunArgs(argv) {
         responseMode = parseResponseMode(requireValue(argv, index, arg));
         index += 1;
         break;
+      case "--file":
+        files.push(requireValue(argv, index, arg));
+        index += 1;
+        break;
       case "--help":
         printRunHelp();
         process.exit(0);
@@ -50697,6 +50707,7 @@ function parseRunArgs(argv) {
     requestMode,
     responseMode,
     readMessageFromStdin,
+    ...files.length > 0 ? { files } : {},
     ...messageArgs.length > 0 ? { message: messageArgs.join(" ") } : {}
   };
 }
@@ -50726,7 +50737,7 @@ function parseCliArgs(argv) {
     if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
     else {
       normalized.push(arg);
-      if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
+      if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--file", "--env"].includes(arg) && index + 1 < argv.length) {
         normalized.push(argv[++index]);
       }
     }
@@ -58585,7 +58596,8 @@ async function writeClipboard(content, options2 = {}) {
 
 // src/lib/input/parser/extractors/filePathExtractor.ts
 import { existsSync, readFileSync as readFileSync3, statSync } from "fs";
-import { basename, extname, resolve } from "path";
+import { homedir } from "os";
+import { basename, extname, join, resolve } from "path";
 
 // src/lib/a2aProtocol.ts
 var TERMINAL_TASK_STATES = /* @__PURE__ */ new Set([
@@ -58708,7 +58720,7 @@ function taskStateLabel(state) {
 
 // src/lib/input/parser/extractors/filePathExtractor.ts
 var MAX_FILE_SIZE = 512 * 1024;
-var PATH_PATTERN = /(?:^|\s)(\.{0,2}\/[^\s"'`)\]]+)/gm;
+var MENTION_PATTERN = /(?:^|\s)#([^\s"'`)\]]+)/gm;
 var MIME_TYPES = {
   ".txt": "text/plain",
   ".log": "text/plain",
@@ -58729,6 +58741,12 @@ var MIME_TYPES = {
   ".conf": "text/plain",
   ".ini": "text/plain"
 };
+var FileAttachmentError = class extends Error {
+  constructor(path8, reason) {
+    super(`'${path8}' is not attached: ${reason}`);
+    this.name = "FileAttachmentError";
+  }
+};
 function isBinary(buffer) {
   const limit = Math.min(buffer.length, 512);
   for (let i2 = 0; i2 < limit; i2++) {
@@ -58739,40 +58757,48 @@ function isBinary(buffer) {
 function getMimeType(filePath) {
   return MIME_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream";
 }
+function resolvePath(path8) {
+  return resolve(path8 === "~" || path8.startsWith("~/") ? join(homedir(), path8.slice(1)) : path8);
+}
+function isFileMention(token) {
+  return token.includes("/") || token.startsWith("~") || existsSync(resolvePath(token));
+}
+function readFileAttachment(path8) {
+  const absolute = resolvePath(path8);
+  let size;
+  try {
+    const stat3 = statSync(absolute);
+    if (stat3.isDirectory()) throw new FileAttachmentError(path8, "it is a directory");
+    if (!stat3.isFile()) throw new FileAttachmentError(path8, "it is not a regular file");
+    size = stat3.size;
+  } catch (error) {
+    if (error instanceof FileAttachmentError) throw error;
+    throw new FileAttachmentError(path8, "no such file");
+  }
+  if (size > MAX_FILE_SIZE) throw new FileAttachmentError(path8, "it is larger than 512 KB");
+  const buffer = readFileSync3(absolute);
+  if (isBinary(buffer)) throw new FileAttachmentError(path8, "it is a binary file");
+  return makeRawFilePart({
+    filename: basename(absolute),
+    mediaType: getMimeType(absolute),
+    bytes: buffer
+  });
+}
 var filePathExtractor = {
   detect(text) {
     const spans = [];
-    const regex2 = new RegExp(PATH_PATTERN.source, PATH_PATTERN.flags);
+    const regex2 = new RegExp(MENTION_PATTERN.source, MENTION_PATTERN.flags);
     let match;
     while ((match = regex2.exec(text)) !== null) {
       const raw = match[1].replace(/[,;:.!?]+$/, "");
-      if (!raw) continue;
-      const absolute = resolve(raw);
-      if (!existsSync(absolute)) continue;
-      try {
-        if (!statSync(absolute).isFile()) continue;
-      } catch {
-        continue;
-      }
-      const start = match.index + match[0].indexOf(raw);
-      spans.push({ start, end: start + raw.length, raw: absolute });
+      if (!raw || !isFileMention(raw)) continue;
+      const start = match.index + match[0].indexOf("#");
+      spans.push({ start, end: start + 1 + raw.length, raw });
     }
     return spans;
   },
   async parse(span) {
-    try {
-      const stat3 = statSync(span.raw);
-      if (stat3.size > MAX_FILE_SIZE) return null;
-      const buffer = readFileSync3(span.raw);
-      if (isBinary(buffer)) return null;
-      return makeRawFilePart({
-        filename: basename(span.raw),
-        mediaType: getMimeType(span.raw),
-        bytes: buffer
-      });
-    } catch {
-      return null;
-    }
+    return readFileAttachment(span.raw);
   }
 };
 
@@ -58812,12 +58838,15 @@ async function buildMessageParts(text, extractors) {
 }
 
 // src/lib/input/parser/index.ts
-var buildMessageParts2 = (text) => buildMessageParts(text, EXTRACTORS);
+async function buildMessageParts2(text, files = []) {
+  const fileParts = files.map(readFileAttachment);
+  return [...await buildMessageParts(text, EXTRACTORS), ...fileParts];
+}
 
 // src/lib/input/mentions/fileMention.ts
 import { readdirSync, statSync as statSync2 } from "fs";
-import { homedir } from "os";
-import { basename as basename2, dirname, isAbsolute, join, resolve as resolve2 } from "path";
+import { homedir as homedir2 } from "os";
+import { basename as basename2, dirname, isAbsolute, join as join2, resolve as resolve2 } from "path";
 var FILE_MENTION_PATTERN = /(?:^|\s)#(\S*)$/;
 function getFileMentionMatch(draft) {
   const match = FILE_MENTION_PATTERN.exec(draft);
@@ -58835,7 +58864,7 @@ function clearFileMention(draft) {
 }
 function getFileSuggestions(query, limit = 8) {
   try {
-    const expanded = query.startsWith("~/") ? `${homedir()}/${query.slice(2)}` : query;
+    const expanded = query.startsWith("~/") ? `${homedir2()}/${query.slice(2)}` : query;
     let dirPart;
     let filePart;
     if (expanded.endsWith("/")) {
@@ -58850,7 +58879,7 @@ function getFileSuggestions(query, limit = 8) {
     }
     const absDir = isAbsolute(dirPart) ? dirPart : resolve2(dirPart);
     return readdirSync(absDir).filter((name) => name.startsWith(filePart) && !name.startsWith(".")).flatMap((name) => {
-      const abs = join(absDir, name);
+      const abs = join2(absDir, name);
       try {
         const isDirectory = statSync2(abs).isDirectory();
         return [{ label: isDirectory ? `${name}/` : name, absolutePath: abs, isDirectory }];
@@ -58867,10 +58896,11 @@ function applyFileSuggestion(draft, suggestion) {
   if (!match) return draft;
   const before = draft.slice(0, match.start).trimEnd();
   if (suggestion.isDirectory) {
-    const mention = `#${suggestion.absolutePath}/`;
-    return before ? `${before} ${mention}` : mention;
+    const mention2 = `#${suggestion.absolutePath}/`;
+    return before ? `${before} ${mention2}` : mention2;
   }
-  return before ? `${before} ${suggestion.absolutePath}` : suggestion.absolutePath;
+  const mention = `#${suggestion.absolutePath} `;
+  return before ? `${before} ${mention}` : mention;
 }
 
 // src/lib/input/history.ts
@@ -63378,6 +63408,14 @@ Available environments: ${AION_ENVIRONMENT_IDS.join(", ")}`
       appendStatus("No agent connection is active yet.");
       return;
     }
+    let parts;
+    try {
+      parts = await buildMessageParts2(trimmed);
+    } catch (error) {
+      if (!(error instanceof FileAttachmentError)) throw error;
+      appendStatus(error.message);
+      return;
+    }
     recordSubmission(draft);
     replaceDraft("");
     const requestSignal = AbortSignal.any([
@@ -63386,7 +63424,6 @@ Available environments: ${AION_ENVIRONMENT_IDS.join(", ")}`
       foregroundLifetimeRef.current.signal,
       operationSignal
     ]);
-    const parts = await buildMessageParts2(trimmed);
     if (requestSignal.aborted) return;
     const attachedFiles = parts.filter((part) => part.content?.$case === "raw" || part.content?.$case === "url").map((part) => part.filename || "unnamed");
     const displayBody = attachedFiles.length > 0 ? `${trimmed}
@@ -64169,7 +64206,7 @@ function selectHeadlessAgent(discovery, options2, selectedAgentKey, selectedAgen
   return selected;
 }
 function createHeadlessRunLogger(createLogger, environmentId, stderr) {
-  const result = createLogger({ environmentId });
+  const result = createLogger({ environmentId, sync: true });
   if (result.warning) {
     writeLine(stderr, result.warning);
   }
@@ -64400,6 +64437,7 @@ async function runHeadless(options2, dependencies = {}) {
     usesPersistedContext: false
   });
   try {
+    const parts = await buildMessagePartsImpl(options2.message ?? "", options2.files ?? []);
     if (options2.newSession) {
       const source = runtimeSources.find((item) => item.sourceKey === explicitSourceKey);
       if (!source) throw new Error("--new-session requires --url to choose the guest source.");
@@ -64442,7 +64480,6 @@ async function runHeadless(options2, dependencies = {}) {
       agentId: selectedAgent.connectionAgentId,
       fetchImpl: credentials.fetch(selectedAgent.source, void 0, selectedAgent.registry?.credentialWorkspace)
     });
-    const parts = await buildMessagePartsImpl(options2.message ?? "");
     const pushConfig = options2.pushNotifications ? createPushNotificationConfig(options2.pushReceiver) : void 0;
     const params = buildMessageParams(
       parts,

@@ -74,7 +74,8 @@ export function getFileSuggestions(query: string, limit = 8): FileSuggestion[] {
 /**
  * Applies a file suggestion to the draft.
  * Directories insert `#<path>/` to keep the menu open for further navigation.
- * Files insert the absolute path and close the mention.
+ * Files insert `#<path> `: the `#` marks the file for sending, and the trailing
+ * space closes the menu.
  */
 export function applyFileSuggestion(draft: string, suggestion: FileSuggestion): string {
 	const match = getFileMentionMatch(draft);
@@ -86,5 +87,6 @@ export function applyFileSuggestion(draft: string, suggestion: FileSuggestion): 
 		return before ? `${before} ${mention}` : mention;
 	}
 
-	return before ? `${before} ${suggestion.absolutePath}` : suggestion.absolutePath;
+	const mention = `#${suggestion.absolutePath} `;
+	return before ? `${before} ${mention}` : mention;
 }

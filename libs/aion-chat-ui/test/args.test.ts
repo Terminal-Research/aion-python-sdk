@@ -8,6 +8,17 @@ import {
 } from "../src/args.js";
 
 describe("parseArgs", () => {
+	it("collects repeated --file paths of the run command in order", () => {
+		expect(parseRunArgs(["--file", "./app.py", "--file", "notes.md", "Why does it fail?"])).toMatchObject({
+			files: ["./app.py", "notes.md"],
+			message: "Why does it fail?"
+		});
+		expect(parseRunArgs(["hello"]).files).toBeUndefined();
+		expect(parseCliArgs(["run", "--file", "./app.py", "hello"])).toMatchObject({
+			kind: "run",
+			options: { files: ["./app.py"], message: "hello" }
+		});
+	});
 	it("requires explicit guest replacement in headless arguments", () => {
 		expect(parseRunArgs(["--url", "http://localhost:8000", "--new-session", "hello"]).newSession).toBe(true);
 		expect(parseRunArgs(["hello"]).newSession).toBeUndefined();
