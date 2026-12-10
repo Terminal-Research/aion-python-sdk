@@ -35,6 +35,7 @@
 
 ### Bug Fixes
 
+* **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
 * **langgraph:** propagate Aion callback failures once when model retries are enabled
 * **core:** preserve the original callback error for compressed Model Service responses
 * **core:** surface callback configuration errors once on older OpenAI clients

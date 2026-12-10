@@ -144,12 +144,14 @@ def _audio_part(part: Any) -> Any:
         return part
     audio = part.get("audio_url")
     url = audio.get("url") if isinstance(audio, dict) else None
-    if not isinstance(url, str) or not url.startswith("data:audio/"):
+    if not isinstance(url, str):
         return part
-    header, comma, data = url[5:].partition(",")
-    if not comma or not header.lower().endswith(";base64"):
+    header, comma, data = url.partition(",")
+    header = header.lower()
+    if not comma or not header.startswith("data:audio/") or not header.endswith(";base64"):
         return part
-    return {"type": "input_audio", "input_audio": {"format": chat_audio_format(header), "data": data}}
+    audio_format = chat_audio_format(header.removeprefix("data:"))
+    return {"type": "input_audio", "input_audio": {"format": audio_format, "data": data}}
 
 
 def _routed(model: str) -> str:

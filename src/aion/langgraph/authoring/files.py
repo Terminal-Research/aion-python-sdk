@@ -47,8 +47,6 @@ __all__ = ["inline_files", "inline_files_sync"]
 FILE_BLOCK_TYPES = frozenset({"image", "audio", "video", "file"})
 """The LangChain content blocks that carry a file."""
 
-OPENAI_FILE_BLOCK_TYPES = frozenset({"image_url", "input_audio"})
-"""The content blocks in OpenAI's own format that carry a file."""
 
 def _address(block: Any) -> Optional[str]:
     """The address of a file block that carries no content yet, or None."""
@@ -111,7 +109,7 @@ def _assembled(messages: Sequence[BaseMessage], read: dict[str, bytes]) -> list[
                 block = _with_content(block, read[url])
             if isinstance(block, dict) and block.get("type") == "audio":
                 mime = block.get("mime_type")
-                if isinstance(mime, str) and mime.lower().startswith("audio/"):
+                if isinstance(mime, str) and mime.strip().lower().startswith("audio/"):
                     canonical = "audio/" + chat_audio_format(mime)
                     if canonical != mime:
                         block = {**block, "mime_type": canonical}

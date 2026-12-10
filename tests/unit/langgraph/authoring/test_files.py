@@ -259,7 +259,9 @@ class TestACallWithoutAwaitOnTheTurnsEventLoop:
 
 @pytest.mark.parametrize("configurable", [False, True])
 @pytest.mark.parametrize("stored", [False, True])
-@pytest.mark.parametrize(("mime", "fmt"), [("audio/mpeg", "mp3"), ("audio/x-wav; codecs=1", "wav")])
+@pytest.mark.parametrize(("mime", "fmt"), [
+    ("audio/mpeg", "mp3"), ("audio/x-wav; codecs=1", "wav"), ("  Audio/MPEG ; codecs=1 ", "mp3"),
+])
 async def test_audio_survives_the_chat_request(monkeypatch, configurable, stored, mime, fmt):
     import httpx
     from types import SimpleNamespace

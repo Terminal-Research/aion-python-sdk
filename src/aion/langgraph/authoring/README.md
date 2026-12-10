@@ -22,7 +22,8 @@ The server extra already includes this one — install `[langgraph-authoring]` o
 
 ## Models
 
-Audio content blocks keep their recording bytes. File preparation maps MIME aliases to the wire format, including MP3 and WAV.
+Audio content blocks keep their recording bytes. File preparation trims whitespace and maps MIME aliases to the
+wire format, including MP3 and WAV.
 
 Use `aion_chat_model` when you want LangGraph/LangChain model calls to flow
 through Aion's OpenAI-compatible model proxy:

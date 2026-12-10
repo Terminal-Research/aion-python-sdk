@@ -108,4 +108,6 @@ on the invocation behind the `readonly_context` ADK passes, where the server
 keeps it, and otherwise takes the context of the turn running in this task;
 `context_provider` replaces that lookup for an agent that keeps it elsewhere.
 
-The Model Service adapter sends inline audio as a chat audio part. LiteLlm forwards audio in function responses on ADK 2.7 and later. On ADK 1.x, use a user message or an explicit artifact.
+The Model Service adapter sends inline audio as a chat audio part. It matches audio MIME types case-insensitively
+and preserves the encoded recording. LiteLlm forwards audio in function responses on ADK 2.7 and later.
+On ADK 1.x, use a user message or an explicit artifact.

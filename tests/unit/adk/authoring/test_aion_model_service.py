@@ -165,6 +165,20 @@ async def test_recording_on_the_adk_wire(monkeypatch, stream, mime, fmt):
         "type": "input_audio", "input_audio": {"format": fmt, "data": "Y2xpcA=="}}
 
 
+async def test_mixed_case_adk_audio_url_reaches_chat_with_its_original_bytes(monkeypatch):
+    service = _serve(monkeypatch, AionModelService())
+    model = aion_lite_llm("openai/gpt-test")
+    url = "data:AUDIO/X-WAV;BASE64,Y2xpcA=="
+    messages = [{"role": "user", "content": [{"type": "audio_url", "audio_url": {"url": url}}]}]
+
+    await model.llm_client.acompletion(model="openai/gpt-test", messages=messages)
+
+    assert [request["content"] for request in service.requests] == [
+        [{"type": "input_audio", "input_audio": {"format": "wav", "data": "Y2xpcA=="}}]
+    ]
+    assert messages[0]["content"][0]["audio_url"]["url"] == url
+
+
 async def test_audio_from_an_adk_tool_on_the_wire(monkeypatch):
     from importlib.metadata import version
     from packaging.version import Version
