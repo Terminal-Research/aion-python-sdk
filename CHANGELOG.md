@@ -8,6 +8,8 @@
 
 ### Features
 
+* **adk:** normalize inline recordings for audio-capable chat models
+
 * **langgraph:** send canonical audio formats in chat messages
 
 * **files:** transcribe conversation recordings and report versioned file errors

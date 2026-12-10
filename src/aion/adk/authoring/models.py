@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import TYPE_CHECKING, Any, Optional, Union
 
 from aion.api import aion_openai_config
+from aion.api._audio import chat_audio_format
 from aion.api.callback_errors import reraise_callback_error
 from aion.core.agent.model_files import place_held_documents
 from aion.core.exceptions import TaskFailedError
@@ -77,7 +78,7 @@ def _aion_lite_llm_client(base_client_type: type[Any]) -> Any:
                 request_kwargs.get("extra_headers")
             )
             request_kwargs.setdefault("num_retries", 0)
-            messages = place_held_documents(messages)
+            messages = _model_messages(messages)
             streamed = bool(request_kwargs.get("stream"))
             request_kwargs["stream"] = True
             request_kwargs["_skip_mcp_handler"] = True
@@ -111,7 +112,7 @@ def _aion_lite_llm_client(base_client_type: type[Any]) -> Any:
                 request_kwargs.get("extra_headers")
             )
             request_kwargs.setdefault("num_retries", 0)
-            messages = place_held_documents(messages)
+            messages = _model_messages(messages)
             streamed = bool(request_kwargs.get("stream"))
             request_kwargs["stream"] = True
             request_kwargs["_skip_mcp_handler"] = True
@@ -127,6 +128,32 @@ def _aion_lite_llm_client(base_client_type: type[Any]) -> Any:
                 raise
 
     return AionLiteLlmClient()
+
+
+def _model_messages(messages: list[Any]) -> list[Any]:
+    """Convert older ADK inline audio URLs using the already encoded bytes."""
+    result = []
+    for message in place_held_documents(messages):
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            parts = [_audio_part(part) for part in content]
+            if any(new is not old for new, old in zip(parts, content)):
+                message = {**message, "content": parts}
+        result.append(message)
+    return result
+
+
+def _audio_part(part: Any) -> Any:
+    if not isinstance(part, dict) or part.get("type") != "audio_url":
+        return part
+    audio = part.get("audio_url")
+    url = audio.get("url") if isinstance(audio, dict) else None
+    if not isinstance(url, str) or not url.startswith("data:audio/"):
+        return part
+    header, comma, data = url[5:].partition(",")
+    if not comma or not header.lower().endswith(";base64"):
+        return part
+    return {"type": "input_audio", "input_audio": {"format": chat_audio_format(header), "data": data}}
 
 
 def _routed(model: str) -> str:

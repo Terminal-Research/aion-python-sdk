@@ -182,3 +182,27 @@ class TestARefusalInTheStream:
 
         assert raised.value.status_code == 429
         assert len(service.requests) == 1
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(("mime", "fmt"), [("audio/mpeg", "mp3"), ("audio/x-wav", "wav")])
+async def test_recording_on_the_adk_wire(monkeypatch, stream, mime, fmt):
+    service = _serve(monkeypatch, AionModelService())
+    responses = [reply async for reply in aion_lite_llm("openai/gpt-test").generate_content_async(
+        _request(_inline(b"clip", mime, "clip")), stream=stream)]
+    assert responses and service.requests[0]["content"][-1] == {
+        "type": "input_audio", "input_audio": {"format": fmt, "data": "Y2xpcA=="}}
+
+
+async def test_audio_from_an_adk_tool_on_the_wire(monkeypatch):
+    from importlib.metadata import version
+    from packaging.version import Version
+    if Version(version("google-adk")) < Version("2.7"):
+        pytest.skip("LiteLlm forwards function response media from ADK 2.7")
+    service = _serve(monkeypatch, AionModelService())
+    media = types.FunctionResponsePart(inline_data=types.FunctionResponseBlob(data=b"clip", mime_type="audio/mpeg"))
+    part = types.Part(function_response=types.FunctionResponse(name="record", id="call", response={"ok": True},
+                                                             parts=[media]))
+    request = LlmRequest(model="openai/gpt-test", contents=[types.Content(role="user", parts=[part])])
+    responses = [reply async for reply in aion_lite_llm("openai/gpt-test").generate_content_async(request)]
+    assert responses and {"type": "input_audio", "input_audio": {"format": "mp3", "data": "Y2xpcA=="}} in service.requests[0]["content"]
