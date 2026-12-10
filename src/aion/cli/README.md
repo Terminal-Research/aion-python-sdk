@@ -205,11 +205,10 @@ without importing agent code, and asks the control plane's
 `validateAgentRegistration` query whether it would register them. Asking the
 platform needs `AION_CLIENT_ID` and `AION_CLIENT_SECRET`; `--local` skips it.
 
+As in `aion serve`, a missing required key or a wrong value in `aion.yaml` is
+an error, and a key this SDK version does not support is only a warning.
 It prints one line per issue and exits with 1 when there is one, and with 0
-when there is none. Keys of `aion.yaml` this SDK version does not support are
-listed before the result under `Unsupported keys in aion.yaml`, as `aion serve`
-logs them; they do not make the check fail. Keys with a wrong value are listed
-under `Invalid keys in aion.yaml`. A failure to ask the platform - credentials it refuses,
+when there is none. A failure to ask the platform - credentials it refuses,
 the platform not answering - ends the command with its reason and exit
 code 1 too.
 
