@@ -37,6 +37,7 @@
 
 * **langgraph:** propagate Aion callback failures once when model retries are enabled
 * **core:** preserve the original callback error for compressed Model Service responses
+* **core:** surface callback configuration errors once on older OpenAI clients
 * **files:** preserve file service size errors and keep attachment details private in failed tasks
 
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
@@ -62,8 +63,6 @@
 * **cli:** list workspaces and switch the active login by name or UUID with `aion workspace`, `aio workspace`, or `/workspace` in chat
 
 ### Bug Fixes
-
-* **core:** surface callback configuration errors once on older OpenAI clients
 
 * **langgraph:** answer with what a Functional API `@entrypoint` returns, by the rule of an ADK `Workflow`'s output: text or an `AIMessage` is the reply, a dict of state keys is read as a node's write, `None` adds nothing, and any other value is the `structured_response` artifact. A reply a model streamed in a `@task` is written to the task's history without being sent again. The task completed without an answer, and a returned `AIMessage` reached the client only when the agent streamed
 * **adk:** send the answer an `on_model_error_callback` gives in place of a model call that failed mid-stream as a message, and leave the call's section without an end mark; the section ended as a finished answer, and the answer reached only the task's history ([#250](https://github.com/Terminal-Research/aion-python-sdk/pull/250))
