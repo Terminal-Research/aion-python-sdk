@@ -417,7 +417,7 @@ async def test_model_adapters_preserve_http_200_stream_errors(api, monkeypatch, 
             from aion.adk.authoring import models
 
             monkeypatch.setattr(models, "aion_openai_config", lambda: config)
-            monkeypatch.setattr(models, "aion_model_api_key", lambda: "version-token")
+            monkeypatch.setattr(models, "aion_jwt_api_key", VersionToken().get_token)
             async with openai.AsyncOpenAI(base_url=config.base_url,
                 api_key="version-token", max_retries=0) as upstream:
                 model = models.aion_lite_llm("openai/test-model", client=upstream)
