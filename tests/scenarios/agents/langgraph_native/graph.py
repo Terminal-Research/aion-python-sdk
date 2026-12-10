@@ -50,7 +50,7 @@ from tests.scenarios.agents.native_script import (
     Forecast,
     forecast_for,
     ModelFailure,
-    STATE_FILES_TOOL,
+    COUNT_TOOL,
     ModelTurn,
     UserMessage,
     append_progress,
@@ -294,13 +294,13 @@ def create_prebuilt_agent():
 
 
 def create_approval_agent():
-    """The prebuilt agent with ``HumanInTheLoopMiddleware``: ``state_files`` runs only once the user approves it.
+    """The prebuilt agent with ``HumanInTheLoopMiddleware``: ``count_call`` runs only once the user approves it.
 
     The middleware asks with ``interrupt()`` for one decision per tool call;
     the user may approve or reject, as LangChain's docs show.
     """
     approval = HumanInTheLoopMiddleware(
-        interrupt_on={STATE_FILES_TOOL: {"allowed_decisions": ["approve", "reject"]}}
+        interrupt_on={COUNT_TOOL: {"allowed_decisions": ["approve", "reject"]}}
     )
     return create_agent(ScriptedChatModel(), tools=_tools(), middleware=[approval])
 

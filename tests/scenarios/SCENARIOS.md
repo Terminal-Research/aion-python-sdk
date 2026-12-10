@@ -578,10 +578,10 @@ LangChain's ``HumanInTheLoopMiddleware`` on a prebuilt agent, answered through t
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The question names the call and carries the schema of the decisions](native/test_approval_middleware.py#L44 "test_the_question_names_the_call_and_carries_the_schema_of_the_decisions") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [A reply that is not a decision is refused and the task keeps waiting](native/test_approval_middleware.py#L55 "test_a_reply_that_is_not_a_decision_is_refused_and_the_task_keeps_waiting") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [An approval runs the tool](native/test_approval_middleware.py#L65 "test_an_approval_runs_the_tool") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
-| [A rejection gives the model the reason instead of running the tool](native/test_approval_middleware.py#L77 "test_a_rejection_gives_the_model_the_reason_instead_of_running_the_tool") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [The question names the call and carries the schema of the decisions](native/test_approval_middleware.py#L48 "test_the_question_names_the_call_and_carries_the_schema_of_the_decisions") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A reply that is not a decision is refused and the task keeps waiting](native/test_approval_middleware.py#L61 "test_a_reply_that_is_not_a_decision_is_refused_and_the_task_keeps_waiting") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [An approval runs the tool](native/test_approval_middleware.py#L75 "test_an_approval_runs_the_tool") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
+| [A rejection does not run the tool and the agent answers](native/test_approval_middleware.py#L89 "test_a_rejection_does_not_run_the_tool_and_the_agent_answers") | `native` | — | `default` | ✓ `langgraph_native` | [skip](#frameworks) |
 
 ### `tests/scenarios/native/test_async_factory.py`
 
