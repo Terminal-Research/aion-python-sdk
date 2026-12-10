@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-
 import json
+from uuid import uuid4
 
 import httpx
 import pytest
-from openai import AsyncOpenAI, OpenAI
+from openai import APIStatusError, AsyncOpenAI, InternalServerError, OpenAI, RateLimitError
 
-from aion.api import model_service_client, speech
+from aion.api import AionDaemonIdentityRequired, AionTranscriptionFileError, model_service_client, speech
 
 MODEL = "elevenlabs/eleven-v4"
 
@@ -126,8 +126,6 @@ async def test_local_and_saved_recordings(asynchronous):
 
 
 def test_transcription_does_not_retry_ambiguous_provider_failure():
-    from openai import InternalServerError
-
     calls = []
     with http_client(lambda request: calls.append(request) or httpx.Response(500)) as client:
         with pytest.raises(InternalServerError):
@@ -219,24 +217,51 @@ async def test_invalid_reference_never_sent(arguments, field):
             await speech.transcribe_audio_async(client, MODEL, **arguments)
 
 
-@pytest.mark.parametrize("status,code", [(403, "forbidden"), (404, "file_not_found"),
-                                          (410, "file_expired"), (413, "file_payload_too_large")])
-async def test_transcription_reports_exact_reference(status, code):
-    from openai import APIStatusError
-    from aion.api import AionTranscriptionFileError
-    from uuid import uuid4
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("status, code, expected", [
+    (400, "invalid_request", AionTranscriptionFileError),
+    (403, "forbidden", AionTranscriptionFileError),
+    (403, "daemon_identity_required", AionDaemonIdentityRequired),
+    (404, "file_not_found", AionTranscriptionFileError),
+    (410, "file_expired", AionTranscriptionFileError),
+    (413, "file_payload_too_large", AionTranscriptionFileError),
+    (429, "rate_limit", RateLimitError),
+    (500, "internal_error", InternalServerError),
+    (503, "unavailable", InternalServerError),
+])
+async def test_stored_transcription_preserves_the_service_error(asynchronous, status, code, expected):
     file_id, version_id = uuid4(), uuid4()
-    async with async_client(lambda req: httpx.Response(status, json={"error": {"code": code, "message": "detail"}})) as client:
-        with pytest.raises(AionTranscriptionFileError) as caught:
-            await speech.transcribe_audio_async(client, MODEL, file_id=file_id, version_id=version_id)
+    requests = []
+
+    def serve(request):
+        requests.append(json.loads(request.content))
+        details = {"code": code, "message": "detail"}
+        if code == "daemon_identity_required":
+            details.update(resourceType="deployment", resourceId="example")
+        return httpx.Response(status, json={"error": details})
+
+    with pytest.raises(expected) as caught:
+        if asynchronous:
+            async with async_client(serve) as client:
+                await speech.transcribe_audio_async(client, MODEL, file_id=file_id, version_id=version_id)
+        else:
+            with http_client(serve) as client:
+                speech.transcribe_audio(client, MODEL, file_id=file_id, version_id=version_id)
+
+    assert requests == [{"model": MODEL, "fileId": str(file_id), "versionId": str(version_id)}]
     error = caught.value
-    assert (error.file_id, error.version_id) == (str(file_id), str(version_id))
-    assert (error.status_code, error.code, error.message) == (status, code, "detail")
-    assert isinstance(error.__cause__, APIStatusError)
+    if isinstance(error, AionTranscriptionFileError):
+        assert (error.file_id, error.version_id) == (str(file_id), str(version_id))
+        assert (error.status_code, error.code, error.message) == (status, code, "detail")
+        assert isinstance(error.__cause__, APIStatusError)
+    elif isinstance(error, AionDaemonIdentityRequired):
+        assert (error.resource_type, error.resource_id) == ("deployment", "example")
+    else:
+        assert error.status_code == status
+        assert error.response.json()["error"]["code"] == code
 
 
 def test_conversation_recording_prefers_exact_reference_and_infers_upload_mime():
-    from uuid import uuid4
     from a2a.types import Part
     from aion.core.a2a.files import ConversationFile, StoredFile
     from aion.core.exceptions import AionFileValidationError
