@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Optional, Union
 
+from aion.api._audio import chat_audio_format
 from aion.core.a2a.files import STORED_FILE_KEY, StoredFile
 from aion.core.agent.left_out_files import (
     CHECK_TEXT,
@@ -266,6 +267,12 @@ def _assembled(messages: Sequence[BaseMessage], read: dict[str, _Read]) -> tuple
                     blocks.append(_note(file, block))
                     continue
                 block = _with_content(block, file)
+            mime = block.get("mime_type")
+            if block["type"] == "audio" and isinstance(mime, str) and mime.lower().startswith("audio/"):
+                canonical = "audio/" + chat_audio_format(mime)
+                if canonical != mime:
+                    block = {**block, "mime_type": canonical}
+                    changed = True
             files.append(FileBlock(position, len(blocks), block, stored))
             blocks.append(block)
         result.append(message.model_copy(update={"content": blocks}) if changed else message)

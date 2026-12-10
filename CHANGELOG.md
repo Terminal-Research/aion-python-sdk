@@ -8,6 +8,8 @@
 
 ### Features
 
+* **langgraph:** send canonical audio formats in chat messages
+
 * **files:** transcribe conversation recordings and report versioned file errors
 
 * **core:** build chat audio parts from recording bytes and MIME types
