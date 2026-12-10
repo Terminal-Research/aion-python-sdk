@@ -45,18 +45,21 @@ class LcToA2AConverter:
     def from_message(cls, message: BaseMessage, *, include_reasoning: bool = False) -> list[Part]:
         """Convert all content blocks of a message to A2A Parts, skipping tool blocks.
 
-        A refusal the OpenAI Chat Completions API returned is not a content
-        block: langchain-openai keeps it in ``additional_kwargs["refusal"]``
-        and leaves the content empty. It becomes a text part like a refusal
-        block does.
+        A refusal the OpenAI Chat Completions API returned is not in the
+        content: langchain-openai keeps it in ``additional_kwargs["refusal"]``
+        and leaves the content empty. langchain-core 1.9 and later also give
+        it as a refusal block of ``content_blocks``. It becomes one text part
+        either way, as a refusal block does.
         """
         parts: list[Part] = []
+        refused = False
         for block in message.content_blocks:
+            refused = refused or _refusal_of(block) is not None
             part = cls.from_block(block, include_reasoning=include_reasoning)
             if part is not None:
                 parts.append(part)
         refusal = message.additional_kwargs.get("refusal")
-        if isinstance(refusal, str) and refusal:
+        if not refused and isinstance(refusal, str) and refusal:
             parts.append(Part(text=refusal))
         return parts
 
@@ -195,8 +198,8 @@ def _refusal_of(block: ContentBlock) -> str | None:
     """The text of a model's refusal block, or None when ``block`` is not one.
 
     The OpenAI Responses API answers a request it refuses with a ``refusal``
-    content block. langchain-core has no standard block for it, so
-    ``content_blocks`` wraps it as ``non_standard``.
+    content block. ``content_blocks`` gives it as a ``refusal`` block in
+    langchain-core 1.9 and later, and wraps it as ``non_standard`` before.
     """
     if block.get("type") == "non_standard":
         value = block.get("value")

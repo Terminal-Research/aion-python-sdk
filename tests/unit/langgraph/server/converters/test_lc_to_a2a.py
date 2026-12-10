@@ -91,6 +91,15 @@ class TestEmptyTextAndRefusals:
 
         assert [part.text for part in LcToA2AConverter.from_message(message)] == ["I can't help with that."]
 
+    def test_a_chat_completions_refusal_given_as_a_block_too_is_one_part(self):
+        """langchain-core 1.9 and later give the refusal of ``additional_kwargs`` as a content block as well."""
+        message = AIMessage(
+            content=[{"type": "refusal", "refusal": "I can't help with that."}],
+            additional_kwargs={"refusal": "I can't help with that."},
+        )
+
+        assert [part.text for part in LcToA2AConverter.from_message(message)] == ["I can't help with that."]
+
     def test_other_non_standard_blocks_stay_data(self):
         part = LcToA2AConverter.from_block(make_block("non_standard", value={"type": "citation", "url": "x"}))
 
