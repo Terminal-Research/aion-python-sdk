@@ -26,3 +26,10 @@ class CapabilityKind(str, Enum):
 class SkillSharingScope(str, Enum):
     Aion = "Aion"
     Organization = "Organization"
+
+
+class SubjectType(str, Enum):
+    AgentIdentityClient = "AgentIdentityClient"
+    AnonymousSession = "AnonymousSession"
+    User = "User"
+    Version = "Version"

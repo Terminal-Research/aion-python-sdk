@@ -9,6 +9,7 @@
 ### Features
 
 * **core:** validate agent registration documents with the generated GraphQL client
+* **core:** expose the allowed caller types for each SDK GraphQL operation
 
 * **cli:** sign in from the shell with `aion chat login`, optionally to another environment with `--env`; it shares the login of `/login` inside `aion chat`
 

@@ -14,6 +14,10 @@
 
 * exit with an error that names `aio run` when `aio chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
 
+### Documentation
+
+* **cli:** describe the accepted caller types in the bundled GraphQL schema
+
 ## 0.2.2 (2026-12-08)
 
 ### ⚠ BREAKING CHANGES
