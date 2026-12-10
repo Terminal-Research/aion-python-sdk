@@ -240,3 +240,8 @@ Transcription accepts a `ConversationFile`. Stored files select the exact versio
 
 Inside the synthesis context, `audio.read()` (async: `await audio.read()`) collects the remaining bytes once.
 Use `audio.chunks` for incremental delivery and `audio.content_type` for the provider media type.
+
+For a custom OpenAI HTTPX transport with the default callback error semantics, use
+`ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching
+request and response hooks. The OpenAI status check surfaces a local attribution conflict or a missing daemon
+directly, including on OpenAI versions that retry exceptions raised during HTTPX send.

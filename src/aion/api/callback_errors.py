@@ -58,7 +58,11 @@ def _check_response(response: httpx.Response) -> None:
         payload = response.json()
     except (ValueError, httpx.ResponseNotRead):
         return
-    raise_callback_error(payload)
+    try:
+        raise_callback_error(payload)
+    except AionDaemonIdentityRequired as error:
+        error.response = response
+        raise
 
 
 def reraise_callback_error(error: BaseException) -> None:

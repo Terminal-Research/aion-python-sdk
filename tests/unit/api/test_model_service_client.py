@@ -328,3 +328,69 @@ async def test_native_response_negotiation(monkeypatch, asynchronous, resource, 
         assert (choice.delta if stream else choice.message).content == "ok"
     else:
         assert (response.delta if stream else response.output_text) == "ok"
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("custom", [False, True])
+async def test_attribution_conflict_stops_before_http(monkeypatch, asynchronous, custom):
+    from functools import partial
+    from openai import AsyncOpenAI, OpenAI
+    from aion.core.runtime.context import ForwardedAttribution
+
+    ctx = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: ctx)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    def forbidden(*args):
+        pytest.fail("A conflicting carrier reached HTTP")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbidden)
+    headers = {"Aion-Usage-Attribution": "different"}
+    if asynchronous:
+        hook = partial(model_service_client.aion_model_async_request_hook, base_url=config.base_url)
+        http = model_service_client.AsyncModelHttpClient(event_hooks={"request": [hook]}) if custom else None
+        async with AsyncOpenAI(**config.async_openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionAuthenticationError, match="conflicts") as failed:
+                await client.responses.create(input="test", model="m", extra_headers=headers)
+    else:
+        hook = partial(model_service_client.aion_model_request_hook, base_url=config.base_url)
+        http = model_service_client.ModelHttpClient(event_hooks={"request": [hook]}) if custom else None
+        with OpenAI(**config.openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionAuthenticationError, match="conflicts") as failed:
+                client.chat.completions.create(model="m", messages=[], extra_headers=headers)
+    assert failed.value.status_code is None
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_custom_transport_forwards_bearer_carrier_and_original_error(monkeypatch, asynchronous):
+    from functools import partial
+    from openai import AsyncOpenAI, OpenAI
+    from aion.api.callback_errors import async_callback_response_hook, callback_response_hook
+    from aion.core.exceptions import AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+
+    ctx = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: ctx)
+    requests = []
+    def serve(request):
+        requests.append(request)
+        return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    if asynchronous:
+        http = model_service_client.AsyncModelHttpClient(transport=httpx.MockTransport(serve), event_hooks={
+            "request": [partial(model_service_client.aion_model_async_request_hook, base_url=config.base_url)],
+            "response": [async_callback_response_hook],
+        })
+        async with AsyncOpenAI(**config.async_openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionDaemonIdentityRequired) as failed:
+                await client.responses.create(input="hello", model="m")
+    else:
+        http = model_service_client.ModelHttpClient(transport=httpx.MockTransport(serve), event_hooks={
+            "request": [partial(model_service_client.aion_model_request_hook, base_url=config.base_url)],
+            "response": [callback_response_hook],
+        })
+        with OpenAI(**config.openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionDaemonIdentityRequired) as failed:
+                client.chat.completions.create(model="m", messages=[])
+    assert failed.value.response.status_code == 403
+    assert http.is_closed
+    assert [(r.headers["Authorization"], r.headers["Aion-Usage-Attribution"]) for r in requests] == [
+        ("Bearer key", "current")]

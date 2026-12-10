@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Mapping
+from typing import Any, Mapping, NoReturn
 
 import httpx
 from aion.api.control_plane import (
@@ -14,7 +14,7 @@ from aion.api.control_plane import (
     PrincipalSelector,
     PrincipalSelectorKind,
 )
-from aion.api.exceptions import AionAuthenticationError, AionModelPrincipalError
+from aion.api.exceptions import AionAuthenticationError, AionDaemonIdentityRequired, AionModelPrincipalError
 from aion.api.callback_attribution import callback_headers
 from aion.api.callback_errors import callback_response_hook, async_callback_response_hook
 from aion.api.http.jwt_manager import (
@@ -48,6 +48,44 @@ INVALID_PRINCIPAL_MESSAGE = (
     "Principal selector {selector!r} is not a valid Aion selector, so this "
     "model call cannot be attributed: {reason}"
 )
+
+
+class _ModelCallbackFailure(httpx.Response):
+    """Deliver a callback error at OpenAI's status check, outside its transport retry loop."""
+
+    def __init__(self, request: httpx.Request, error: AionAuthenticationError | AionDaemonIdentityRequired) -> None:
+        response = getattr(error, "response", None)
+        if isinstance(response, httpx.Response):
+            super().__init__(response.status_code, request=response.request, headers=response.headers,
+                             content=response.content, extensions=response.extensions)
+        else:
+            # Attribution validation rejected the prepared request locally.
+            # The caller receives its original exception, with no HTTP status.
+            super().__init__(400, request=request)
+        self._callback_error = error
+
+    def raise_for_status(self) -> NoReturn:
+        raise self._callback_error
+
+
+class ModelHttpClient(httpx.Client):
+    """HTTPX client for OpenAI that preserves errors from Aion's callback hooks."""
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        try:
+            return super().send(request, **kwargs)
+        except (AionAuthenticationError, AionDaemonIdentityRequired) as error:
+            return _ModelCallbackFailure(request, error)
+
+
+class AsyncModelHttpClient(httpx.AsyncClient):
+    """Async HTTPX client for OpenAI that preserves errors from Aion's callback hooks."""
+
+    async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        try:
+            return await super().send(request, **kwargs)
+        except (AionAuthenticationError, AionDaemonIdentityRequired) as error:
+            return _ModelCallbackFailure(request, error)
 
 
 @dataclass(frozen=True)
@@ -87,7 +125,7 @@ class AionModelClientConfig:
         """
         kwargs = self._client_kwargs()
         kwargs["http_client"] = http_client if http_client is not None else _aion_model_http_client(
-            None, self.base_url
+            None, self.base_url, ModelHttpClient
         )
         return kwargs
 
@@ -101,7 +139,7 @@ class AionModelClientConfig:
         kwargs = self._client_kwargs()
         kwargs["api_key"] = self._async_key
         kwargs["http_client"] = http_client if http_client is not None else _aion_model_async_http_client(
-            None, self.base_url
+            None, self.base_url, AsyncModelHttpClient
         )
         return kwargs
 
@@ -300,8 +338,10 @@ def aion_openai_config() -> AionModelClientConfig:
     )
 
 
-def _aion_model_http_client(api_key_provider: ModelApiKeyProvider | None, base_url: str) -> httpx.Client:
-    return httpx.Client(
+def _aion_model_http_client(
+    api_key_provider: ModelApiKeyProvider | None, base_url: str, client_type: type[httpx.Client] = httpx.Client,
+) -> httpx.Client:
+    return client_type(
         limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
         follow_redirects=True,
         event_hooks={"request": [_model_request_hook(api_key_provider, base_url)],
@@ -310,9 +350,10 @@ def _aion_model_http_client(api_key_provider: ModelApiKeyProvider | None, base_u
 
 
 def _aion_model_async_http_client(
-    api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str
+    api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str,
+    client_type: type[httpx.AsyncClient] = httpx.AsyncClient,
 ) -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+    return client_type(
         limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
         follow_redirects=True,
         event_hooks={"request": [_async_model_request_hook(api_key_provider, base_url)],
@@ -342,6 +383,8 @@ __all__ = [
     "AION_PRINCIPAL_SELECTOR_HEADER",
     "AION_USAGE_ATTRIBUTION_HEADER",
     "AionModelClientConfig",
+    "ModelHttpClient",
+    "AsyncModelHttpClient",
     "ModelApiKeyProvider",
     "UsageAttributionProvider",
     "aion_jwt_api_key",
