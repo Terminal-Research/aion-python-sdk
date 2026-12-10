@@ -153,6 +153,66 @@ def test_langchain_kwargs_add_request_scoped_clients(monkeypatch):
     asyncio.run(kwargs["http_async_client"].aclose())
 
 
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["invoke", "ainvoke"])
+@pytest.mark.parametrize("configurable", [False, True], ids=["fixed", "configurable"])
+@pytest.mark.parametrize("failure", ["credentials", "attribution", "daemon", "unavailable"])
+async def test_langchain_retry_policy_preserves_callback_errors(monkeypatch, failure, configurable, asynchronous):
+    from openai import InternalServerError
+
+    from aion.core.exceptions import AionCredentialsNotConfiguredError, AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+    from aion.langgraph.authoring import models
+
+    credentials = AionCredentialsNotConfiguredError("Missing test credentials")
+    expected, token_count, request_count = {
+        "credentials": (AionCredentialsNotConfiguredError, 1, 0),
+        "attribution": (AionAuthenticationError, 1, 0),
+        "daemon": (AionDaemonIdentityRequired, 1, 1),
+        "unavailable": (InternalServerError, 3, 3),
+    }[failure]
+    attempts = 0
+    requests = []
+
+    def token():
+        nonlocal attempts
+        attempts += 1
+        if failure == "credentials":
+            raise credentials
+        return "current-token"
+
+    def respond(request):
+        requests.append(request)
+        if failure == "daemon":
+            return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+        return httpx.Response(503, headers={"retry-after-ms": "1"}, json={"error": {"message": "busy"}})
+
+    async def respond_async(_, request):
+        return respond(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: respond(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond_async)
+    runtime = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: runtime)
+    headers = {"Aion-Usage-Attribution": "other"} if failure == "attribution" else {}
+    config = model_service_client.AionModelClientConfig("https://models.test/v1", token, default_headers=headers)
+    kwargs = config.langchain_openai_kwargs()
+    monkeypatch.setattr(models, "aion_openai_config", lambda: SimpleNamespace(langchain_openai_kwargs=kwargs.copy))
+    with kwargs["http_client"]:
+        async with kwargs["http_async_client"]:
+            if configurable:
+                model = models.aion_chat_model("gpt-test", configurable_fields=["model"], max_retries=2)
+            else:
+                model = models.aion_chat_openai("gpt-test", max_retries=2)
+            with pytest.raises(expected) as caught:
+                if asynchronous:
+                    await model.ainvoke("Hello")
+                else:
+                    model.invoke("Hello")
+    assert (attempts, len(requests)) == (token_count, request_count)
+    if failure == "credentials":
+        assert caught.value is credentials
+
+
 @pytest.mark.parametrize("key", ["Aion-Principal-Selector", "aion-principal-selector"])
 def test_model_rejects_retired_header_even_with_carrier(key):
     with pytest.raises(AionAuthenticationError, match="do not accept a principal selector"):

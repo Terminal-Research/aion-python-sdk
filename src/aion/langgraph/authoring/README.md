@@ -43,6 +43,8 @@ Look up available model IDs in the Aion control plane model catalog.
 
 The Aion chat wrapper streams the model request and assembles one answer for `invoke` or `ainvoke`.
 The configurable LangChain model supports whole responses and streams.
+Both factories propagate Aion credential, attribution, and missing-daemon errors on the first attempt.
+Set `max_retries` to retry transient Model Service failures.
 
 A call without `await` - `invoke` or `stream` - belongs in a synchronous
 node, which LangGraph runs in a worker thread: the files of its request are

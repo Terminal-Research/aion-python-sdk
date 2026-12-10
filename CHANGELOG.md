@@ -35,6 +35,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** propagate Aion callback failures once when model retries are enabled
 * **core:** preserve the original callback error for compressed Model Service responses
 * **files:** preserve file service size errors and keep attachment details private in failed tasks
 

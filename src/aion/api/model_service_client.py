@@ -158,7 +158,7 @@ class AionModelClientConfig:
         return kwargs
 
     def langchain_openai_kwargs(self) -> dict[str, object]:
-        """Return LangChain OpenAI kwargs with request-scoped headers."""
+        """Configure LangChain with request-scoped credentials and typed Aion callback errors."""
         kwargs = self._client_kwargs()
         api_key_provider: ModelApiKeyProvider | None = None
         if callable(self.api_key):
@@ -168,11 +168,10 @@ class AionModelClientConfig:
             # placeholder only satisfies construction; the request hook below
             # replaces Authorization with a fresh bearer token before send.
             kwargs["api_key"] = _AION_OPENAI_API_KEY_PLACEHOLDER
-        kwargs["http_client"] = _aion_model_http_client(api_key_provider, self.base_url)
+        kwargs["http_client"] = _aion_model_http_client(api_key_provider, self.base_url, ModelHttpClient)
         kwargs["http_async_client"] = _aion_model_async_http_client(
-            self._async_key if api_key_provider or self.async_api_key else None, self.base_url
+            self._async_key if api_key_provider or self.async_api_key else None, self.base_url, AsyncModelHttpClient
         )
-        # A configuration failure cannot be repaired by retrying the transport.
         kwargs["max_retries"] = 0
         return kwargs
 
