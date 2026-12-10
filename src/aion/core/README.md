@@ -79,7 +79,8 @@ the reader's access on that GET. If Files denies access, the read raises
 `ConversationFileRemovedError`. A temporary failure raises
 `ConversationFileUnavailableError`. The agent can retry the read. These errors extend `ConversationFileError`. An oversized file raises
 `ConversationFileTooLargeError`: `max_bytes` gives the local limit, or `None` for a service-reported HTTP 413.
-Model preparation errors expose available file and version IDs and service diagnostics to the agent. The A2A task
+Model preparation errors expose available file and version IDs, the attachment or conversation media type,
+and service diagnostics to the agent. The A2A task
 reports a caller-safe reason if the error reaches the server.
 
 The agent can use a sender's bearer link to a specific Aion file version during

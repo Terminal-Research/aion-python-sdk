@@ -67,28 +67,33 @@ SYNC_READ_TIMEOUT_SECONDS = 120.0
 """How long a worker thread waits for the turn's event loop to read a file."""
 
 
-def _details(key: str, stored: Optional[StoredFile], error: ConversationFileError | None = None) -> FileErrorDetails:
+def _details(
+        key: str, stored: StoredFile | None, error: ConversationFileError | None = None,
+) -> tuple[FileErrorDetails, str | None]:
+    """Return the service diagnostics and media type resolved by the conversation or cached in the turn."""
     details = file_contents().failure_details(key)
+    media_type = details.pop("media_type", None)
     if stored is not None:
         details.update(file_id=stored.file_id, version_id=stored.version_id)
     if error is not None:
+        media_type = getattr(error, "media_type", None) or media_type
         details.update(
             file_id=error.file_id or details.get("file_id"),
             version_id=error.version_id or details.get("version_id"),
             status_code=error.status_code,
             code=error.code,
         )
-    return details
+    return details, media_type
 
 
 def _too_large(
         key: str, label: str, limit: int, stored: StoredFile | None,
         media_type: str | None, cause: ConversationFileError | None = None,
 ) -> ModelFileTooLargeError:
-    details = _details(key, stored, cause)
+    details, resolved_type = _details(key, stored, cause)
     reported_limit = None if details.get("status_code") == 413 else limit
-    error = ModelFileTooLargeError(label, reported_limit, media_type=media_type, **details)
-    if file_contents().mark_too_large(key, details):
+    error = ModelFileTooLargeError(label, reported_limit, media_type=media_type or resolved_type, **details)
+    if file_contents().mark_too_large(key, {**details, "media_type": resolved_type or media_type}):
         logger.warning("%s", error)
     return error
 
@@ -97,9 +102,9 @@ def _removed(
         key: str, label: str, stored: StoredFile | None,
         media_type: str | None, cause: ConversationFileError | None = None,
 ) -> ModelFileRemovedError:
-    details = _details(key, stored, cause)
-    error = ModelFileRemovedError(label, media_type=media_type, **details)
-    if file_contents().mark_removed(key, details):
+    details, resolved_type = _details(key, stored, cause)
+    error = ModelFileRemovedError(label, media_type=media_type or resolved_type, **details)
+    if file_contents().mark_removed(key, {**details, "media_type": resolved_type or media_type}):
         logger.warning("%s", error)
     return error
 
@@ -169,11 +174,13 @@ async def read_file_for_model(
     except ConversationFileTooLargeError as error:
         raise _too_large(key, label, limit, stored, media_type, error) from error
     except ConversationFileForbiddenError as error:
-        raise ModelFileForbiddenError(label, media_type=media_type or error.media_type, **_details(key, stored, error)) from error
+        details, resolved_type = _details(key, stored, error)
+        raise ModelFileForbiddenError(label, media_type=media_type or resolved_type, **details) from error
     except ConversationFileRemovedError as error:
         raise _removed(key, label, stored, media_type, error) from error
     except ConversationFileError as error:
-        details = _details(key, stored, error)
+        details, resolved_type = _details(key, stored, error)
+        media_type = media_type or resolved_type
         if error.status_code in (401, 403):
             raise ModelFileForbiddenError(label, media_type=media_type, **details) from error
         if error.status_code == 413:
@@ -319,6 +326,7 @@ def _read_from_address(
     if content is None:
         chunks: list[bytes] = []
         size = 0
+        details, _ = _details(key, stored)
         try:
             with httpx.Client(
                     transport=file_transport.file_transport(),
@@ -330,7 +338,6 @@ def _read_from_address(
                 with client.stream("GET", url) as response:
                     if response.status_code >= 400:
                         status = response.status_code
-                        details = _details(key, stored)
                         details["status_code"] = status
                         if status in (401, 403):
                             raise ModelFileForbiddenError(label, media_type=media_type, **details)
@@ -351,12 +358,12 @@ def _read_from_address(
             raise ModelFileError(
                 f"File {label!r} could not be read: its address is not a public one, and files "
                 "are downloaded from public addresses only. It could not be sent to the model.",
-                label=label, media_type=media_type, **_details(key, stored),
+                label=label, media_type=media_type, **details,
             ) from error
         except httpx.HTTPError as error:
             raise ModelFileError(
                 f"File {label!r} could not be read: {type(error).__name__}. It could not be sent to the model.",
-                label=label, media_type=media_type, **_details(key, stored),
+                label=label, media_type=media_type, **details,
             ) from error
         if size <= limit:
             content = b"".join(chunks)

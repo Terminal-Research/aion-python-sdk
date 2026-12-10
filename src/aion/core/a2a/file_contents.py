@@ -68,6 +68,12 @@ def content_key(part: Part) -> Optional[str]:
     return f"url:{part.url}"
 
 
+class ModelFileErrorDetails(FileErrorDetails, total=False):
+    """File service diagnostics and the media type known to the turn."""
+
+    media_type: str | None
+
+
 class FileContents:
     """The file contents of one turn, by identity; shared with the threads the turn runs code in."""
 
@@ -82,8 +88,8 @@ class FileContents:
         self._supplied_links = dict(supplied_links or {}) if keeps else {}
         self._entries: dict[str, bytes] = {}
         self._keys_by_url: dict[str, str] = {}
-        self._too_large: dict[str, FileErrorDetails] = {}
-        self._removed: dict[str, FileErrorDetails] = {}
+        self._too_large: dict[str, ModelFileErrorDetails] = {}
+        self._removed: dict[str, ModelFileErrorDetails] = {}
         self._stored: dict[str, tuple[str, StoredFile, Optional[str]]] = {}
         self._keys_by_digest: dict[str, set[str]] = {}
         self._loading: dict[str, asyncio.Future[bytes]] = {}
@@ -228,8 +234,8 @@ class FileContents:
         self.put(key, content, url=url, stored=stored, media_type=media_type)
         return content
 
-    def failure_details(self, key: str) -> FileErrorDetails:
-        """Return the stored identifiers, status and code for a failed model read."""
+    def failure_details(self, key: str) -> ModelFileErrorDetails:
+        """Return a copy of the diagnostics recorded for a failed model read."""
         with self._lock:
             return (self._removed.get(key) or self._too_large.get(key) or {}).copy()
 
@@ -238,7 +244,7 @@ class FileContents:
         with self._lock:
             return key in self._too_large
 
-    def mark_too_large(self, key: str, details: FileErrorDetails | None = None) -> bool:
+    def mark_too_large(self, key: str, details: ModelFileErrorDetails | None = None) -> bool:
         """Remember that the file ``key`` names is too large for a model request; whether it is news to the turn."""
         if not self._keeps:
             return True
@@ -253,7 +259,7 @@ class FileContents:
         with self._lock:
             return key in self._removed
 
-    def mark_removed(self, key: str, details: FileErrorDetails | None = None) -> bool:
+    def mark_removed(self, key: str, details: ModelFileErrorDetails | None = None) -> bool:
         """Remember that the file ``key`` names is no longer stored; whether it is news to the turn."""
         if not self._keeps:
             return True

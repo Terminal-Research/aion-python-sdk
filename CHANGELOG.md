@@ -39,6 +39,7 @@
 * **core:** preserve the original callback error for compressed Model Service responses
 * **core:** surface callback configuration errors once on older OpenAI clients
 * **files:** preserve file service size errors and keep attachment details private in failed tasks
+* **files:** retain the conversation media type in model file errors
 
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 

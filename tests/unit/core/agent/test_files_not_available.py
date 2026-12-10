@@ -25,6 +25,10 @@ from aion.core.agent.testing import InMemoryConversation, use_conversation
 from aion.core.exceptions import (
     ConversationFileError,
     ConversationFileForbiddenError,
+    ConversationFileRemovedError,
+    ConversationFileUnavailableError,
+    ModelFileError,
+    ModelFileRemovedError,
     TaskFailedError,
 )
 from aion.core.runtime.context.conversation import Conversation
@@ -168,9 +172,35 @@ async def test_storage_size_failure_keeps_its_limit_and_diagnostics_across_model
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("failure, expected, reads", [
+    (ConversationFileRemovedError, ModelFileRemovedError, 1),
+    (ConversationFileUnavailableError, ModelFileError, 2),
+])
+async def test_model_file_error_keeps_the_resolved_media_type(failure, expected, reads) -> None:
+    from aion.core.a2a.file_contents import FileContents, keeping_file_contents
+
+    requests = []
+
+    class Failing(InMemoryConversation):
+        async def read_file(self, part, *, max_bytes=None):
+            requests.append(part.url)
+            raise failure(part.filename, part.media_type)
+
+    conversation = Failing()
+    conversation.add_task(artifacts=[Artifact(artifact_id="report", parts=[_stored_part()])])
+    with keeping_file_contents(FileContents()), use_conversation(conversation):
+        for _ in range(2):
+            with pytest.raises(expected) as caught:
+                await read_file_for_model(ADDRESS)
+            assert caught.value.media_type == "application/pdf"
+        assert len(requests) == reads
+        with pytest.raises(expected) as explicit:
+            await read_file_for_model(ADDRESS, media_type="application/octet-stream")
+        assert explicit.value.media_type == "application/octet-stream"
+
+
 def test_unplaced_document_has_a_caller_safe_task_reason() -> None:
     from aion.core.agent.model_files import HeldDocuments
-    from aion.core.exceptions import ModelFileError
     from aion.server.agent.execution.request_executor import public_reason_of
 
     held = HeldDocuments()
