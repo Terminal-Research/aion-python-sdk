@@ -274,7 +274,9 @@ function createHeadlessRunLogger(
 	environmentId: AionEnvironmentId,
 	stderr: WritableStreamLike
 ): CreateChatSessionLoggerResult {
-	const result = createLogger({ environmentId });
+	// A run is short and may fail before an asynchronous log file opens; flushing
+	// such a file throws and hides the run's own error, so the run writes synchronously.
+	const result = createLogger({ environmentId, sync: true });
 	if (result.warning) {
 		writeLine(stderr, result.warning);
 	}
@@ -587,6 +589,8 @@ export async function runHeadless(
 	});
 
 	try {
+		// Files are read before any request, so a file that cannot be attached stops the run.
+		const parts = await buildMessagePartsImpl(options.message ?? "", options.files ?? []);
 		if (options.newSession) {
 			const source = runtimeSources.find((item) => item.sourceKey === explicitSourceKey);
 			if (!source) throw new Error("--new-session requires --url to choose the guest source.");
@@ -630,7 +634,6 @@ export async function runHeadless(
 			url: selectedAgent.connectionUrl, agentId: selectedAgent.connectionAgentId,
 			fetchImpl: credentials.fetch(selectedAgent.source, undefined, selectedAgent.registry?.credentialWorkspace)
 		});
-		const parts = await buildMessagePartsImpl(options.message ?? "");
 		const pushConfig = options.pushNotifications
 			? createPushNotificationConfig(options.pushReceiver)
 			: undefined;

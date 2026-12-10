@@ -29,6 +29,8 @@ export interface HeadlessRunOptions extends ChatCliOptions {
 	responseMode: ResponseMode;
 	message?: string;
 	readMessageFromStdin: boolean;
+	/** Files to attach after the message text, in the order given with `--file`. */
+	files?: string[];
 }
 
 export type CliCommand =
@@ -103,6 +105,11 @@ Send one non-interactive message to an Aion agent without opening the terminal U
 Message input:
   Pass the message as positional text, pass "-" to read stdin, or pipe stdin with no
   positional message.
+
+Files:
+      --file <path>              Repeatable. Attach a text file of up to 512 KB to the message
+  A path in the message is sent as text. Write #<path> to attach that file instead, as
+  in "Why does #./app.py fail?". A file that cannot be attached stops the run.
 
 Agent selection:
       --agent <selector>         Discovered agent handle, display id, identity id, or agent key
@@ -322,6 +329,7 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 	let readMessageFromStdin = false;
 	const headers: Record<string, string> = {};
 	const messageArgs: string[] = [];
+	const files: string[] = [];
 
 	for (let index = 0; index < argv.length; index += 1) {
 		const arg = argv[index];
@@ -378,6 +386,10 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 				responseMode = parseResponseMode(requireValue(argv, index, arg));
 				index += 1;
 				break;
+			case "--file":
+				files.push(requireValue(argv, index, arg));
+				index += 1;
+				break;
 			case "--help":
 				printRunHelp();
 				process.exit(0);
@@ -412,6 +424,7 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 		requestMode,
 		responseMode,
 		readMessageFromStdin,
+		...(files.length > 0 ? { files } : {}),
 		...(messageArgs.length > 0 ? { message: messageArgs.join(" ") } : {})
 	};
 }
@@ -440,7 +453,7 @@ export function parseCliArgs(argv: string[]): CliCommand {
 		if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
 		else {
 			normalized.push(arg);
-			if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--env"].includes(arg) && index + 1 < argv.length) {
+			if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--file", "--env"].includes(arg) && index + 1 < argv.length) {
 				normalized.push(argv[++index]);
 			}
 		}

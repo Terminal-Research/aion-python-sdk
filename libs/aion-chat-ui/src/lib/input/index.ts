@@ -1,4 +1,4 @@
-export { buildMessageParts } from "./parser";
+export { buildMessageParts, FileAttachmentError, readFileAttachment } from "./parser";
 export type { DetectedSpan, PartExtractor } from "./parser";
 
 export {

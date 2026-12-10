@@ -40,7 +40,7 @@ def _normalize_environment_args(args: list[str], *, group: bool = False) -> list
             # Other options own their next token, even when that token is --env.
             if value in {"--url", "--host", "-u", "--agent-id", "--agent", "--token",
                          "--header", "--push-receiver", "--request-mode", "--response-mode",
-                         "--control-plane-origin"} and index < len(args):
+                         "--file", "--control-plane-origin"} and index < len(args):
                 normalized.append(args[index])
                 index += 1
             continue
@@ -210,6 +210,12 @@ def chat(
     show_default=True,
     help="Output rendering mode.",
 )
+@click.option(
+    "--file",
+    "files",
+    multiple=True,
+    help="Attach a text file of up to 512 KB. Can be repeated.",
+)
 @click.argument("message", nargs=-1, required=False)
 @click.pass_context
 def run(
@@ -226,6 +232,7 @@ def run(
     push_receiver: str,
     request_mode: str,
     response_mode: str,
+    files: tuple[str, ...],
     message: tuple[str, ...],
 ) -> None:
     """Send one non-interactive message through the chat UI.
@@ -240,6 +247,11 @@ def run(
     Agent selection:
       --agent selects a discovered agent by @ handle, display id, identity id, or agent key.
       --agent-id is for proxy-aware routing when --url points at an explicit A2A endpoint.
+
+    \b
+    Files:
+      A path in MESSAGE is sent as text. Write #<path> to attach that file instead, or
+      pass --file. A file that cannot be attached stops the run.
 
     \b
     Output:
@@ -273,6 +285,7 @@ def run(
         request_mode=request_mode,
         response_mode=response_mode,
         message=" ".join(message) if message else None,
+        files=files,
     )
 
     try:

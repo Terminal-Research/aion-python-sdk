@@ -26,6 +26,17 @@ describe("fileMention", () => {
 		expect(clearFileMention("attach /tmp/app.tsx")).toBe("attach /tmp/app.tsx");
 	});
 
+	it("closes the mention after a file so the menu does not reopen", () => {
+		const draft = applyFileSuggestion("#ap", {
+			label: "app.tsx",
+			absolutePath: "/tmp/project/app.tsx",
+			isDirectory: false
+		});
+
+		expect(draft).toBe("#/tmp/project/app.tsx ");
+		expect(getFileMentionMatch(draft)).toBeUndefined();
+	});
+
 	it("applies file suggestions while keeping directory suggestions navigable", () => {
 		expect(
 			applyFileSuggestion("attach #src/ap", {
@@ -33,7 +44,7 @@ describe("fileMention", () => {
 				absolutePath: "/tmp/project/src/app.tsx",
 				isDirectory: false
 			})
-		).toBe("attach /tmp/project/src/app.tsx");
+		).toBe("attach #/tmp/project/src/app.tsx ");
 
 		expect(
 			applyFileSuggestion("attach #src", {

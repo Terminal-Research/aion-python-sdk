@@ -373,7 +373,8 @@ describe("runHeadless", () => {
 		).resolves.toBe(0);
 
 		expect(createChatSessionLoggerImpl).toHaveBeenCalledWith({
-			environmentId: "development"
+			environmentId: "development",
+			sync: true
 		});
 		expect(discoveryLogger).toBe(logger);
 		expect(logger.info).toHaveBeenCalledWith(
@@ -916,6 +917,35 @@ it("does not invoke a local fallback when workspace validation fails", async () 
 		stdout: { write: () => undefined }, stderr: { write: () => undefined },
 		createChatSessionLoggerImpl: () => ({ logger: createMockLogger() })
 	})).rejects.toThrow("Workspace selection failed");
+	expect(connect).not.toHaveBeenCalled();
+});
+
+it("passes --file paths to the message builder", async () => {
+	const selected = discoveredAgent();
+	const buildMessagePartsImpl = vi.fn(async (text: string) => buildParts(text));
+	await expect(runHeadless(options({ agentSelector: "@team-agent", files: ["./app.py", "notes.md"] }), {
+		loadChatSettingsImpl: () => ({ settings: settings(selected) }),
+		discoverAgentSourcesImpl: async () => discoveryResult(selected),
+		connectClientImpl: async () => connectedClient({}),
+		buildMessagePartsImpl,
+		getStoredAccessTokenImpl: async () => undefined,
+		stdout: { write: () => undefined }, stderr: { write: () => undefined },
+		createChatSessionLoggerImpl: () => ({ logger: createMockLogger() })
+	})).resolves.toBe(0);
+	expect(buildMessagePartsImpl).toHaveBeenCalledWith("hello", ["./app.py", "notes.md"]);
+});
+
+it("stops before any request when a file cannot be attached", async () => {
+	const discover = vi.fn();
+	const connect = vi.fn();
+	await expect(runHeadless(options({ agentSelector: "@team-agent", files: ["./missing.txt"] }), {
+		loadChatSettingsImpl: () => ({ settings: settings(discoveredAgent()) }),
+		discoverAgentSourcesImpl: discover,
+		connectClientImpl: connect,
+		stdout: { write: () => undefined }, stderr: { write: () => undefined },
+		createChatSessionLoggerImpl: () => ({ logger: createMockLogger() })
+	})).rejects.toThrow("'./missing.txt' is not attached: no such file");
+	expect(discover).not.toHaveBeenCalled();
 	expect(connect).not.toHaveBeenCalled();
 });
 
