@@ -206,7 +206,10 @@ without importing agent code, and asks the control plane's
 platform needs `AION_CLIENT_ID` and `AION_CLIENT_SECRET`; `--local` skips it.
 
 It prints one line per issue and exits with 1 when there is one, and with 0
-when there is none. A failure to ask the platform - credentials it refuses,
+when there is none. Keys of `aion.yaml` this SDK version does not support are
+listed before the result under `Unsupported keys in aion.yaml`, as `aion serve`
+logs them; they do not make the check fail. Keys with a wrong value are listed
+under `Invalid keys in aion.yaml`. A failure to ask the platform - credentials it refuses,
 the platform not answering - ends the command with its reason and exit
 code 1 too.
 
@@ -221,8 +224,8 @@ poetry run aion validate [OPTIONS]
 * `--local` - Check `aion.yaml` only, without asking the platform; no credentials needed.
 * `--version-id TEXT` - Compare the agents with those a deployment version registered. Without it they are checked as
   a first deployment.
-* `--json` - Print `{"valid": ..., "issues": [{"field", "message", "behaviorKey"}]}`, the platform's shape. An issue
-  in `aion.yaml` itself has the field `aion.yaml`.
+* `--json` - Print `{"valid": ..., "issues": [{"field", "message", "behaviorKey"}], "warnings": [...]}`, the
+  platform's shape with the warnings beside it. An issue in `aion.yaml` itself has the field `aion.yaml`.
 
 **Examples:**
 

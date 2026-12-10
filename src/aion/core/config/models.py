@@ -437,25 +437,14 @@ class AgentConfig(BaseModel):
         return value
 
 
-class McpConfig(BaseModel):
-    """Configuration for the MCP proxy `aion serve` mounts."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    port: Optional[int] = Field(
-        default=None,
-        ge=1,
-        le=65535,
-        description="Local port of the MCP server to proxy. Without it, no proxy is mounted.",
-    )
-
-
 class AionConfig(BaseModel):
     """Main configuration for Aion system.
 
-    Unknown keys are rejected rather than ignored. A key that is silently
-    dropped reads as supported for as long as nobody checks what the server
-    did with it. Every key this model declares is a key the SDK acts on.
+    Every key these models declare is a key the SDK acts on, and they refuse
+    any other. :class:`aion.core.config.reader.AionConfigReader` reads
+    ``aion.yaml`` through them: it drops a key they refuse as unsupported and
+    names it in a warning, so a file written for another SDK version still
+    loads, while a wrong value of a declared key refuses the file.
     """
 
     model_config = ConfigDict(
@@ -467,11 +456,6 @@ class AionConfig(BaseModel):
     agents: Dict[str, AgentConfig] = Field(
         default_factory=dict,
         description="Dictionary of agent configurations mapped by agent ID"
-    )
-
-    mcp: Optional[McpConfig] = Field(
-        default=None,
-        description="MCP proxy configuration; without it, no proxy is mounted",
     )
 
     @field_validator('agents', mode='before')

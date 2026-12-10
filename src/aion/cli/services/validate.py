@@ -4,9 +4,10 @@
 platform accept these agents? It checks in two steps.
 
 1. Locally: ``aion.yaml`` is read by the reader ``aion serve`` uses, so a file
-   ``aion serve`` would refuse - bad YAML, an unknown key, a value of the wrong
-   type, no agents, options given to an extension that takes none - is
-   reported here with the same message.
+   ``aion serve`` would refuse - bad YAML, a value of the wrong type, no
+   agents, options given to an extension that takes none - is reported here
+   with the same message. A key this SDK version does not support is a
+   warning, as it is for ``aion serve``: it does not make the file invalid.
 2. On the platform: the documents a deployment publishes for registration
    are built from the configuration as the server builds them - the manifest
    at ``/.well-known/manifest.json``, and for each agent its Agent Card and
@@ -48,10 +49,6 @@ the platform checks that the card has one, not where it points."""
 CONFIGURATION_FIELD = "aion.yaml"
 """The ``field`` of an issue found in ``aion.yaml`` itself."""
 
-SCHEMA_REFUSAL = "Configuration validation failed"
-"""The reader's message for a file it parsed and whose keys or values it refused."""
-
-
 class PlatformCheckError(AionError):
     """The platform could not be asked whether it accepts the agents, or did not answer."""
 
@@ -67,11 +64,16 @@ class ValidationIssue:
         message: What is wrong with it.
         behavior_key: The agent's id in ``aion.yaml``, when the issue is
             about one agent.
+        key: The path in ``aion.yaml`` of the key the issue is about, such
+            as ``aion.agents.seo.version``, when it is about one key.
+        reason: What is wrong with that key, without its path.
     """
 
     field: str
     message: str
     behavior_key: Optional[str] = None
+    key: Optional[str] = None
+    reason: Optional[str] = None
 
     def to_dict(self) -> dict[str, Any]:
         """The issue in the platform's shape: ``field``, ``message``, ``behaviorKey``."""
@@ -84,11 +86,15 @@ class ValidationReport:
 
     Attributes:
         issues: Every issue, the local ones first.
+        warnings: What is accepted but ignored, such as a key of ``aion.yaml``
+            this SDK version does not support. Warnings do not make the
+            report invalid.
         platform_checked: Whether the platform checked the documents; false
             with ``--local`` and when the local check already failed.
     """
 
     issues: list[ValidationIssue] = field(default_factory=list)
+    warnings: list[ValidationIssue] = field(default_factory=list)
     platform_checked: bool = False
 
     @property
@@ -97,27 +103,52 @@ class ValidationReport:
         return not self.issues
 
     def to_dict(self) -> dict[str, Any]:
-        """The report in the platform's shape, as ``--json`` prints it."""
-        return {"valid": self.valid, "issues": [issue.to_dict() for issue in self.issues]}
+        """The report in the platform's shape, as ``--json`` prints it, with the warnings beside the issues."""
+        return {
+            "valid": self.valid,
+            "issues": [issue.to_dict() for issue in self.issues],
+            "warnings": [warning.to_dict() for warning in self.warnings],
+        }
 
 
-def check_configuration(config_path: Optional[Path] = None) -> tuple[Any, list[ValidationIssue]]:
+def check_configuration(
+    config_path: Optional[Path] = None,
+) -> tuple[Any, list[ValidationIssue], list[ValidationIssue]]:
     """Read ``aion.yaml`` as ``aion serve`` reads it.
 
     Args:
         config_path: The file to read; ``aion.yaml`` of the project by default.
 
     Returns:
-        The parsed ``AionConfig``, or ``None`` when the file is refused, and
-        the issues found. Each line of a refusal is an issue of its own.
+        The parsed ``AionConfig``, or ``None`` when the file is refused; the
+        issues found, one for each line of a refusal; and one warning for each
+        key this SDK version does not support, also when the file is refused
+        for another reason.
     """
-    from aion.core.config.reader import AionConfigReader
+    from aion.core.config.reader import DISTRIBUTION, AionConfigReader, sdk_version
 
+    # The report names the unsupported keys, so the reader's own warning
+    # about them is not printed beside it.
+    quiet = logging.getLogger(f"{__name__}.reader")
+    quiet.propagate = False
+    quiet.addHandler(logging.NullHandler())
+    reader = AionConfigReader(config_path=config_path, logger_=quiet)
     try:
-        config = AionConfigReader(config_path=config_path).load_and_validate_config()
+        config = reader.load_and_validate_config()
     except ConfigurationError as error:
-        return None, _configuration_issues(error)
+        config, issues = None, _configuration_issues(error)
+    else:
+        config, issues = _check_agents(config)
+    sdk = f"{DISTRIBUTION} {sdk_version()}"
+    warnings = [
+        ValidationIssue(CONFIGURATION_FIELD, f"Unsupported key '{key}' is ignored by {sdk}", key=key)
+        for key in reader.unsupported_keys
+    ]
+    return config, issues, warnings
 
+
+def _check_agents(config: Any) -> tuple[Any, list[ValidationIssue]]:
+    """The issues of a configuration the reader accepted: no agents, or an agent's extensions."""
     if not config.agents:
         return None, [ValidationIssue(CONFIGURATION_FIELD, "No agents configured, please add agents to aion.yaml")]
 
@@ -133,13 +164,17 @@ def check_configuration(config_path: Optional[Path] = None) -> tuple[Any, list[V
 def _configuration_issues(error: ConfigurationError) -> list[ValidationIssue]:
     """The issues one refusal of the reader stands for.
 
-    A refused schema lists one problem per line of its details, and each is an
-    issue of its own; any other refusal, such as a YAML syntax error, is one
-    issue with its details on the same line.
+    Each refused key is an issue of its own; any other refusal, such as a
+    YAML syntax error, is one issue with its details on the same line.
     """
+    from aion.core.config.reader import InvalidKeysError
+
+    if isinstance(error, InvalidKeysError):
+        return [
+            ValidationIssue(CONFIGURATION_FIELD, f"Invalid key '{key}': {reason}", key=key, reason=reason)
+            for key, reason in error.problems
+        ]
     lines = [line.strip() for line in (error.details or "").splitlines() if line.strip()]
-    if error.message == SCHEMA_REFUSAL and lines:
-        return [ValidationIssue(CONFIGURATION_FIELD, line) for line in lines]
     if not lines:
         return [ValidationIssue(CONFIGURATION_FIELD, error.message)]
     return [ValidationIssue(CONFIGURATION_FIELD, f"{error.message}: {' '.join(lines)}")]
@@ -250,16 +285,31 @@ def format_report(report: ValidationReport, *, as_json: bool = False) -> str:
 
     Args:
         report: What the check found.
-        as_json: Print ``{"valid": ..., "issues": [...]}`` instead of lines.
+        as_json: Print ``{"valid": ..., "issues": [...], "warnings": [...]}`` instead of lines.
     """
     if as_json:
         return json.dumps(report.to_dict(), indent=2)
+    from aion.core.config.reader import INVALID_KEYS_HEADING, key_list, unsupported_keys_heading
+
+    lines: list[str] = []
+    if report.warnings:
+        lines.append(key_list(unsupported_keys_heading(), (warning.key for warning in report.warnings)))
+    invalid = [issue for issue in report.issues if issue.key]
+    other = [issue for issue in report.issues if not issue.key]
+    if invalid:
+        lines.append(key_list(INVALID_KEYS_HEADING, (f"{issue.key}: {issue.reason}" for issue in invalid)))
+    if other:
+        lines.append(f"Found {len(other)} issue{'s' if len(other) != 1 else ''}:")
+        lines.extend(f"  {_describe(issue)}" for issue in other)
     if report.valid:
         if report.platform_checked:
-            return "aion.yaml is valid: the platform accepts every agent"
-        return "aion.yaml is valid; the platform was not asked (--local)"
-    lines = [f"Found {len(report.issues)} issue{'s' if len(report.issues) != 1 else ''}:"]
-    for issue in report.issues:
-        agent = f"{issue.behavior_key}: " if issue.behavior_key else ""
-        lines.append(f"  {agent}{issue.field}: {issue.message}")
+            lines.append("aion.yaml is valid: the platform accepts every agent")
+        else:
+            lines.append("aion.yaml is valid; the platform was not asked (--local)")
     return "\n".join(lines)
+
+
+def _describe(issue: ValidationIssue) -> str:
+    """One line of the report: the agent, when there is one, the field and the message."""
+    agent = f"{issue.behavior_key}: " if issue.behavior_key else ""
+    return f"{agent}{issue.field}: {issue.message}"

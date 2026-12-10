@@ -32,7 +32,7 @@ from aion.core.utils.optional_deps import (
     "as_json",
     is_flag=True,
     default=False,
-    help='Print {"valid": ..., "issues": [...]} instead of text.',
+    help='Print {"valid": ..., "issues": [...], "warnings": [...]} instead of text.',
 )
 async def validate(local: bool, version_id: Optional[str], as_json: bool) -> None:
     """Check that the platform would accept the agents of aion.yaml.
@@ -45,8 +45,8 @@ async def validate(local: bool, version_id: Optional[str], as_json: bool) -> Non
     try:
         from aion.core.settings import api_settings
 
-        config, issues = service.check_configuration()
-        report = service.ValidationReport(issues=issues)
+        config, issues, warnings = service.check_configuration()
+        report = service.ValidationReport(issues=issues, warnings=warnings)
         if config is not None:
             manifest, behaviors = service.build_registration_documents(config)
             if not local:

@@ -81,57 +81,6 @@ else:
 """
 
 
-def probe_load_proxy_needs_extra(*extras: str) -> str:
-    """Code asserting that calling aion.mcp.load_proxy() asks for ``extras``.
-
-    Its own probe because aion.mcp imports fine in a base install - the ASGI
-    proxy library is reached only when the proxy is built, and only for a
-    configuration that asks for one. So the config has to exist before the
-    question can be asked at all.
-    """
-    return f"""
-import tempfile
-from pathlib import Path
-
-from aion.core.utils.optional_deps import MissingOptionalDependency
-import aion.mcp
-
-wanted = {list(extras)!r}
-with tempfile.TemporaryDirectory() as directory:
-    config = Path(directory) / 'aion.yaml'
-    config.write_text('aion:\\n  mcp:\\n    port: 9999\\n', encoding='utf-8')
-    try:
-        aion.mcp.load_proxy(config)
-    except MissingOptionalDependency as exc:
-        message = str(exc)
-        for extra in wanted:
-            hint = 'pip install "aionto-sdk[' + extra + ']"'
-            assert hint in message, message
-        assert '[server]' not in message, message
-        print('asks for', wanted)
-    else:
-        raise AssertionError('load_proxy worked in an installation without ' + repr(wanted))
-"""
-
-
-def probe_load_proxy_works() -> str:
-    """Code asserting that a configured proxy is actually built."""
-    return """
-import tempfile
-from pathlib import Path
-
-import aion.mcp
-
-with tempfile.TemporaryDirectory() as directory:
-    config = Path(directory) / 'aion.yaml'
-    config.write_text('aion:\\n  mcp:\\n    port: 9999\\n', encoding='utf-8')
-    proxy = aion.mcp.load_proxy(config)
-
-assert proxy is not None, 'load_proxy returned None for a configured port'
-print('proxy', type(proxy).__name__)
-"""
-
-
 def probe_absent(*modules: str) -> str:
     """Code asserting that none of ``modules`` can be imported.
 
@@ -304,10 +253,6 @@ asyncio.run(check())
                 for module in ("aion.server", "aion.db.postgres", "aion.proxy")
             ),
             Step(
-                "aion.mcp.load_proxy names the server extras",
-                code=probe_load_proxy_needs_extra("langgraph-server", "adk-server"),
-            ),
-            Step(
                 "no framework or server libraries",
                 code=probe_absent("langgraph", "google.adk", "fastapi"),
             ),
@@ -323,7 +268,6 @@ asyncio.run(check())
                 code=probe_imports("aion.server", "aion.proxy", "aion.db.postgres"),
             ),
             Step("aion serve --help", argv=("aion", "serve", "--help")),
-            Step("aion.mcp.load_proxy builds a proxy", code=probe_load_proxy_works()),
             Step(
                 "discovery skips both frameworks with hints",
                 code=probe_discovery(loaded=(), skipped=("langgraph-server", "adk-server")),
@@ -474,11 +418,11 @@ asyncio.run(check())
             ),
             # Not fastapi, uvicorn, starlette or sqlalchemy: google-adk depends
             # on all four, so their presence here says nothing about [server].
-            # These three are what only [server] brings, and the database
+            # These two are what only [server] brings, and the database
             # driver is what the server entry point's guard actually trips over.
             Step(
                 "no server-only libraries",
-                code=probe_absent("psycopg", "asgi_proxy", "logstash_async"),
+                code=probe_absent("psycopg", "logstash_async"),
             ),
         ),
     ),
