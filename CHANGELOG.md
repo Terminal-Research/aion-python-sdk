@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.2.3](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.2...v0.2.3) (2026-12-10)
 
 ### ⚠ BREAKING CHANGES
 
