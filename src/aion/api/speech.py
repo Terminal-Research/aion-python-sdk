@@ -6,7 +6,7 @@ import base64
 
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NotRequired, TypedDict, cast
 from uuid import UUID
 from urllib.parse import quote
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from openai import AsyncOpenAI, OpenAI
 
 from aion.core.a2a.files import ConversationFile, media_type_of
-from aion.core.exceptions import AionFileValidationError, AionTranscriptionFileError
+from aion.core.exceptions import AionFileValidationError, AionSpeechStreamClosedError, AionTranscriptionFileError
 
 from ._audio import chat_audio_format
 
@@ -251,19 +251,44 @@ async def transcribe_audio_async(
 
 
 @dataclass(frozen=True)
-class SpeechStream:
-    """The provider media type and a single-pass iterator of encoded audio bytes."""
-
+class _SpeechStream:
     content_type: str
-    chunks: Iterator[bytes]
+    _closed: bool = field(default=False, init=False, compare=False, repr=False)
+
+    @contextmanager
+    def _open(self):
+        try:
+            yield self
+        finally:
+            object.__setattr__(self, "_closed", True)
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise AionSpeechStreamClosedError("Read the audio inside its speech synthesis context")
 
 
 @dataclass(frozen=True)
-class AsyncSpeechStream:
+class SpeechStream(_SpeechStream):
+    """The provider media type and a single-pass iterator of encoded audio bytes."""
+
+    chunks: Iterator[bytes]
+
+    def read(self) -> bytes:
+        """Collect the remaining encoded bytes inside the synthesis context."""
+        self._check_open()
+        return b"".join(self.chunks)
+
+
+@dataclass(frozen=True)
+class AsyncSpeechStream(_SpeechStream):
     """The provider media type and an asynchronous iterator of encoded audio bytes."""
 
-    content_type: str
     chunks: AsyncIterator[bytes]
+
+    async def read(self) -> bytes:
+        """Collect the remaining encoded bytes inside the async synthesis context."""
+        self._check_open()
+        return b"".join([chunk async for chunk in self.chunks])
 
 
 @contextmanager
@@ -275,7 +300,7 @@ def synthesize_speech(
 
     Supply a voice listed by get_speech_model unless the endpoint permits omission.
     Omit response_format for the provider default or pass mp3 for an encoded file.
-    Audio is never written to Aion Files or buffered in full by this helper.
+    Iterate chunks for incremental delivery or call read() to buffer the remaining bytes.
     """
     from openai import omit
 
@@ -288,7 +313,8 @@ def synthesize_speech(
             media_type = response.headers.get("content-type", "")
             if not media_type.lower().startswith("audio/"):
                 raise ValueError("The speech endpoint returned an unexpected media type")
-            yield SpeechStream(media_type, response.iter_bytes())
+            with SpeechStream(media_type, response.iter_bytes())._open() as stream:
+                yield stream
     except Exception as exc:
         reraise_callback_error(exc)
         raise
@@ -311,7 +337,8 @@ async def synthesize_speech_async(
             media_type = response.headers.get("content-type", "")
             if not media_type.lower().startswith("audio/"):
                 raise ValueError("The speech endpoint returned an unexpected media type")
-            yield AsyncSpeechStream(media_type, response.iter_bytes())
+            with AsyncSpeechStream(media_type, response.iter_bytes())._open() as stream:
+                yield stream
     except Exception as exc:
         reraise_callback_error(exc)
         raise

@@ -55,6 +55,7 @@ __all__ = [
     "AionTokenUnavailableError",
     "AionFileValidationError",
     "AionTranscriptionFileError",
+    "AionSpeechStreamClosedError",
     "AionModelPrincipalError",
     "AionImageError",
     "InvalidPrincipalError",
@@ -282,6 +283,10 @@ class AionFileValidationError(AionError, ValueError):
     Also a ValueError so callers that already catch invalid argument errors
     continue to work while SDK-wide handlers can catch AionError.
     """
+
+
+class AionSpeechStreamClosedError(AionError, RuntimeError):
+    """A read was attempted after leaving the speech synthesis context."""
 
 
 class AionTranscriptionFileError(AionError):

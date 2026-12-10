@@ -237,3 +237,6 @@ Use `aion.api.speech.chat_audio_part(data, media_type="audio/wav")` to put a rec
 
 Transcription accepts a `ConversationFile`. Stored files select the exact version without a client download.
 `AionTranscriptionFileError` carries the requested IDs, service code, message and HTTP status.
+
+Inside the synthesis context, `audio.read()` (async: `await audio.read()`) collects the remaining bytes once.
+Use `audio.chunks` for incremental delivery and `audio.content_type` for the provider media type.

@@ -171,12 +171,22 @@ async def test_synthesis_preserves_format_and_can_close_early(asynchronous):
                 async with speech.synthesize_speech_async(client, MODEL, "Exact text.", **option) as stream:
                     assert stream.content_type == ("audio/mpeg" if option else "audio/pcm")
                     assert await anext(stream.chunks) == b"first"
+                    if option:
+                        assert await stream.read() == b"second"
+                        assert await stream.read() == b""
+                with pytest.raises(RuntimeError, match="inside"):
+                    await stream.read()
     else:
         with http_client(handler) as client:
             for option in options:
                 with speech.synthesize_speech(client, MODEL, "Exact text.", **option) as stream:
                     assert stream.content_type == ("audio/mpeg" if option else "audio/pcm")
                     assert next(stream.chunks) == b"first"
+                    if option:
+                        assert stream.read() == b"second"
+                        assert stream.read() == b""
+                with pytest.raises(RuntimeError, match="inside"):
+                    stream.read()
     assert requests == [{"input": "Exact text.", "model": MODEL, **option} for option in options]
     assert all(b.closed for b in bodies)
 

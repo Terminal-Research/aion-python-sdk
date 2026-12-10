@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** read the remaining bytes of a sync or async speech response
+
 * **core:** select whole or streaming chat and Responses results with the native client
 
 * **adk:** normalize inline recordings for audio-capable chat models
