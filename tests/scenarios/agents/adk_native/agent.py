@@ -488,7 +488,7 @@ def create_refused_files_agent() -> LlmAgent:
     """The same agent with its model behind the SDK's model class, as ``aion_lite_llm`` builds it.
 
     The SDK's model class sends the files of a request by their content and
-    leaves out a file the model refuses, with a note in its place.
+    propagates the refusal to the caller.
     """
     return _build_agent(model=_file_inlining_lite_llm(ScriptedLlm)())
 

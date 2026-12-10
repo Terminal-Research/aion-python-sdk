@@ -257,7 +257,7 @@ read grant for the same version:
 | The push delivery of a remote cancel (`_write_cancel`) | The same. | The cancel's caller, as for its answer |
 | The push delivery of a cancel for a context's deletion | The same. | Of a task running on this server, as for a turn's push - the owner's latest request; of one running elsewhere, the deployment's daemon |
 | The push delivery of an abandoned task's settlement | The same. | The deployment's daemon |
-| An agent's read (`ConversationFile.read`, `ConversationFile.link`) | The part's own link while it works, otherwise one supplied for it; a file the storage refuses to the turn's attribution raises `ConversationFileForbiddenError`, a file past its retention deadline or gone by the storage's word raises `ConversationFileRemovedError`, and the model helpers leave either out with a note; a link the storage service did not issue now raises `ConversationFileUnavailableError`, and the model helpers fail the turn with it. | The turn's attribution |
+| An agent's read (`ConversationFile.read`, `ConversationFile.link`) | The part's own link while it works, otherwise one supplied for it; a file the storage refuses to the turn's attribution raises `ConversationFileForbiddenError`, a file past its retention deadline or gone by the storage's word raises `ConversationFileRemovedError`, and the model helpers raise a structured file error before the model call; a link the storage service did not issue now raises `ConversationFileUnavailableError`, and the model helpers fail the turn with it. | The turn's attribution |
 
 A turn's push asks with the carrier of the message whose turn it is, as
 every other callback of the turn does. Aion issues a carrier for 24 hours

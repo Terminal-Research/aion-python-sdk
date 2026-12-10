@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-322 scenarios in 60 files, 723 runs across 2 frameworks: 654 run, 68 skipped, 1 independent of the framework.
+321 scenarios in 60 files, 721 runs across 2 frameworks: 652 run, 68 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -85,7 +85,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `interrupts` | INPUT_REQUIRED and resume | 22 | `make tests-scenarios TAGS=interrupts` |
 | `errors` | failures that must stay reported, not crash the server | 13 | `make tests-scenarios TAGS=errors` |
 | `artifacts` | artifact and card emission | 11 | `make tests-scenarios TAGS=artifacts` |
-| `files` | inline file parts: stored, rejected, or passed through | 20 | `make tests-scenarios TAGS=files` |
+| `files` | inline file parts: stored, rejected, or passed through | 19 | `make tests-scenarios TAGS=files` |
 | `extensions` | extension activation and payload delivery | 12 | `make tests-scenarios TAGS=extensions` |
 | `daemon` | daemon extension identity and environment | 7 | `make tests-scenarios TAGS=daemon` |
 | `authentication` | bearer tokens: required, verified, and naming the caller | 6 | `make tests-scenarios TAGS=authentication` |
@@ -95,7 +95,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 24 | `make tests-scenarios-persistence` |
 | `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 21 | `make tests-scenarios-distributed` |
-| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 96 | `make tests-scenarios TAGS=native` |
+| `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 95 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
 
@@ -690,13 +690,12 @@ The agent ``langchain.agents.create_agent`` builds, served as it is built.
 
 ### `tests/scenarios/native/test_refused_files.py`
 
-A file the model refuses is left out, and the conversation goes on.
+A provider refusal fails the task and retains the original attachments.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [The turn answers; the other file reaches the model, the refused one is a note.](native/test_refused_files.py#L70 "test_the_model_gets_a_note_in_place_of_the_file_it_refused") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The message with the file stays in the history; the next turn leaves the file out from the start.](native/test_refused_files.py#L83 "test_later_turns_of_the_conversation_answer") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
-| [The note is in the model request only: the task holds the file's address, as for any file.](native/test_refused_files.py#L94 "test_the_task_keeps_the_file_as_it_was_sent") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [A multimodal request that the provider refuses fails at the caller.](native/test_refused_files.py#L52 "test_a_refused_attachment_fails_the_task") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
+| [The failed task retains the original file address in its message.](native/test_refused_files.py#L59 "test_the_task_keeps_the_file_as_it_was_sent") | `native`, `files` | — | `default` | ✓ `langgraph_native` | ✓ `adk_native` |
 
 ### `tests/scenarios/native/test_selection.py`
 

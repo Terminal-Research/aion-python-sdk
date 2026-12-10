@@ -626,3 +626,24 @@ async def test_prepared_upload_does_not_follow_redirects_even_if_client_enables_
             with pytest.raises(AionFileStorageError):
                 await files.upload_prepared(_upload_descriptor(), b"bytes")
     assert len(seen) == 1
+
+@pytest.mark.parametrize("status,code,expected", [
+    (401, "invalid_auth", "ConversationFileForbiddenError"), (403, "file_forbidden", "ConversationFileForbiddenError"),
+    (404, "file_not_found", "ConversationFileRemovedError"), (410, "file_expired", "ConversationFileRemovedError"),
+    (413, "too_large", "ConversationFileTooLargeError"), (503, "unavailable", "ConversationFileUnavailableError"),
+    (403, "daemon_identity_required", "AionDaemonIdentityRequired"),
+])
+async def test_protected_read_preserves_the_files_error(status, code, expected):
+    from aion.core import exceptions
+
+    def serve(request):
+        return httpx.Response(status, json={"error": {"code": code}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(serve)) as http:
+        client = AionFileClient(jwt_manager=StaticTokenManager(), http_client=http, base_url="https://files.test")
+        file_id, version_id = str(uuid4()), str(uuid4())
+        with pytest.raises(getattr(exceptions, expected)) as caught:
+            await client.read_content(client.content_url(file_id, version_id))
+        if code != "daemon_identity_required":
+            assert (caught.value.file_id, caught.value.version_id, caught.value.status_code, caught.value.code) == (
+                file_id, version_id, status, code)

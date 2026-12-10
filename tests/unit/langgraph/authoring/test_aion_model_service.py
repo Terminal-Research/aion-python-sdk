@@ -1,12 +1,4 @@
-"""The SDK's chat model against a model service that answers as Aion's does.
-
-Aion's model service answers every request with HTTP 200 and a stream, a
-request without one included, and reports a failure as an error event of
-that stream (``tests.unit.support.model_service``). The real ``ChatOpenAI``
-and OpenAI client send each request over HTTP to a stand-in for it: every
-request is streamed, a call without a stream gets the answer its chunks
-make, and a refused file is left out with a note.
-"""
+"""Exercise the SDK chat model through the real client and an SSE transport."""
 
 from __future__ import annotations
 
@@ -22,7 +14,6 @@ from langchain_core.tools import tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 from pydantic import BaseModel
 
-from aion.core.agent.left_out_files import CHECK_TEXT
 from aion.langgraph.authoring.models import _file_inlining_chat_openai
 from tests.unit.support.model_service import REFUSED, AionModelService, text, tool_call
 
@@ -47,10 +38,6 @@ def _file(content: bytes, mime_type: str, name: str) -> dict:
 
 def _question(*files: dict) -> list[HumanMessage]:
     return [HumanMessage(content=[create_text_block(text=QUESTION), *files])]
-
-
-def _note(name: str) -> str:
-    return f'[File "{name}" ({REFUSED}) was not accepted by the model and was left out]'
 
 
 def _graph(node) -> object:
@@ -128,53 +115,25 @@ class TestACallWithoutAStream:
         assert request["headers"].get_list("Accept") == ["text/event-stream"]
         assert request["headers"]["Content-Type"] == "application/json"
 
-    async def test_the_refused_file_is_left_out(self) -> None:
-        service = AionModelService()
-
-        answer = await _model(service).ainvoke(_question(REPORT, DATA))
-
-        assert answer.content == "ok"
-        assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
-        assert {request["stream"] for request in service.requests} == {True}
-
 
 class TestARefusalInTheStream:
-    """A provider's refusal arrives as the stream's error event, with no HTTP status."""
-
-    async def test_a_streamed_call_leaves_the_refused_file_out_and_answers(self) -> None:
-        service = AionModelService()
-
-        chunks = [chunk async for chunk in _model(service).astream(_question(REPORT, DATA))]
-
-        assert "".join(str(chunk.content) for chunk in chunks) == "ok"
-        assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
-
-    def test_a_synchronous_streamed_call_too(self) -> None:
-        service = AionModelService()
-
-        chunks = list(_model(service).stream(
-            _question(REPORT, DATA), extra_headers={"aCcEpT": "application/json", "X-Request-ID": "test-id"}
-        ))
-
-        assert "".join(str(chunk.content) for chunk in chunks) == "ok"
-        for request in service.requests:
-            assert request["headers"].get_list("Accept") == ["text/event-stream"]
-            assert request["headers"]["X-Request-ID"] == "test-id"
-        assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
-
-    async def test_each_file_is_checked_alone_with_a_stream_and_the_one_taken_stays(self) -> None:
-        service = AionModelService()
-        one, two = _file(b"\x00one", REFUSED, "one.bin"), _file(b"\x00two", REFUSED, "two.bin")
-
-        chunks = [chunk async for chunk in _model(service).astream(_question(REPORT, one, two))]
-
-        assert "".join(str(chunk.content) for chunk in chunks) == "ok"
-        checks = [request for request in service.requests if CHECK_TEXT in json.dumps(request["content"])]
-        assert [request["stream"] for request in checks] == [True, True, True]
-        assert [described for described in service.described(QUESTION) if CHECK_TEXT in described] == [
-            ["two.bin", CHECK_TEXT], ["one.bin", CHECK_TEXT], ["report.pdf", CHECK_TEXT],
-        ]
-        assert service.described(QUESTION)[-1] == ["report.pdf", _note("one.bin"), _note("two.bin")]
+    @pytest.mark.parametrize("method", ["invoke", "ainvoke", "stream", "astream"])
+    async def test_provider_refusal_reaches_the_node_with_the_full_request(self, method):
+        service = AionModelService(refuse_audio=True)
+        model = _model(service)
+        messages = _question(REPORT, {"type": "input_audio", "input_audio": {"format": "wav", "data": "Y2xpcA=="}})
+        for _ in range(2):
+            with pytest.raises(openai.APIError, match="400"):
+                call = getattr(model, method)(messages, extra_headers={"X-Request-ID": "test-id"})
+                if method == "astream":
+                    [chunk async for chunk in call]
+                elif method == "ainvoke":
+                    await call
+                elif method == "stream":
+                    list(call)
+        assert service.described(QUESTION) == [["report.pdf"]] * 2
+        assert all(req["content"][-1]["input_audio"]["data"] == "Y2xpcA==" for req in service.requests)
+        assert all(req["headers"]["X-Request-ID"] == "test-id" for req in service.requests)
 
     @pytest.mark.parametrize(
         "failure",

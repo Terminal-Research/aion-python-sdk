@@ -4,8 +4,7 @@ The storage service gives access to a stored file only on behalf of its
 owner, the usage attribution it was stored under. A conversation whose link
 for a file is refused raises ``ConversationFileForbiddenError`` from every
 read of the file, and the file's address is not fetched. The model helpers
-turn it into ``ModelFileForbiddenError``, which ``inline_files`` replaces
-with a note; any other failure to read a file still fails the turn.
+turn it into ``ModelFileForbiddenError`` and stop before the model call.
 """
 
 from __future__ import annotations
@@ -109,7 +108,7 @@ async def test_a_read_by_address_finds_the_part_and_is_refused(no_fetch) -> None
 
 
 class TestModelHelpers:
-    """A model helper reports the file as left out, not as one that could not be read."""
+    """A model helper reports the denied read."""
 
     async def test_a_read_by_the_stored_file(self) -> None:
         with use_conversation(_Refusing()), pytest.raises(ModelFileForbiddenError) as refused:

@@ -554,8 +554,7 @@ class TestRefusedToTheReader:
     @pytest.mark.parametrize("answer", [
         UploadFailure(FileUploadErrorCode.STORAGE_REJECTED),
         UploadFailure(FileUploadErrorCode.STORAGE_UNAUTHORIZED),
-        UploadFailure(FileUploadErrorCode.NO_DAEMON_IDENTITY),
-    ], ids=["rejected", "unauthorized", "no daemon identity"])
+    ], ids=["rejected", "unauthorized"])
     async def test_any_other_lasting_failure_leaves_the_reader_with_the_address(self, links, backend, answer) -> None:
         backend.answer = answer
 
@@ -750,3 +749,32 @@ def test_neither_a_receipt_nor_an_issued_link_shows_its_grant_in_its_repr() -> N
     for value in (receipt, issued):
         assert "grant=" not in repr(value)
         assert "f1" in repr(value)
+
+@pytest.mark.parametrize("status,code", [(401, "invalid_token"), (403, "file_forbidden"),
+                                        (404, "file_not_found"), (410, "file_expired"),
+                                        (403, "daemon_identity_required")])
+async def test_cached_grant_refusal_preserves_files_diagnostics(links, backend, status, code):
+    import httpx
+    from aion.api.exceptions import AionFileStorageError
+    from aion.core.exceptions import AionDaemonIdentityRequired, ConversationFileForbiddenError, ConversationFileRemovedError
+
+    if code == "daemon_identity_required":
+        cause = AionDaemonIdentityRequired("deployment", "resource")
+        expected = AionDaemonIdentityRequired
+    else:
+        response = httpx.Response(status, request=httpx.Request("POST", "https://files.test/grants"),
+                                  json={"error": {"code": code}})
+        cause = AionFileStorageError.from_response(response)
+        expected = ConversationFileForbiddenError if status in (401, 403) else ConversationFileRemovedError
+    wrapped = RuntimeError("grant refused")
+    wrapped.__cause__ = cause
+    backend.answer = UploadFailure(FileUploadErrorCode.STORAGE_REJECTED, cause=wrapped)
+    for _ in range(2):
+        with pytest.raises(expected) as failed:
+            await links.link_for(protected_part())
+        if code == "daemon_identity_required":
+            assert failed.value.resource_id == "resource"
+        else:
+            assert (failed.value.file_id, failed.value.version_id, failed.value.status_code, failed.value.code) == (
+                "file-1", "version-1", status, code)
+    assert backend.asked == [("file-1", "version-1")]

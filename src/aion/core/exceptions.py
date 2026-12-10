@@ -42,7 +42,7 @@ can live.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypedDict, Unpack
 
 __all__ = [
     "AionError",
@@ -62,6 +62,10 @@ __all__ = [
     "AionDaemonIdentityRequired",
     "ExtensionRejection",
     "ConversationUnavailableError",
+    "ModelFileError",
+    "ModelFileForbiddenError",
+    "ModelFileRemovedError",
+    "ModelFileTooLargeError",
     "ConversationFileError",
     "ConversationFileTooLargeError",
     "ConversationFileForbiddenError",
@@ -346,6 +350,69 @@ class ConversationUnavailableError(AionError):
     """
 
 
+class FileErrorDetails(TypedDict, total=False):
+    """Metadata reported by Files or supplied by the stored reference."""
+
+    file_id: str | None
+    version_id: str | None
+    status_code: int | None
+    code: str | None
+
+
+class ModelFileError(TaskFailedError):
+    """An attachment could not be sent. The public task reason is safe for the caller."""
+
+    public_reason = "An attachment could not be read. Please try again or provide a new copy."
+
+    def __init__(self, reason: str, *, label: str, media_type: str | None = None,
+                 **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(reason)
+        self.label = label
+        self.media_type = media_type
+        self.file_id = details.get("file_id")
+        self.version_id = details.get("version_id")
+        self.status_code = details.get("status_code")
+        self.code = details.get("code")
+
+    def __str__(self) -> str:
+        details = (("file", self.file_id), ("version", self.version_id), ("HTTP", self.status_code),
+                   ("code", self.code), ("media type", self.media_type))
+        description = ", ".join(f"{key} {value}" for key, value in details if value is not None)
+        return f"{self.reason} ({description})" if description else self.reason
+
+
+class ModelFileTooLargeError(ModelFileError):
+    """The attachment exceeds the model request limit in bytes."""
+
+    public_reason = "An attachment is too large to send to the model. Please provide a smaller file."
+
+    def __init__(self, label: str, limit: int, *, media_type: str | None = None,
+                 **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(f"File {label!r} is larger than the {limit} bytes a model request may carry.",
+                         label=label, media_type=media_type, **details)
+        self.limit = limit
+
+
+class ModelFileForbiddenError(ModelFileError):
+    """Files denied access to an attachment for this sender."""
+
+    public_reason = "You do not have access to an attachment required for this request."
+
+    def __init__(self, label: str, *, media_type: str | None = None, **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(f"File {label!r} is not available to this sender. It could not be sent to the model.",
+                         label=label, media_type=media_type, **details)
+
+
+class ModelFileRemovedError(ModelFileError):
+    """An attachment or its selected version has expired or been removed."""
+
+    public_reason = "An attachment is no longer available. Please provide a new copy."
+
+    def __init__(self, label: str, *, media_type: str | None = None, **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(f"File {label!r} is no longer available. It could not be sent to the model.",
+                         label=label, media_type=media_type, **details)
+
+
 class ConversationFileError(AionError):
     """A file of the conversation could not be read.
 
@@ -364,9 +431,12 @@ class ConversationFileError(AionError):
             answered.
     """
 
-    def __init__(self, message: str, *, status_code: Optional[int] = None) -> None:
+    def __init__(self, message: str, **details: Unpack[FileErrorDetails]) -> None:
         super().__init__(message)
-        self.status_code = status_code
+        self.file_id = details.get("file_id")
+        self.version_id = details.get("version_id")
+        self.status_code = details.get("status_code")
+        self.code = details.get("code")
 
 
 class ConversationFileTooLargeError(ConversationFileError):
@@ -380,8 +450,9 @@ class ConversationFileTooLargeError(ConversationFileError):
         max_bytes: The limit the read had.
     """
 
-    def __init__(self, label: str, max_bytes: int) -> None:
-        super().__init__(f"File {label!r} is larger than the {max_bytes} bytes this read allows.")
+    def __init__(self, label: str, max_bytes: int | None, **details: Unpack[FileErrorDetails]) -> None:
+        limit = f"the {max_bytes} bytes this read allows" if max_bytes is not None else "the service limit"
+        super().__init__(f"File {label!r} is larger than {limit}.", **details)
         self.max_bytes = max_bytes
 
 
@@ -396,9 +467,9 @@ class ConversationFileForbiddenError(ConversationFileError):
         media_type: The file's media type, when the part names one.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        super().__init__(f"{described} is not available to this sender.")
+        super().__init__(f"{described} is not available to this sender.", **details)
         self.media_type = media_type
 
 
@@ -420,9 +491,9 @@ class ConversationFileRemovedError(ConversationFileError):
         media_type: The file's media type, when the part names one.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        super().__init__(f"{described} is no longer available.")
+        super().__init__(f"{described} is no longer available.", **details)
         self.media_type = media_type
 
 
@@ -437,9 +508,9 @@ class ConversationFileUnavailableError(ConversationFileError):
     """
 
     def __init__(self, label: str, media_type: Optional[str] = None, *,
-                 direct_read: bool = False, reason: Optional[str] = None) -> None:
+                 direct_read: bool = False, reason: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
         if reason is None:
             reason = "the storage service is unavailable" if direct_read else "no download link could be issued for it"
-        super().__init__(f"{described} cannot be read now: {reason}. Try again later.")
+        super().__init__(f"{described} cannot be read now: {reason}. Try again later.", **details)
         self.media_type = media_type

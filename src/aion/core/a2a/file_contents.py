@@ -47,6 +47,7 @@ from typing import Optional
 
 from a2a.types import Part
 
+from aion.core.exceptions import FileErrorDetails
 from aion.core.a2a.files import StoredFile
 from aion.core.settings import file_settings
 
@@ -81,8 +82,8 @@ class FileContents:
         self._supplied_links = dict(supplied_links or {}) if keeps else {}
         self._entries: dict[str, bytes] = {}
         self._keys_by_url: dict[str, str] = {}
-        self._too_large: set[str] = set()
-        self._removed: set[str] = set()
+        self._too_large: dict[str, FileErrorDetails] = {}
+        self._removed: dict[str, FileErrorDetails] = {}
         self._stored: dict[str, tuple[str, StoredFile, Optional[str]]] = {}
         self._keys_by_digest: dict[str, set[str]] = {}
         self._loading: dict[str, asyncio.Future[bytes]] = {}
@@ -227,19 +228,24 @@ class FileContents:
         self.put(key, content, url=url, stored=stored, media_type=media_type)
         return content
 
+    def failure_details(self, key: str) -> FileErrorDetails:
+        """Return the stored identifiers, status and code for a failed model read."""
+        with self._lock:
+            return (self._removed.get(key) or self._too_large.get(key) or {}).copy()
+
     def is_too_large(self, key: str) -> bool:
         """Whether the turn found the file ``key`` names larger than a model request may carry."""
         with self._lock:
             return key in self._too_large
 
-    def mark_too_large(self, key: str) -> bool:
+    def mark_too_large(self, key: str, details: FileErrorDetails | None = None) -> bool:
         """Remember that the file ``key`` names is too large for a model request; whether it is news to the turn."""
         if not self._keeps:
             return True
         with self._lock:
             if key in self._too_large:
                 return False
-            self._too_large.add(key)
+            self._too_large[key] = dict(details or {})
             return True
 
     def is_removed(self, key: str) -> bool:
@@ -247,14 +253,14 @@ class FileContents:
         with self._lock:
             return key in self._removed
 
-    def mark_removed(self, key: str) -> bool:
+    def mark_removed(self, key: str, details: FileErrorDetails | None = None) -> bool:
         """Remember that the file ``key`` names is no longer stored; whether it is news to the turn."""
         if not self._keeps:
             return True
         with self._lock:
             if key in self._removed:
                 return False
-            self._removed.add(key)
+            self._removed[key] = dict(details or {})
             return True
 
 

@@ -1,12 +1,4 @@
-"""A stand-in for Aion's model service over HTTP, answering as the service does.
-
-Aion's model service answers every chat completion with HTTP 200 and a
-stream - a request without one included - and reports a failure as an error
-event of that stream, with no HTTP status. A provider's refusal is an
-``api_error`` whose message starts with the provider's status. The SDK's
-models are tested against this stand-in through the real OpenAI client (and
-LiteLLM, for ADK), each request sent over HTTP to ``transport``.
-"""
+"""Local SSE transport for the streaming chat requests issued by the framework clients."""
 
 from __future__ import annotations
 
@@ -64,10 +56,12 @@ class AionModelService:
         answers: Optional[list[list[dict]]] = None,
         refusal: str = PROVIDER_REFUSAL,
         failure: Optional[dict] = None,
+        refuse_audio: bool = False,
     ) -> None:
         self.answers = list(answers or [])
         self.refusal = refusal
         self.failure = failure
+        self.refuse_audio = refuse_audio
         self.requests: list[dict] = []
 
     @property
@@ -87,7 +81,8 @@ class AionModelService:
         self.requests.append({"stream": body.get("stream", False), "headers": request.headers, "content": content})
         if self.failure is not None:
             events = [{"error": self.failure}]
-        elif any(f"data:{REFUSED};" in json.dumps(part) for part in content):
+        elif any(f"data:{REFUSED};" in json.dumps(part) or (self.refuse_audio and part["type"] == "input_audio")
+                 for part in content):
             events = [{"error": {"message": self.refusal, "type": "api_error", "param": None, "code": None}}]
         else:
             events = self.answers.pop(0) if self.answers else text("ok")

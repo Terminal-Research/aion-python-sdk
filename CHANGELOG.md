@@ -4,6 +4,8 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request.
+
 * **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
 
 ### Features

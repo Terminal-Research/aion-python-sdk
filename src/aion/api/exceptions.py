@@ -75,7 +75,8 @@ class AionFileStorageError(AionError, httpx.HTTPStatusError):
         except (ValueError, httpx.ResponseNotRead):
             return None
         error = payload.get("error") if isinstance(payload, dict) else None
-        code = error.get("code") if isinstance(error, dict) else None
+        details = error.get("data", error) if isinstance(error, dict) else None
+        code = details.get("code") if isinstance(details, dict) else None
         return code if isinstance(code, str) and code else None
 
     @property

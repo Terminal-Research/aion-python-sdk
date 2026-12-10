@@ -226,8 +226,7 @@ class FileSettings(BaseEnvSettings):
         alias="AION_MODEL_FILE_MAX_BYTES",
         description=(
             "The largest file, in bytes, the SDK puts into a model request by its "
-            "content. A larger file is not read: a text note that says so takes "
-            "its place in the request. Default: 20971520 (20 MiB)."
+            "content. A larger file raises ModelFileTooLargeError before the model call. Default: 20971520 (20 MiB)."
         ),
     )
 

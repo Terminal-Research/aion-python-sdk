@@ -19,6 +19,8 @@ from aion.adk.authoring import inline_files, inline_files_before_model
 from aion.adk.authoring.models import _file_inlining_lite_llm
 from aion.core.a2a.file_contents import file_contents
 from aion.core.agent.testing import InMemoryConversation, use_conversation
+from aion.core.exceptions import (ConversationFileForbiddenError, ConversationFileRemovedError,
+                                  ModelFileForbiddenError, ModelFileRemovedError, ModelFileTooLargeError)
 from aion.core.settings import file_settings
 
 PDF_URL = "https://files.test/report?grant=abc"
@@ -90,19 +92,12 @@ async def test_a_file_this_server_holds_in_memory_is_not_read_again() -> None:
     assert request.contents[0].parts[0].inline_data.data == PDF
 
 
-async def test_a_file_larger_than_a_model_request_may_carry_is_a_note(monkeypatch) -> None:
-    """The file is left out with a note in its place, and the conversation goes on without it."""
+async def test_oversize_file_aborts_preparation(monkeypatch):
     monkeypatch.setattr(file_settings, "model_file_max_bytes", 12)
-    request, _ = _request()
-
-    with use_conversation(_conversation()):
+    request, original = _request()
+    with use_conversation(_conversation()), pytest.raises(ModelFileTooLargeError):
         await inline_files(request)
-
-    text, pdf, png = request.contents[0].parts
-    assert pdf.text == (
-        '[File "report.pdf" (application/pdf) is larger than the 12 bytes a model request may carry and was left out]'
-    )
-    assert png.inline_data.data == PNG
+    assert request.contents[0] is original
 
 
 async def test_a_file_that_is_not_a_web_address_is_left_to_the_model() -> None:
@@ -171,19 +166,13 @@ class TestToolMedia:
             "chart.png",
         )
 
-    async def test_a_tools_media_too_large_is_a_note_after_the_function_response(self, monkeypatch) -> None:
-        """A note cannot be a function response's media: it follows the function response as text."""
+    async def test_unreadable_tool_media_aborts_preparation(self, monkeypatch):
         monkeypatch.setattr(file_settings, "model_file_max_bytes", 4)
-        request = LlmRequest(model="gpt-test", contents=[self._tool_answer()])
-
-        with use_conversation(_conversation()):
+        original = self._tool_answer()
+        request = LlmRequest(model="gpt-test", contents=[original])
+        with use_conversation(_conversation()), pytest.raises(ModelFileTooLargeError):
             await inline_files(request)
-
-        answer, note = request.contents[0].parts
-        assert answer.function_response.name == "snapshot" and not answer.function_response.parts
-        assert note.text == (
-            '[File "chart.png" (image/png) is larger than the 4 bytes a model request may carry and was left out]'
-        )
+        assert request.contents[0] is original
 
     async def test_the_session_keeps_the_address(self) -> None:
         answer = self._tool_answer()
@@ -212,131 +201,31 @@ class TestToolMedia:
         ]
 
 
-class TestFileNotAvailable:
-    """A stored file the storage service does not make available to the turn's sender is a note, and the turn goes on.
-
-    In a shared conversation the file one participant sent stays in the
-    session the others' turns send to a model.
-    """
-
-    NOTE = '[File "report.pdf" (application/pdf) is not available to this sender and was left out]'
-
-    class _Refusing(InMemoryConversation):
-        """Refuses the report to the turn's sender; reads every other file as the test conversation does."""
-
-        def __init__(self) -> None:
-            super().__init__(files={PDF_URL: PDF, PNG_URL: PNG})
-
+@pytest.mark.parametrize("failure,expected", [(ConversationFileForbiddenError, ModelFileForbiddenError),
+                                             (ConversationFileRemovedError, ModelFileRemovedError)])
+@pytest.mark.parametrize("boundary", ["inline", "callback", "adapter"])
+async def test_file_refusal_preserves_the_request_and_skips_the_model(failure, expected, boundary):
+    class Conversation(InMemoryConversation):
         async def read_file(self, part, *, max_bytes=None):
-            from aion.core.exceptions import ConversationFileForbiddenError
+            raise failure("clip", "audio/wav", file_id="f", version_id="v")
 
-            if part.url == PDF_URL:
-                raise ConversationFileForbiddenError(part.filename or "file", part.media_type or None)
-            return await super().read_file(part, max_bytes=max_bytes)
+    calls = []
+    class Model:
+        async def generate_content_async(self, request, stream=False):
+            calls.append(request)
+            yield "response"
 
-    async def test_inline_files_puts_a_note_in_its_place(self) -> None:
-        request, _ = _request()
-
-        with use_conversation(self._Refusing()):
+    request, original = _request()
+    with use_conversation(Conversation()), pytest.raises(expected) as refused:
+        if boundary == "inline":
             await inline_files(request)
-
-        text, pdf, png = request.contents[0].parts
-        assert pdf.text == self.NOTE
-        assert png.inline_data.data == PNG
-
-    async def test_a_tools_media_is_a_note_after_the_function_response(self) -> None:
-        media = types.FunctionResponsePart(
-            file_data=types.FunctionResponseFileData(file_uri=PDF_URL, mime_type="application/pdf", display_name="report.pdf")
-        )
-        response = types.FunctionResponse(id="call-1", name="fetch_report", response={}, parts=[media])
-        request = LlmRequest(model="gpt-test", contents=[types.Content(role="user", parts=[types.Part(function_response=response)])])
-
-        with use_conversation(self._Refusing()):
-            await inline_files(request)
-
-        answer, note = request.contents[0].parts
-        assert answer.function_response.name == "fetch_report" and not answer.function_response.parts
-        assert note.text == self.NOTE
-
-    async def test_the_aion_model_gets_the_note_and_answers(self) -> None:
-        seen: list = []
-
-        class _Base:
-            async def generate_content_async(self, llm_request, stream=False):
-                seen.extend(llm_request.contents[0].parts)
-                yield "response"
-
-        request, _ = _request()
-        model = _file_inlining_lite_llm(_Base)()
-
-        with use_conversation(self._Refusing()):
-            responses = [response async for response in model.generate_content_async(request)]
-
-        assert responses == ["response"]
-        assert seen[1].text == self.NOTE
-        assert seen[2].inline_data.data == PNG
-
-    async def test_a_file_that_cannot_be_read_otherwise_still_fails_the_turn(self) -> None:
-        from aion.core.exceptions import ConversationFileError, TaskFailedError
-
-        class Unavailable(InMemoryConversation):
-            async def read_file(self, part, *, max_bytes=None):
-                raise ConversationFileError("File 'report.pdf' could not be read: its address answered HTTP 503.")
-
-        request, _ = _request()
-        with use_conversation(Unavailable()), pytest.raises(TaskFailedError, match="HTTP 503"):
-            await inline_files(request)
-
-
-class TestFileRemoved:
-    """A stored file that is no longer stored is a note, and the turn goes on.
-
-    The SDK stores a conversation's files for 30 days from their upload; the
-    event with the file stays in the session every later turn sends.
-    """
-
-    NOTE = '[File "report.pdf" (application/pdf) is no longer available and was left out]'
-
-    class _Removed(InMemoryConversation):
-        """The report is no longer stored; every other file reads as the test conversation does."""
-
-        def __init__(self) -> None:
-            super().__init__(files={PDF_URL: PDF, PNG_URL: PNG})
-
-        async def read_file(self, part, *, max_bytes=None):
-            from aion.core.exceptions import ConversationFileRemovedError
-
-            if part.url == PDF_URL:
-                raise ConversationFileRemovedError(part.filename or "file", part.media_type or None)
-            return await super().read_file(part, max_bytes=max_bytes)
-
-    async def test_inline_files_puts_a_note_in_its_place(self) -> None:
-        request, _ = _request()
-
-        with use_conversation(self._Removed()):
-            await inline_files(request)
-
-        text, pdf, png = request.contents[0].parts
-        assert pdf.text == self.NOTE
-        assert png.inline_data.data == PNG
-
-    async def test_the_aion_model_gets_the_note_and_answers(self) -> None:
-        seen: list = []
-
-        class _Base:
-            async def generate_content_async(self, llm_request, stream=False):
-                seen.extend(llm_request.contents[0].parts)
-                yield "response"
-
-        request, _ = _request()
-        model = _file_inlining_lite_llm(_Base)()
-
-        with use_conversation(self._Removed()):
-            responses = [response async for response in model.generate_content_async(request)]
-
-        assert responses == ["response"]
-        assert seen[1].text == self.NOTE
-        assert seen[2].inline_data.data == PNG
+        elif boundary == "callback":
+            await inline_files_before_model(None, request)
+        else:
+            [reply async for reply in _file_inlining_lite_llm(Model)().generate_content_async(request)]
+    assert (refused.value.file_id, refused.value.version_id) == ("f", "v")
+    assert calls == []
+    assert request.contents[0] is original
 
 
 class TestReadingByTheStoredFile:

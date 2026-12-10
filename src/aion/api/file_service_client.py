@@ -24,6 +24,7 @@ from aion.api.http import aion_jwt_manager
 from aion.api.http.client import DEFAULT_HTTP_TIMEOUT_SECONDS
 from aion.core.a2a.files import DEFAULT_MAX_FILE_BYTES, StoredFile, file_content_ids
 from aion.core.exceptions import (
+    FileErrorDetails,
     ConversationFileError,
     ConversationFileForbiddenError,
     ConversationFileRemovedError,
@@ -506,34 +507,42 @@ class AionFileClient:
             ConversationFileError: Credentials are unconfigured or rejected,
                 the version was removed, or the content exceeded the byte limit.
         """
-        if file_content_ids(url, self._base_url) is None:
+        ids = file_content_ids(url, self._base_url)
+        if ids is None:
             return None
+        details: FileErrorDetails = {"file_id": ids[0], "version_id": ids[1]}
         try:
             headers = aion_file_authorization_headers(await self._jwt_manager.get_token())
         except (AionTokenUnavailableError, httpx.RequestError, TimeoutError) as error:
             raise ConversationFileUnavailableError(
-                label, media_type, reason="Aion could not issue an access token") from error
+                label, media_type, reason="Aion could not issue an access token", **details) from error
         except AionAuthenticationError as error:
-            raise ConversationFileError(f"File {label!r} could not be read. {error.public_reason}") from error
+            raise ConversationFileError(f"File {label!r} could not be read. {error.public_reason}", **details) from error
         try:
             async with self._http_client.stream("GET", url, headers=headers, follow_redirects=False) as response:
                 status = response.status_code
-                if status in (401, 403):
-                    raise ConversationFileForbiddenError(label, media_type)
-                if status in (404, 410):
-                    raise ConversationFileRemovedError(label, media_type)
-                if status in (408, 425, 429) or status >= 500:
-                    raise ConversationFileUnavailableError(label, media_type, direct_read=True)
                 if not response.is_success:
-                    raise ConversationFileError(f"File {label!r} could not be read (HTTP {status}).", status_code=status)
+                    await response.aread()
+                    await async_callback_response_hook(response)
+                    failure = AionFileStorageError.from_response(response)
+                    details.update(status_code=status, code=failure.code)
+                    if status in (401, 403):
+                        raise ConversationFileForbiddenError(label, media_type, **details) from failure
+                    if status in (404, 410):
+                        raise ConversationFileRemovedError(label, media_type, **details) from failure
+                    if status == 413:
+                        raise ConversationFileTooLargeError(label, max_bytes, **details) from failure
+                    if status in (408, 425, 429) or status >= 500:
+                        raise ConversationFileUnavailableError(label, media_type, direct_read=True, **details) from failure
+                    raise ConversationFileError(f"File {label!r} could not be read (HTTP {status}).", **details) from failure
                 content = bytearray()
                 async for chunk in response.aiter_bytes(chunk_size=65536):
                     if max_bytes is not None and len(content) + len(chunk) > max_bytes:
-                        raise ConversationFileTooLargeError(label, max_bytes)
+                        raise ConversationFileTooLargeError(label, max_bytes, **details)
                     content.extend(chunk)
                 return bytes(content)
         except httpx.RequestError as error:
-            raise ConversationFileUnavailableError(label, media_type, direct_read=True) from error
+            raise ConversationFileUnavailableError(label, media_type, direct_read=True, **details) from error
 
     async def replace(
         self,
