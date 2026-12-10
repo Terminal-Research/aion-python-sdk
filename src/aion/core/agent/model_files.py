@@ -44,7 +44,6 @@ from aion.core.exceptions import (
     ModelFileForbiddenError,
     ModelFileRemovedError,
     ModelFileTooLargeError,
-    TaskFailedError,
 )
 from aion.core.settings import file_settings
 
@@ -73,20 +72,31 @@ def _details(key: str, stored: Optional[StoredFile], error: ConversationFileErro
     if stored is not None:
         details.update(file_id=stored.file_id, version_id=stored.version_id)
     if error is not None:
-        details.update(file_id=error.file_id or details.get("file_id"), version_id=error.version_id or details.get("version_id"),
-                       status_code=error.status_code, code=error.code)
+        details.update(
+            file_id=error.file_id or details.get("file_id"),
+            version_id=error.version_id or details.get("version_id"),
+            status_code=error.status_code,
+            code=error.code,
+        )
     return details
 
 
-def _too_large(key, label, limit, stored, media_type, cause=None) -> ModelFileTooLargeError:
+def _too_large(
+        key: str, label: str, limit: int, stored: StoredFile | None,
+        media_type: str | None, cause: ConversationFileError | None = None,
+) -> ModelFileTooLargeError:
     details = _details(key, stored, cause)
-    error = ModelFileTooLargeError(label, limit, media_type=media_type, **details)
+    reported_limit = None if details.get("status_code") == 413 else limit
+    error = ModelFileTooLargeError(label, reported_limit, media_type=media_type, **details)
     if file_contents().mark_too_large(key, details):
         logger.warning("%s", error)
     return error
 
 
-def _removed(key, label, stored, media_type, cause=None) -> ModelFileRemovedError:
+def _removed(
+        key: str, label: str, stored: StoredFile | None,
+        media_type: str | None, cause: ConversationFileError | None = None,
+) -> ModelFileRemovedError:
     details = _details(key, stored, cause)
     error = ModelFileRemovedError(label, media_type=media_type, **details)
     if file_contents().mark_removed(key, details):
@@ -129,7 +139,7 @@ async def read_file_for_model(
         ModelFileForbiddenError: The storage service does not make the
             stored file available to the reader.
         ModelFileRemovedError: The stored file is no longer stored.
-        TaskFailedError: The file could not be read.
+        ModelFileError: The file could not be read.
     """
     from aion.core.runtime.context.conversation import current_conversation, fetch_file
 
@@ -166,6 +176,8 @@ async def read_file_for_model(
         details = _details(key, stored, error)
         if error.status_code in (401, 403):
             raise ModelFileForbiddenError(label, media_type=media_type, **details) from error
+        if error.status_code == 413:
+            raise _too_large(key, label, limit, stored, media_type, error) from error
         if error.status_code in (404, 410):
             raise _removed(key, label, stored, media_type, error) from error
         raise ModelFileError(f"{error} It could not be sent to the model.",
@@ -216,16 +228,19 @@ def read_file_for_model_sync(
         ModelFileForbiddenError: As ``read_file_for_model``, when the file is
             read through the turn's conversation.
         ModelFileRemovedError: As ``read_file_for_model``.
-        TaskFailedError: As ``read_file_for_model``, and on the turn's event
+        ModelFileError: As ``read_file_for_model``, and on the turn's event
             loop.
     """
     from aion.core.runtime.context.conversation import current_conversation
 
+    label = name or "file"
+    details: FileErrorDetails = {"file_id": stored.file_id, "version_id": stored.version_id} if stored else {}
     if on_turn_event_loop():
-        raise TaskFailedError(
-            f"File {name or 'file'!r} could not be read: a model called without await, with invoke() or stream(), "
+        raise ModelFileError(
+            f"File {label!r} could not be read: a model called without await, with invoke() or stream(), "
             "runs on the turn's event loop and cannot read it there. Call ainvoke() or astream() in an async "
-            "node, or call the model from a synchronous node. It could not be sent to the model."
+            "node, or call the model from a synchronous node. It could not be sent to the model.",
+            label=label, media_type=media_type, **details,
         )
     try:
         loop = current_conversation().loop
@@ -239,8 +254,9 @@ def read_file_for_model_sync(
             return reading.result(timeout=SYNC_READ_TIMEOUT_SECONDS)
         except concurrent.futures.TimeoutError as error:
             reading.cancel()
-            raise TaskFailedError(
-                f"File {name or 'file'!r} could not be read in time. It could not be sent to the model."
+            raise ModelFileError(
+                f"File {label!r} could not be read in time. It could not be sent to the model.",
+                label=label, media_type=media_type, **details,
             ) from error
     return _read_from_address(url, name=name, stored=stored, media_type=media_type)
 
@@ -318,6 +334,9 @@ def _read_from_address(
                         details["status_code"] = status
                         if status in (401, 403):
                             raise ModelFileForbiddenError(label, media_type=media_type, **details)
+                        if status == 413:
+                            cause = ConversationFileTooLargeError(label, None, **details)
+                            raise _too_large(key, label, limit, stored, media_type, cause) from cause
                         if status in (404, 410):
                             cause = ConversationFileRemovedError(label, media_type, **details)
                             raise _removed(key, label, stored, media_type, cause) from cause
@@ -329,13 +348,15 @@ def _read_from_address(
                             break
                         chunks.append(chunk)
         except file_transport.AddressNotPublicError as error:
-            raise TaskFailedError(
+            raise ModelFileError(
                 f"File {label!r} could not be read: its address is not a public one, and files "
-                "are downloaded from public addresses only. It could not be sent to the model."
+                "are downloaded from public addresses only. It could not be sent to the model.",
+                label=label, media_type=media_type, **_details(key, stored),
             ) from error
         except httpx.HTTPError as error:
-            raise TaskFailedError(
-                f"File {label!r} could not be read: {type(error).__name__}. It could not be sent to the model."
+            raise ModelFileError(
+                f"File {label!r} could not be read: {type(error).__name__}. It could not be sent to the model.",
+                label=label, media_type=media_type, **_details(key, stored),
             ) from error
         if size <= limit:
             content = b"".join(chunks)
@@ -375,18 +396,19 @@ class HeldDocuments:
         and its content as a data URL, in the user message its mark is in.
 
         Raises:
-            TaskFailedError: A held document's mark is in no user message, so
+            ModelFileError: A held document's mark is in no user message, so
                 the request would go out without the file.
         """
         if not self._documents:
             return messages
         placed: set[str] = set()
         result = [self._place_in(message, placed) for message in messages]
-        missing = [name or "file" for mark, (_, _, name) in self._documents.items() if mark not in placed]
-        if missing:
-            raise TaskFailedError(
-                f"File {missing[0]!r} could not be put into the model request."
-            )
+        for mark, (_, media_type, name) in self._documents.items():
+            if mark not in placed:
+                label = name or "file"
+                raise ModelFileError(
+                    f"File {label!r} could not be put into the model request.", label=label, media_type=media_type,
+                )
         return result
 
     def _place_in(self, message: Any, placed: set[str]) -> Any:

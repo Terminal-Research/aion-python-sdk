@@ -113,7 +113,8 @@ let the server resolve the deployment's current daemon and payer.
 
 An outage while obtaining the token for a protected read raises `ConversationFileUnavailableError`.
 The model helpers fail the request so it can be retried with the file. A 401 or 403 from the content
-endpoint raises `ConversationFileForbiddenError` and the model helpers leave that file out.
+endpoint raises `ConversationFileForbiddenError`. Model preparation raises `ModelFileForbiddenError` before sending the request.
+HTTP 413 reports the storage service's size limit. A local byte-limit error carries the configured limit.
 
 ```python
 from aion.api import AionFileClient

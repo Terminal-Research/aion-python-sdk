@@ -282,7 +282,7 @@ class AionDaemonIdentityRequired(ConfigurationError):
 
 
 class AionFileValidationError(AionError, ValueError):
-    """Invalid Files API arguments rejected before sending a request.
+    """Invalid file arguments rejected before sending a Files or model request.
 
     Also a ValueError so callers that already catch invalid argument errors
     continue to work while SDK-wide handlers can catch AionError.
@@ -382,14 +382,14 @@ class ModelFileError(TaskFailedError):
 
 
 class ModelFileTooLargeError(ModelFileError):
-    """The attachment exceeds the model request limit in bytes."""
+    """The attachment exceeds the SDK byte limit or a limit reported by a file service."""
 
     public_reason = "An attachment is too large to send to the model. Please provide a smaller file."
 
-    def __init__(self, label: str, limit: int, *, media_type: str | None = None,
+    def __init__(self, label: str, limit: int | None, *, media_type: str | None = None,
                  **details: Unpack[FileErrorDetails]) -> None:
-        super().__init__(f"File {label!r} is larger than the {limit} bytes a model request may carry.",
-                         label=label, media_type=media_type, **details)
+        allowed = f"the {limit} bytes a model request may carry" if limit is not None else "the service limit"
+        super().__init__(f"File {label!r} is larger than {allowed}.", label=label, media_type=media_type, **details)
         self.limit = limit
 
 
@@ -447,7 +447,7 @@ class ConversationFileTooLargeError(ConversationFileError):
 
     Args:
         label: How the message names the file.
-        max_bytes: The limit the read had.
+        max_bytes: The local byte limit, or None when the service reported its own limit.
     """
 
     def __init__(self, label: str, max_bytes: int | None, **details: Unpack[FileErrorDetails]) -> None:

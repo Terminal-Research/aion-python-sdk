@@ -19,7 +19,7 @@ one that keeps nothing, and every read downloads.
 
 A file larger than ``AION_MODEL_FILE_MAX_BYTES`` is not kept: no model
 request carries it. The turn remembers such a file instead
-(``mark_too_large``), so it is not downloaded again only to be left out. It
+(``mark_too_large``), so later model requests report the size failure before downloading. It
 remembers a stored file that is no longer stored the same way
 (``mark_removed``), so the storage service is not asked about it again.
 

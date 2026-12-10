@@ -531,7 +531,7 @@ class AionFileClient:
                     if status in (404, 410):
                         raise ConversationFileRemovedError(label, media_type, **details) from failure
                     if status == 413:
-                        raise ConversationFileTooLargeError(label, max_bytes, **details) from failure
+                        raise ConversationFileTooLargeError(label, None, **details) from failure
                     if status in (408, 425, 429) or status >= 500:
                         raise ConversationFileUnavailableError(label, media_type, direct_read=True, **details) from failure
                     raise ConversationFileError(f"File {label!r} could not be read (HTTP {status}).", **details) from failure

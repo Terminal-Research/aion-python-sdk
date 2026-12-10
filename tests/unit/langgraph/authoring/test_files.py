@@ -283,3 +283,32 @@ async def test_audio_survives_the_chat_request(monkeypatch, configurable, stored
     assert message.content[1]["mime_type"] == mime and source.items() <= message.content[1].items()
     config["http_client"].close()
     await config["http_async_client"].aclose()
+
+
+async def test_two_unreadable_attachments_report_a_file_error_before_the_model_call(monkeypatch) -> None:
+    import asyncio
+    from aion.core.exceptions import ConversationFileForbiddenError, ModelFileForbiddenError
+
+    both_started = asyncio.Event()
+    attempts = []
+
+    class RefuseBoth(InMemoryConversation):
+        async def read_file_at(self, url, *, name=None, max_bytes=None):
+            attempts.append(url)
+            if len(attempts) == 2:
+                both_started.set()
+            await both_started.wait()
+            raise ConversationFileForbiddenError(name, status_code=403, code="denied")
+
+    async def forbid_model_call(*args, **kwargs):
+        pytest.fail("The model received a request with unreadable attachments")
+        yield
+
+    monkeypatch.setattr(ChatOpenAI, "_astream", forbid_model_call)
+    question = _question()
+    original = question.model_copy(deep=True)
+    with use_conversation(RefuseBoth()), pytest.raises(ModelFileForbiddenError) as failed:
+        await _model().ainvoke([question])
+    assert (failed.value.status_code, failed.value.code) == (403, "denied")
+    assert set(attempts) == {PDF_URL, PNG_URL}
+    assert question == original

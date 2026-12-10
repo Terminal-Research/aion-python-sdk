@@ -643,7 +643,9 @@ async def test_protected_read_preserves_the_files_error(status, code, expected):
         client = AionFileClient(jwt_manager=StaticTokenManager(), http_client=http, base_url="https://files.test")
         file_id, version_id = str(uuid4()), str(uuid4())
         with pytest.raises(getattr(exceptions, expected)) as caught:
-            await client.read_content(client.content_url(file_id, version_id))
+            await client.read_content(client.content_url(file_id, version_id), max_bytes=256)
+        if status == 413:
+            assert caught.value.max_bytes is None
         if code != "daemon_identity_required":
             assert (caught.value.file_id, caught.value.version_id, caught.value.status_code, caught.value.code) == (
                 file_id, version_id, status, code)

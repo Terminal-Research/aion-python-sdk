@@ -203,7 +203,8 @@ def test_chat_recording_part(mime, wire):
 
 @pytest.mark.parametrize(("data", "mime"), [(b"", "audio/wav"), (b"x", "image/png"), (b"x", "audio/")])
 def test_invalid_chat_recording(data, mime):
-    with pytest.raises(ValueError):
+    from aion.core.exceptions import AionFileValidationError
+    with pytest.raises(AionFileValidationError):
         speech.chat_audio_part(data, media_type=mime)
 
 @pytest.mark.parametrize("arguments, field", [
@@ -259,3 +260,56 @@ def test_conversation_recording_prefers_exact_reference_and_infers_upload_mime()
     assert len(requests) == 2
     assert b'filename="voice.mp3"' in requests[0].content and b"audio/mpeg" in requests[0].content
     assert json.loads(requests[1].content) == {"model": MODEL, "fileId": reference.file_id, "versionId": reference.version_id}
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_speech_read_handles_empty_and_interrupted_bodies(asynchronous, interrupted):
+    from aion.core.exceptions import AionSpeechStreamClosedError
+
+    class Body(httpx.SyncByteStream, httpx.AsyncByteStream):
+        closed = False
+
+        def __iter__(self):
+            if interrupted:
+                yield b"partial"
+                raise httpx.ReadError("interrupted")
+
+        async def __aiter__(self):
+            for chunk in self:
+                yield chunk
+
+        def close(self):
+            self.closed = True
+
+        async def aclose(self):
+            self.close()
+
+    body = Body()
+    requests = []
+
+    def serve(request):
+        requests.append(request)
+        return httpx.Response(200, headers={"content-type": "audio/mpeg"}, stream=body)
+
+    if asynchronous:
+        async with async_client(serve) as client:
+            async with speech.synthesize_speech_async(client, MODEL, "Hello") as stream:
+                if interrupted:
+                    with pytest.raises(httpx.ReadError, match="interrupted"):
+                        await stream.read()
+                else:
+                    assert await stream.read() == b""
+            with pytest.raises(AionSpeechStreamClosedError):
+                await stream.read()
+    else:
+        with http_client(serve) as client:
+            with speech.synthesize_speech(client, MODEL, "Hello") as stream:
+                if interrupted:
+                    with pytest.raises(httpx.ReadError, match="interrupted"):
+                        stream.read()
+                else:
+                    assert stream.read() == b""
+            with pytest.raises(AionSpeechStreamClosedError):
+                stream.read()
+    assert body.closed and len(requests) == 1

@@ -752,11 +752,14 @@ def test_neither_a_receipt_nor_an_issued_link_shows_its_grant_in_its_repr() -> N
 
 @pytest.mark.parametrize("status,code", [(401, "invalid_token"), (403, "file_forbidden"),
                                         (404, "file_not_found"), (410, "file_expired"),
-                                        (403, "daemon_identity_required")])
+                                        (413, "file_payload_too_large"), (403, "daemon_identity_required")])
 async def test_cached_grant_refusal_preserves_files_diagnostics(links, backend, status, code):
     import httpx
     from aion.api.exceptions import AionFileStorageError
-    from aion.core.exceptions import AionDaemonIdentityRequired, ConversationFileForbiddenError, ConversationFileRemovedError
+    from aion.core.exceptions import (
+        AionDaemonIdentityRequired, ConversationFileForbiddenError, ConversationFileRemovedError,
+        ConversationFileTooLargeError,
+    )
 
     if code == "daemon_identity_required":
         cause = AionDaemonIdentityRequired("deployment", "resource")
@@ -765,7 +768,9 @@ async def test_cached_grant_refusal_preserves_files_diagnostics(links, backend, 
         response = httpx.Response(status, request=httpx.Request("POST", "https://files.test/grants"),
                                   json={"error": {"code": code}})
         cause = AionFileStorageError.from_response(response)
-        expected = ConversationFileForbiddenError if status in (401, 403) else ConversationFileRemovedError
+        expected = {401: ConversationFileForbiddenError, 403: ConversationFileForbiddenError,
+                    404: ConversationFileRemovedError, 410: ConversationFileRemovedError,
+                    413: ConversationFileTooLargeError}[status]
     wrapped = RuntimeError("grant refused")
     wrapped.__cause__ = cause
     backend.answer = UploadFailure(FileUploadErrorCode.STORAGE_REJECTED, cause=wrapped)

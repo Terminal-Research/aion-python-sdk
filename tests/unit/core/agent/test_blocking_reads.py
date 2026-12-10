@@ -18,7 +18,8 @@ from aion.core.a2a.file_contents import file_contents
 from aion.core.a2a.files import StoredFile
 from aion.core.agent.model_files import on_turn_event_loop, read_file_for_model_sync
 from aion.core.agent.testing import InMemoryConversation, use_conversation
-from aion.core.exceptions import TaskFailedError
+from aion.core.exceptions import ModelFileError
+from aion.server.agent.execution.request_executor import public_reason_of
 
 PDF = b"%PDF-1.7 report"
 LINK = "https://files.test/report?grant=abc"
@@ -31,10 +32,12 @@ async def test_on_the_turns_event_loop_the_task_fails_with_the_reason() -> None:
 
     with use_conversation(InMemoryConversation(files={LINK: PDF})):
         assert on_turn_event_loop()
-        with pytest.raises(TaskFailedError) as failed:
+        with pytest.raises(ModelFileError) as failed:
             read_file_for_model_sync(LINK, name="report.pdf", stored=REPORT)
 
-    assert str(failed.value) == (
+    assert (failed.value.file_id, failed.value.version_id) == (REPORT.file_id, REPORT.version_id)
+    assert public_reason_of(failed.value) == ModelFileError.public_reason
+    assert failed.value.reason == (
         "File 'report.pdf' could not be read: a model called without await, with invoke() or stream(), runs on "
         "the turn's event loop and cannot read it there. Call ainvoke() or astream() in an async node, or call "
         "the model from a synchronous node. It could not be sent to the model."

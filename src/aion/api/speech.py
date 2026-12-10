@@ -18,7 +18,6 @@ from aion.core.a2a.files import ConversationFile, media_type_of
 from aion.core.exceptions import AionFileValidationError, AionSpeechStreamClosedError, AionTranscriptionFileError
 
 from ._audio import chat_audio_format
-
 from .callback_errors import reraise_callback_error
 from .model_service_client import aion_model_request_headers
 
@@ -32,9 +31,12 @@ def chat_audio_part(data: bytes, *, media_type: str) -> dict[str, Any]:
 
     Returns:
         A content part ready to place beside text or images in a user message.
+
+    Raises:
+        AionFileValidationError: The recording is empty or its media type is invalid.
     """
     if not data:
-        raise ValueError("data must contain a recording")
+        raise AionFileValidationError("data must contain a recording")
     return {"type": "input_audio", "input_audio": {
         "format": chat_audio_format(media_type), "data": base64.b64encode(data).decode("ascii"),
     }}

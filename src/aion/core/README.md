@@ -77,7 +77,10 @@ credential and the current turn's signed attribution when available. Files check
 the reader's access on that GET. If Files denies access, the read raises
 `ConversationFileForbiddenError`. A missing or expired version raises
 `ConversationFileRemovedError`. A temporary failure raises
-`ConversationFileUnavailableError`. The agent can retry the read. All three errors extend `ConversationFileError`.
+`ConversationFileUnavailableError`. The agent can retry the read. These errors extend `ConversationFileError`. An oversized file raises
+`ConversationFileTooLargeError`: `max_bytes` gives the local limit, or `None` for a service-reported HTTP 413.
+Model preparation errors expose available file and version IDs and service diagnostics to the agent. The A2A task
+reports a caller-safe reason if the error reaches the server.
 
 The agent can use a sender's bearer link to a specific Aion file version during
 that turn. Task history keeps the version URL. If the link returns an HTTP error,

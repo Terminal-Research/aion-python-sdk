@@ -34,7 +34,7 @@ failure that may pass - the storage service unavailable, or no answer in
 time - for ``RETRY_UNAVAILABLE_AFTER_SECONDS``, so that a read after the
 service is back gets a link at once, and any other for
 ``RETRY_REFUSED_AFTER_SECONDS``. What is remembered is the kind of failure
-too, and three kinds stop a reader, so that it does not fetch an address
+too. A reader stops on the following failures instead of fetching an address
 that would refuse it as well:
 
 * the storage service refusing the grant to a usage attribution
@@ -46,6 +46,8 @@ that would refuse it as well:
   its part records) means the file is gone for everyone, and ``link_for``
   raises ``ConversationFileRemovedError``. A file past the retention deadline
   its part records raises it too, without asking;
+* a missing daemon identity raises ``AionDaemonIdentityRequired``, and a
+  service size limit (HTTP 413) raises ``ConversationFileTooLargeError``;
 * a failure that may pass, for a part whose address does not work by itself
   (the protected address, or a link that has expired), means the file
   cannot be read now, and ``link_for`` raises
@@ -78,6 +80,7 @@ from aion.core.exceptions import (
     AionDaemonIdentityRequired,
     ConversationFileForbiddenError,
     ConversationFileRemovedError,
+    ConversationFileTooLargeError,
     ConversationFileUnavailableError,
 )
 from aion.core.runtime.context import get_aion_runtime_context
@@ -243,6 +246,8 @@ class StoredFileLinks:
                 deadline its part records - known without asking - or the
                 storage service answered, now or within
                 ``RETRY_REFUSED_AFTER_SECONDS``, that it no longer exists.
+            AionDaemonIdentityRequired: The calling deployment needs a daemon identity.
+            ConversationFileTooLargeError: The storage service reported its size limit.
             ConversationFileUnavailableError: A failure that may pass kept
                 the link back, now or within
                 ``RETRY_UNAVAILABLE_AFTER_SECONDS``, and the part's address
@@ -267,6 +272,8 @@ class StoredFileLinks:
         details.update(status_code=refusal.status_code, code=refusal.code)
         if refusal.daemon is not None:
             raise AionDaemonIdentityRequired(*refusal.daemon)
+        if refusal.status_code == 413:
+            raise ConversationFileTooLargeError(part.filename or "file", None, **details)
         if refusal.removed:
             raise ConversationFileRemovedError(part.filename or "file", part.media_type or None, **details)
         if refusal.forbidden and (asker is not None or refusal.status_code is not None):

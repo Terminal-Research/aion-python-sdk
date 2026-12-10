@@ -12,9 +12,8 @@ stored file names it in ``extras`` under ``aion:file``. The conversation uses
 that reference to read the file. For protected Aion Files URLs it requests
 the content directly. The model receives the bytes and no storage reference.
 
-The models ``aion_chat_openai`` and ``aion_chat_model`` build do this on every
-call. A graph that builds its own model calls ``inline_files`` on the
-messages it sends:
+Both Aion factories inline files for a fixed chat model. A graph using a
+configurable model or its own model calls ``inline_files`` on its messages:
 
     from aion.langgraph.authoring import inline_files
 
