@@ -18,7 +18,9 @@ when the task whose turn holds it has ended (completed, failed, cancelled,
 rejected), or when its turn took the context ``LEFT_TURN_SECONDS`` ago or
 more and that task was never stored or waits for input: no turn of it runs.
 Taking a free context is one conditional write, so of two messages, on any
-servers, one takes it.
+servers, one takes it. A write that misses because the turn changed after it
+was read - the turn ended and released the context, or another message took
+it - reads the turn again, so a context that is free by then is taken.
 
 A turn's message takes the context when it is admitted
 (``AionRequestContextBuilder.build``); the turn takes it again as it starts
@@ -72,6 +74,9 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
+_TAKE_ATTEMPTS = 3
+"""How many times a take reads the turn and tries the conditional write before it refuses."""
+
 LEFT_TURN_SECONDS = 60.0
 """How long a context stays with a turn whose task was never stored or waits for input."""
 
@@ -102,8 +107,8 @@ class TurnTake:
 
     Attributes:
         refused_by: None when the context is the task's; otherwise the task
-            whose turn holds it, or ``""`` when another message took it
-            first and its turn has released it since.
+            whose turn holds it, or ``""`` when the turn changed every time
+            it was read and no turn holds the context now.
         wrote: Whether the context was free and this take made it the
             task's; False when a turn of the same task already held it.
     """
@@ -133,27 +138,22 @@ class ConversationTurns:
         takes the context again, so that the context is not free to another
         message before the reply's turn starts.
         """
-        mark = await self._admission.turn(context_id)
-        if mark is None:
-            return TurnTake()
-        if mark.task_id == task_id:
-            if not _left(mark) or mark.task_state not in INTERRUPT_TASK_STATES:
-                return TurnTake()
-            if await self._admission.swap_turn(context_id, task_id, task_id):
-                return TurnTake(wrote=True)
+        for _ in range(_TAKE_ATTEMPTS):
             mark = await self._admission.turn(context_id)
-            if mark is None or mark.task_id == task_id:
+            if mark is None:
                 return TurnTake()
-            return TurnTake(refused_by=mark.task_id or "")
-        if not _free(mark):
-            return TurnTake(refused_by=mark.task_id)
-        if await self._admission.swap_turn(context_id, mark.task_id, task_id):
-            return TurnTake(wrote=True)
-        # Another message took the context between the read and the swap.
-        mark = await self._admission.turn(context_id)
-        if mark is None or mark.task_id == task_id:
-            return TurnTake()
-        return TurnTake(refused_by=mark.task_id or "")
+            if mark.task_id == task_id:
+                if not _left(mark) or mark.task_state not in INTERRUPT_TASK_STATES:
+                    return TurnTake()
+                if await self._admission.swap_turn(context_id, task_id, task_id):
+                    return TurnTake(wrote=True)
+                continue
+            if not _free(mark):
+                return TurnTake(refused_by=mark.task_id)
+            if await self._admission.swap_turn(context_id, mark.task_id, task_id):
+                return TurnTake(wrote=True)
+            # The turn changed between the read and the write: read it again.
+        return TurnTake(refused_by="")
 
     async def begin(self, context_id: str, task_id: str) -> bool:
         """Take the context again as the turn starts; whether the turn may run.

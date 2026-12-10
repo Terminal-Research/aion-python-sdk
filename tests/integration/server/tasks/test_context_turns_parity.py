@@ -421,9 +421,10 @@ async def test_a_cancel_on_another_server_frees_the_conversation_at_once(two_ser
     alice, context_id = _session(), str(uuid.uuid4())
     holding = await first.hold(context_id, alice)
 
-    await second.rpc("CancelTask", {"id": holding}, alice)
+    cancelled = _task_of(await second.rpc("CancelTask", {"id": holding}, alice))
     answer = _task_of(await second.send("done", context_id, alice))
 
+    assert cancelled["status"]["state"] == "TASK_STATE_CANCELED"
     assert answer["status"]["state"] == "TASK_STATE_COMPLETED"
 
 

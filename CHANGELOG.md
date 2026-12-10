@@ -32,6 +32,7 @@
 
 ### Bug Fixes
 
+* **server:** take a conversation that became free while a message was being admitted: a message sent as a turn ended or was cancelled on another server got `context_busy` with no task named
 * **server:** report why `aion serve` did not start in one log line, and end the command with it: `Agent '<id>' did not start: <reason>`. A setting to change is reported without a traceback: an unreachable `POSTGRES_URL` with the driver's reason (a refused connection, a rejected password, a missing database), a database behind its migrations, a database user that may not create the SDK's schema, wrong authentication or file storage settings, an agent `path` that names nothing. An agent module that fails while it is imported shows its own traceback once. These failures printed the SDK's tracebacks, some twice, and the command ended with `No agent started; the errors above say why`
 * **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback
 * **server:** free a conversation a minute after a turn that asked the user a question failed to release it, as when the server stopped first; other participants' messages got `context_busy` until the task's author answered or cancelled it
