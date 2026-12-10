@@ -16,6 +16,7 @@ from aion.core.exceptions import (
     AionDaemonIdentityRequired,
     AionError,
     AionFileValidationError,
+    AionTranscriptionFileError,
     AionModelPrincipalError,
     AionTokenUnavailableError,
 )
@@ -24,6 +25,7 @@ __all__ = [
     "AionError",
     "AionFileStorageError",
     "AionFileValidationError",
+    "AionTranscriptionFileError",
     "AionAuthenticationError",
     "AionCredentialsNotConfiguredError",
     "AionCredentialsRejectedError",

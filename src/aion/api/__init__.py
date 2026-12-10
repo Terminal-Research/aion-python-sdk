@@ -21,6 +21,7 @@ from .exceptions import (
     AionError,
     AionFileStorageError,
     AionFileValidationError,
+    AionTranscriptionFileError,
     AionModelPrincipalError,
     AionTokenUnavailableError,
 )
@@ -46,6 +47,7 @@ __all__ = [
     "AionFileClient",
     "AionFileStorageError",
     "AionFileValidationError",
+    "AionTranscriptionFileError",
     "CapabilityKey",
     "CapabilityKind",
     "CapabilityReference",

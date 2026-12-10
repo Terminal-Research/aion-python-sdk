@@ -54,6 +54,7 @@ __all__ = [
     "AionCredentialsRejectedError",
     "AionTokenUnavailableError",
     "AionFileValidationError",
+    "AionTranscriptionFileError",
     "AionModelPrincipalError",
     "AionImageError",
     "InvalidPrincipalError",
@@ -281,6 +282,28 @@ class AionFileValidationError(AionError, ValueError):
     Also a ValueError so callers that already catch invalid argument errors
     continue to work while SDK-wide handlers can catch AionError.
     """
+
+
+class AionTranscriptionFileError(AionError):
+    """Aion rejected the file reference supplied to transcription.
+
+    Attributes:
+        file_id: The requested file.
+        version_id: The requested version, or None for the latest version.
+        status_code: The HTTP response status.
+        code: The service's machine-readable code, when supplied.
+        message: The explanation returned by the service.
+    """
+
+    def __init__(self, file_id: str, version_id: str | None, status_code: int,
+                 code: str | None, message: str) -> None:
+        self.file_id = file_id
+        self.version_id = version_id
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        version = f" version {version_id}" if version_id else ""
+        super().__init__(f"Transcription file {file_id}{version} (HTTP {status_code}): {message}")
 
 
 class AionModelPrincipalError(AionAuthenticationError):

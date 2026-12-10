@@ -131,7 +131,7 @@ def test_transcription_does_not_retry_ambiguous_provider_failure():
     calls = []
     with http_client(lambda request: calls.append(request) or httpx.Response(500)) as client:
         with pytest.raises(InternalServerError):
-            speech.transcribe_audio(client, MODEL, file_id="test-file")
+            speech.transcribe_audio(client, MODEL, file_id="21b14184-971a-420e-85a7-a49f650f35f4")
     assert len(calls) == 1
 
 
@@ -195,3 +195,57 @@ def test_chat_recording_part(mime, wire):
 def test_invalid_chat_recording(data, mime):
     with pytest.raises(ValueError):
         speech.chat_audio_part(data, media_type=mime)
+
+@pytest.mark.parametrize("arguments, field", [
+    ({"file_id": "invalid"}, "file_id"), ({"version_id": "x"}, "version_id"),
+    ({"file_id": "x", "recording": b"x"}, "recording"),
+    ({"file_id": "00000000-0000-0000-0000-000000000001", "version_id": "bad"}, "version_id"),
+])
+async def test_invalid_reference_never_sent(arguments, field):
+    from aion.core.exceptions import AionFileValidationError
+    async with async_client(lambda req: pytest.fail("sent invalid reference")) as client:
+        with pytest.raises(AionFileValidationError, match=field):
+            await speech.transcribe_audio_async(client, MODEL, **arguments)
+
+
+@pytest.mark.parametrize("status,code", [(403, "forbidden"), (404, "file_not_found"),
+                                          (410, "file_expired"), (413, "file_payload_too_large")])
+async def test_transcription_reports_exact_reference(status, code):
+    from openai import APIStatusError
+    from aion.api import AionTranscriptionFileError
+    from uuid import uuid4
+    file_id, version_id = uuid4(), uuid4()
+    async with async_client(lambda req: httpx.Response(status, json={"error": {"code": code, "message": "detail"}})) as client:
+        with pytest.raises(AionTranscriptionFileError) as caught:
+            await speech.transcribe_audio_async(client, MODEL, file_id=file_id, version_id=version_id)
+    error = caught.value
+    assert (error.file_id, error.version_id) == (str(file_id), str(version_id))
+    assert (error.status_code, error.code, error.message) == (status, code, "detail")
+    assert isinstance(error.__cause__, APIStatusError)
+
+
+def test_conversation_recording_prefers_exact_reference_and_infers_upload_mime():
+    from uuid import uuid4
+    from a2a.types import Part
+    from aion.core.a2a.files import ConversationFile, StoredFile
+    from aion.core.exceptions import AionFileValidationError
+
+    part = Part(raw=b"clip", filename="voice.mp3", media_type="application/octet-stream")
+    file = ConversationFile(part)
+    reference = StoredFile(str(uuid4()), str(uuid4()))
+    requests = []
+    def receive(request):
+        requests.append(request)
+        return httpx.Response(200, json={"text": "ok"})
+    with http_client(receive) as client:
+        speech.transcribe_audio(client, MODEL, recording=file)
+        stored_part = Part(url="https://aion.test/content", filename="voice.mp3")
+        reference.write_to(stored_part)
+        stored = ConversationFile(stored_part)
+        stored._content = b"already cached"
+        speech.transcribe_audio(client, MODEL, recording=stored)
+        with pytest.raises(AionFileValidationError, match="Read the recording"):
+            speech.transcribe_audio(client, MODEL, recording=ConversationFile(Part(url="https://example.test/a.wav")))
+    assert len(requests) == 2
+    assert b'filename="voice.mp3"' in requests[0].content and b"audio/mpeg" in requests[0].content
+    assert json.loads(requests[1].content) == {"model": MODEL, "fileId": reference.file_id, "versionId": reference.version_id}

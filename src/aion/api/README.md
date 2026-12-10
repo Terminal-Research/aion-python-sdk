@@ -234,3 +234,6 @@ deadlines. No finite retention is added unless the uploader supplies an absolute
 deadline. Grant failure is a delivery failure, even if the upload committed.
 
 Use `aion.api.speech.chat_audio_part(data, media_type="audio/wav")` to put a recording beside a question in chat.
+
+Transcription accepts a `ConversationFile`. Stored files select the exact version without a client download.
+`AionTranscriptionFileError` carries the requested IDs, service code, message and HTTP status.

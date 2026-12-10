@@ -14,6 +14,9 @@ from urllib.parse import quote
 if TYPE_CHECKING:
     from openai import AsyncOpenAI, OpenAI
 
+from aion.core.a2a.files import ConversationFile, media_type_of
+from aion.core.exceptions import AionFileValidationError, AionTranscriptionFileError
+
 from ._audio import chat_audio_format
 
 from .callback_errors import reraise_callback_error
@@ -144,9 +147,47 @@ class Transcript(TypedDict):
     segments: NotRequired[list[TimedSegment]]
 
 
+def _uuid(value: UUID | str, field: str) -> str:
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, str):
+        try:
+            return str(UUID(value))
+        except ValueError:
+            pass
+    raise AionFileValidationError(f"{field} must be a UUID")
+
+
+def _raise_transcription_error(error: Exception, body: dict) -> None:
+    reraise_callback_error(error)
+    if "fileId" in body:
+        from openai import APIStatusError
+
+        if isinstance(error, APIStatusError) and error.status_code in {400, 403, 404, 410, 413}:
+            details = error.body if isinstance(error.body, dict) else {}
+            if isinstance(details.get("error"), dict):
+                details = details["error"]
+            raise AionTranscriptionFileError(
+                body["fileId"], body.get("versionId"), error.status_code,
+                details.get("code"), details.get("message") or error.message,
+            ) from error
+
+
 def _transcription(model, recording, file_id, version_id, filename, media_type, response_format, timings, language):
-    if (recording is None) == (file_id is None) or (version_id is not None and file_id is None):
-        raise ValueError("Provide one recording or a file_id with optional version_id")
+    if version_id is not None and file_id is None:
+        raise AionFileValidationError("version_id requires file_id")
+    if (recording is None) == (file_id is None):
+        raise AionFileValidationError("Provide exactly one of recording or file_id")
+    if isinstance(recording, ConversationFile):
+        stored = recording.stored
+        if stored is not None:
+            file_id, version_id = stored.file_id, stored.version_id
+        elif recording.content is not None:
+            filename = filename if filename is not None else recording.name
+            media_type = media_type if media_type is not None else media_type_of(recording.part)
+            recording = recording.content
+        else:
+            raise AionFileValidationError("Read the recording first or supply an Aion file_id")
     body = {"model": model}
     if response_format is not None:
         body["response_format"] = response_format
@@ -159,25 +200,27 @@ def _transcription(model, recording, file_id, version_id, filename, media_type, 
     headers = dict(aion_model_request_headers())
     files = None
     if file_id is not None:
-        body["fileId"] = str(file_id)
+        body["fileId"] = _uuid(file_id, "file_id")
         if version_id is not None:
-            body["versionId"] = str(version_id)
+            body["versionId"] = _uuid(version_id, "version_id")
     else:
         headers["Content-Type"] = "multipart/form-data"
-        files = {"file": (filename, recording, media_type)}
+        files = {"file": (filename if filename is not None else "recording", recording,
+                          media_type if media_type is not None else "application/octet-stream")}
     return {"cast_to": dict[str, Any], "body": body, "files": files, "options": {"headers": headers}}
 
 
 def transcribe_audio(
-    client: OpenAI, model: str, *, recording: bytes | BinaryIO | None = None,
+    client: OpenAI, model: str, *, recording: bytes | BinaryIO | ConversationFile | None = None,
     file_id: UUID | str | None = None, version_id: UUID | str | None = None,
-    filename: str = "recording", media_type: str = "application/octet-stream",
+    filename: str | None = None, media_type: str | None = None,
     response_format: Literal["json", "verbose_json"] | None = None,
     timestamp_granularities: Sequence[Literal["word", "segment"]] = (), language: str | None = None,
 ) -> Transcript:
     """Transcribe a WAV or MP3 stream, or a readable Aion file ID. Omitting version_id selects its latest version.
 
-    Pass a caller-owned open binary file or bytes to upload it. For timing, set
+    Pass bytes, a binary file handle, or a ConversationFile. A stored recording
+    selects its exact version. File reference failures raise AionTranscriptionFileError. For timing, set
     response_format to verbose_json and select the desired granularities.
     The caller owns its file handle. This method makes one paid attempt.
     """
@@ -186,14 +229,14 @@ def transcribe_audio(
     try:
         return cast(Transcript, client.with_options(max_retries=0).post("/audio/transcriptions", **options))
     except Exception as exc:
-        reraise_callback_error(exc)
+        _raise_transcription_error(exc, options["body"])
         raise
 
 
 async def transcribe_audio_async(
-    client: AsyncOpenAI, model: str, *, recording: bytes | BinaryIO | None = None,
+    client: AsyncOpenAI, model: str, *, recording: bytes | BinaryIO | ConversationFile | None = None,
     file_id: UUID | str | None = None, version_id: UUID | str | None = None,
-    filename: str = "recording", media_type: str = "application/octet-stream",
+    filename: str | None = None, media_type: str | None = None,
     response_format: Literal["json", "verbose_json"] | None = None,
     timestamp_granularities: Sequence[Literal["word", "segment"]] = (), language: str | None = None,
 ) -> Transcript:
@@ -203,7 +246,7 @@ async def transcribe_audio_async(
     try:
         return cast(Transcript, await client.with_options(max_retries=0).post("/audio/transcriptions", **options))
     except Exception as exc:
-        reraise_callback_error(exc)
+        _raise_transcription_error(exc, options["body"])
         raise
 
 
