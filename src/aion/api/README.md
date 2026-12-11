@@ -252,6 +252,7 @@ The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters
 For video or speech, use `aion.api.model_media.download_model_media(url, client=client)` with a protected
 link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
 `download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
+Signed downloads redact the share URL from HTTPX request logs and status errors.
 
 For a custom OpenAI HTTPX transport with the default callback error semantics, use
 `ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching

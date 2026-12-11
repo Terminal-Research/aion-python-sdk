@@ -1,6 +1,7 @@
 """Exercise Aion video jobs and both media retrieval paths with real sync and async clients."""
 
 import json
+import logging
 
 import httpx
 import pytest
@@ -188,3 +189,53 @@ async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchrono
             assert not response.is_stream_consumed
             assert next(response.iter_bytes()) == b"shared media"
     assert response.is_closed
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("status", [307, 503])
+@pytest.mark.parametrize("preformatted", [False, True])
+async def test_signed_download_diagnostics_omit_bearer_urls(monkeypatch, caplog, asynchronous, status, preformatted):
+    share = "fixture-share-marker"
+    destination = "fixture-location-marker"
+    url = f"{BASE}/videos/media/{share}"
+
+    def reply(_transport, request):
+        assert str(request.url) == url
+        headers = {"Retry-After": "3"}
+        if status == 307:
+            headers["Location"] = f"{BASE}/media/{destination}"
+        return httpx.Response(status, headers=headers, json={"error": {"code": "media_unavailable"}})
+
+    async def async_reply(transport, request):
+        return reply(transport, request)
+
+    if preformatted:
+        def format_first(record):
+            record.msg = record.getMessage()
+            record.args = None
+            return True
+
+        logger = logging.getLogger("httpx")
+        monkeypatch.setattr(logger, "filters", [format_first, *logger.filters])
+    caplog.set_level(logging.INFO, logger="httpx")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reply)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", async_reply)
+    with pytest.raises(httpx.HTTPStatusError) as caught:
+        if asynchronous:
+            async with download_model_media_async(url):
+                pytest.fail("A rejected download yielded a stream")
+        else:
+            with download_model_media(url):
+                pytest.fail("A rejected download yielded a stream")
+    assert caught.value.response.status_code == status
+    assert caught.value.response.headers["Retry-After"] == "3"
+    assert "[signed media URL]" in caplog.text
+    for marker in (share, destination):
+        assert marker not in str(caught.value)
+        assert marker not in repr(caught.value.request)
+        assert marker not in caplog.text
+
+    # Other requests keep the normal HTTPX diagnostic.
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as ordinary:
+        ordinary.get(BASE + "/videos/models")
+    assert BASE + "/videos/models" in caplog.text

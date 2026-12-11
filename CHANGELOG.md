@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **core:** redact signed media links from download errors and HTTP request logs
+
 * **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
 * **langgraph:** propagate Aion callback failures once when model retries are enabled
 * **core:** preserve the original callback error for compressed Model Service responses
