@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **core:** forward explicit speech streaming requests and preserve provider throttling errors
+
 * **core:** allow longer pauses in signed media streams and support per-download timeouts
 
 * **core:** preserve media download errors and let callers handle retryable conflicts

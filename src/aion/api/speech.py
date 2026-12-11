@@ -7,6 +7,7 @@ import base64
 from collections.abc import AsyncIterator, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from types import EllipsisType
 from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NotRequired, TypedDict, cast, overload
 from uuid import UUID
 from urllib.parse import quote
@@ -313,20 +314,20 @@ class SpeechLinks:
 def _synthesis_options(model, text, voice, response_format, output_delivery) -> dict[str, Any]:
     from openai import omit
 
-    if output_delivery not in ("stream", "url"):
+    if output_delivery is not ... and output_delivery not in ("stream", "url"):
         raise ValueError("output_delivery must be 'stream' or 'url'")
     return {
         "model": model, "input": text, "voice": voice if voice is not None else omit,
         "response_format": response_format if response_format is not None else omit,
         "extra_headers": aion_model_request_headers(),
-        "extra_body": {"output_delivery": "url"} if output_delivery == "url" else None,
+        "extra_body": None if output_delivery is ... else {"output_delivery": output_delivery},
     }
 
 
 @overload
 def synthesize_speech(
     client: OpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None, output_delivery: Literal["stream"] = "stream",
+    response_format: str | None = None, output_delivery: Literal["stream"] = ...,
 ) -> AbstractContextManager[SpeechStream]: ...
 
 
@@ -340,13 +341,15 @@ def synthesize_speech(
 @contextmanager
 def synthesize_speech(
     client: OpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None, output_delivery: Literal["stream", "url"] = "stream",
+    response_format: str | None = None,
+    output_delivery: Literal["stream", "url"] | EllipsisType = ...,
 ) -> Iterator[SpeechStream | SpeechLinks]:
     """Open a speech result. Exit the context to release a partially consumed response.
 
     Supply a voice listed by get_speech_model unless the endpoint permits omission.
     Omit response_format for the provider default. The default delivery yields
-    a SpeechStream with chunks and read(). With output_delivery="url", expect
+    a SpeechStream with chunks and read(). Set output_delivery="stream" to send
+    that selection explicitly. With output_delivery="url", expect
     either SpeechLinks or a SpeechStream when the service delivers audio directly.
     """
     options = _synthesis_options(model, text, voice, response_format, output_delivery)
@@ -369,7 +372,7 @@ def synthesize_speech(
 @overload
 def synthesize_speech_async(
     client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None, output_delivery: Literal["stream"] = "stream",
+    response_format: str | None = None, output_delivery: Literal["stream"] = ...,
 ) -> AbstractAsyncContextManager[AsyncSpeechStream]: ...
 
 
@@ -383,7 +386,8 @@ def synthesize_speech_async(
 @asynccontextmanager
 async def synthesize_speech_async(
     client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None, output_delivery: Literal["stream", "url"] = "stream",
+    response_format: str | None = None,
+    output_delivery: Literal["stream", "url"] | EllipsisType = ...,
 ) -> AsyncIterator[AsyncSpeechStream | SpeechLinks]:
     """Open a speech stream asynchronously, or request links with the same audio fallback."""
     options = _synthesis_options(model, text, voice, response_format, output_delivery)

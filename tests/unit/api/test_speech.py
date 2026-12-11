@@ -73,6 +73,36 @@ async def test_speech_url_delivery_uses_the_actual_content_type(asynchronous, fa
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
+async def test_explicit_speech_stream_preserves_provider_throttling(asynchronous):
+    bodies = []
+
+    def handle(request):
+        data = json.loads(request.content)
+        bodies.append(data)
+        if "output_delivery" not in data:
+            return httpx.Response(200, headers={"Content-Type": "audio/wav"}, content=b"speech")
+        assert data["output_delivery"] == "stream"
+        return httpx.Response(429, json={"error": {"code": "speech_provider_429"}})
+
+    if asynchronous:
+        async with async_client(handle) as client:
+            async with speech.synthesize_speech_async(client, MODEL, "Hello") as audio:
+                assert await audio.read() == b"speech"
+            with pytest.raises(APIStatusError) as rejected:
+                async with speech.synthesize_speech_async(client, MODEL, "Hello", output_delivery="stream"):
+                    pytest.fail("A provider rejection yielded audio")
+    else:
+        with http_client(handle) as client:
+            with speech.synthesize_speech(client, MODEL, "Hello") as audio:
+                assert audio.read() == b"speech"
+            with pytest.raises(APIStatusError) as rejected:
+                with speech.synthesize_speech(client, MODEL, "Hello", output_delivery="stream"):
+                    pytest.fail("A provider rejection yielded audio")
+    assert bodies == [{"model": MODEL, "input": "Hello"}, {"model": MODEL, "input": "Hello", "output_delivery": "stream"}]
+    assert (rejected.value.status_code, rejected.value.code) == (429, "speech_provider_429")
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
 async def test_speech_url_http_failure_is_never_a_link_or_a_second_charge(asynchronous):
     calls = []
 

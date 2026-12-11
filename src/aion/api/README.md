@@ -241,6 +241,8 @@ Transcription accepts a `ConversationFile`. Stored files select the exact versio
 
 Inside the synthesis context, `audio.read()` (async: `await audio.read()`) collects the remaining bytes once.
 Use `audio.chunks` for incremental delivery and `audio.content_type` for the provider media type.
+Pass `output_delivery="stream"` to request streaming explicitly and receive classified provider errors,
+such as HTTP 429 with `speech_provider_429`. Omit the argument for the service's default audio stream.
 With `output_delivery="url"`, check for `aion.api.speech.SpeechLinks`. Its `url` is shareable until
 `expires_at`. Its `unsigned_url` uses Model Service authentication. A direct audio response uses the same stream.
 
