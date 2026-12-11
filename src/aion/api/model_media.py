@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 _active_share: ContextVar[httpx.URL | None] = ContextVar("aion_media_share", default=None)
 _ERROR_BODY_LIMIT = 64 * 1024
+_SIGNED_TIMEOUT = httpx.Timeout(5.0, read=30.0)
 
 
 def _redact_share(record: logging.LogRecord) -> bool:
@@ -70,13 +71,18 @@ def _result_url(url: str, base_url: httpx.URL | None = None) -> str:
 
 
 @contextmanager
-def download_model_media(url: str, *, client: OpenAI | None = None) -> Iterator[httpx.Response]:
+def download_model_media(
+    url: str, *, client: OpenAI | None = None, timeout: float | httpx.Timeout | None = None,
+) -> Iterator[httpx.Response]:
     """Open a streamed video or speech download and close it on context exit.
 
     Args:
         url: A download URL supplied by Aion.
         client: Pass the Aion model client for a protected URL. Omit it for
             a signed share URL to download without Aion credentials.
+        timeout: Override this GET's timeout in seconds or pass an HTTPX timeout.
+            Signed downloads allow 30 seconds between reads by default.
+            Protected downloads use the supplied client's timeout by default.
 
     Yields:
         An HTTP response. Iterate over its ``iter_bytes()`` inside the context.
@@ -87,7 +93,7 @@ def download_model_media(url: str, *, client: OpenAI | None = None) -> Iterator[
             within 64 KiB. Protected GETs propagate the client's APIStatusError.
     """
     if client is None:
-        with httpx.Client() as public:
+        with httpx.Client(timeout=_SIGNED_TIMEOUT if timeout is None else timeout) as public:
             with _signed_url(url) as target:
                 response = public.send(public.build_request("GET", target), stream=True)
             with closing(response):
@@ -100,7 +106,8 @@ def download_model_media(url: str, *, client: OpenAI | None = None) -> Iterator[
                 yield response
     else:
         with model_callback_errors():
-            response = client.with_options(max_retries=0).get(
+            reader = client.with_options(max_retries=0, timeout=client.timeout if timeout is None else timeout)
+            response = reader.get(
                 _result_url(url, client.base_url), cast_to=httpx.Response, stream=True,
                 options={"headers": aion_model_request_headers(), "follow_redirects": False},
             )
@@ -110,11 +117,11 @@ def download_model_media(url: str, *, client: OpenAI | None = None) -> Iterator[
 
 @asynccontextmanager
 async def download_model_media_async(
-    url: str, *, client: AsyncOpenAI | None = None,
+    url: str, *, client: AsyncOpenAI | None = None, timeout: float | httpx.Timeout | None = None,
 ) -> AsyncIterator[httpx.Response]:
-    """Open the protected or signed download asynchronously. Iterate with ``aiter_bytes()``."""
+    """Stream with ``aiter_bytes()`` using the same timeout rules as ``download_model_media``."""
     if client is None:
-        async with httpx.AsyncClient() as public:
+        async with httpx.AsyncClient(timeout=_SIGNED_TIMEOUT if timeout is None else timeout) as public:
             with _signed_url(url) as target:
                 response = await public.send(public.build_request("GET", target), stream=True)
             async with aclosing(response):
@@ -127,7 +134,8 @@ async def download_model_media_async(
                 yield response
     else:
         with model_callback_errors():
-            response = await client.with_options(max_retries=0).get(
+            reader = client.with_options(max_retries=0, timeout=client.timeout if timeout is None else timeout)
+            response = await reader.get(
                 _result_url(url, client.base_url), cast_to=httpx.Response, stream=True,
                 options={"headers": aion_model_request_headers(), "follow_redirects": False},
             )

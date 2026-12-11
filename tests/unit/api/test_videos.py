@@ -164,7 +164,8 @@ async def test_protected_reads_reject_foreign_origin_before_sending(asynchronous
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("path", ["/videos/media/share", "/audio/speech/media/share"])
-async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchronous, path):
+@pytest.mark.parametrize("timeout", [None, httpx.Timeout(1.0, read=0.25)])
+async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchronous, path, timeout):
     url = BASE + path
     monkeypatch.setattr(
         "aion.api.callback_attribution.get_aion_runtime_context",
@@ -173,6 +174,7 @@ async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchrono
 
     def handle(_transport, request):
         assert str(request.url) == url
+        assert request.extensions["timeout"]["read"] == (30.0 if timeout is None else 0.25)
         assert "Authorization" not in request.headers and "Aion-Usage-Attribution" not in request.headers
         return httpx.Response(200, stream=httpx.ByteStream(b"shared media"))
 
@@ -181,15 +183,39 @@ async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchrono
 
     if asynchronous:
         monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
-        async with download_model_media_async(url) as response:
+        async with download_model_media_async(url, timeout=timeout) as response:
             assert not response.is_stream_consumed
             assert await anext(response.aiter_bytes()) == b"shared media"
     else:
         monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
-        with download_model_media(url) as response:
+        with download_model_media(url, timeout=timeout) as response:
             assert not response.is_stream_consumed
             assert next(response.iter_bytes()) == b"shared media"
     assert response.is_closed
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_protected_timeout_applies_to_one_download(asynchronous):
+    timeouts = []
+
+    def reply(request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, content=b"media")
+
+    url = BASE + "/videos/result/content"
+    if asynchronous:
+        async with model_client(True, reply) as client:
+            default = client.timeout.read
+            for timeout in (0.25, None):
+                async with download_model_media_async(url, client=client, timeout=timeout):
+                    pass
+    else:
+        with model_client(False, reply) as client:
+            default = client.timeout.read
+            for timeout in (0.25, None):
+                with download_model_media(url, client=client, timeout=timeout):
+                    pass
+    assert timeouts == [0.25, default]
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

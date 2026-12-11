@@ -253,6 +253,8 @@ For video or speech, use `aion.api.model_media.download_model_media(url, client=
 link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
 `download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
 Signed downloads redact the share URL from HTTPX request logs and status errors.
+Signed downloads allow 30 seconds between reads. Protected downloads use the client's timeout.
+Pass `timeout=15.0` to either helper to override it for a single download.
 Each download makes one GET. A signed failure exposes the Aion error body through
 `httpx.HTTPStatusError.response.json()`; a protected failure exposes the code on `openai.APIStatusError`.
 For HTTP 409, resume polling on `job_not_ready`, retry the download on `output_not_ready`, and stop on

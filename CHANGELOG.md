@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **core:** allow longer pauses in signed media streams and support per-download timeouts
+
 * **core:** preserve media download errors and let callers handle retryable conflicts
 
 * **core:** redact signed media links from download errors and HTTP request logs
