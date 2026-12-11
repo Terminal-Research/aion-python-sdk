@@ -59,7 +59,7 @@ def test_names_are_written_into_sql_as_quoted_identifiers():
     assert qualified("sales-eu_aion", "tasks") == '"sales-eu_aion"."tasks"'
 
 
-def test_the_search_path_option_quotes_the_name_and_escapes_what_libpq_splits_on():
-    assert search_path_option("aion") == '-csearch_path="aion"'
-    assert search_path_option("MyTestDB_aion") == '-csearch_path="MyTestDB_aion"'
-    assert search_path_option("a b\\c") == '-csearch_path="a\\ b\\\\c"'
+def test_search_path_uses_a_separate_pooler_flag_and_preserves_the_quoted_identifier():
+    assert search_path_option("aion") == '-c search_path="aion"'
+    assert search_path_option("MyTestDB_aion") == '-c search_path="MyTestDB_aion"'
+    assert search_path_option("a b\\c") == '-c search_path="a\\ b\\\\c"'

@@ -14,6 +14,7 @@ from aion.db.postgres.constants import AION_SCHEMA, TASK_EVENTS_TABLE, TASK_VERS
 from aion.db.postgres.migrations import upgrade_to_head
 from aion.db.postgres.migrations.env import config as alembic_config
 from aion.db.postgres.utils import convert_pg_url
+from aion.db.schema_names import search_path_option
 from aion.db.settings import db_settings
 
 
@@ -37,7 +38,7 @@ async def postgres_engine():
     await upgrade_to_head()
     engine = create_async_engine(
         convert_pg_url(test_url, driver="psycopg"),
-        connect_args={"options": f"-csearch_path={AION_SCHEMA}"},
+        connect_args={"options": search_path_option(AION_SCHEMA)},
     )
     try:
         yield engine

@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **server:** select the configured PostgreSQL schema through Supabase's session pooler
+
 * **core:** forward explicit speech streaming requests and preserve provider throttling errors
 
 * **core:** allow longer pauses in signed media streams and support per-download timeouts

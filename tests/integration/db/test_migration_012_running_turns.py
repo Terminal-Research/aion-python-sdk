@@ -21,6 +21,7 @@ from sqlalchemy import create_engine, inspect, text
 from aion.db.postgres.constants import AION_SCHEMA
 from aion.db.postgres.migrations.env import config as alembic_config
 from aion.db.postgres.utils import convert_pg_url
+from aion.db.schema_names import search_path_option
 from aion.db.settings import db_settings
 
 pytestmark = [pytest.mark.timeout(120)]
@@ -41,7 +42,7 @@ def at_revision_011():
     alembic_config.set_main_option("sqlalchemy.url", sync_url)
     if not getattr(alembic_config, "cmd_opts", None):
         alembic_config.cmd_opts = SimpleNamespace()
-    engine = create_engine(sync_url, connect_args={"options": f"-csearch_path={AION_SCHEMA}"})
+    engine = create_engine(sync_url, connect_args={"options": search_path_option(AION_SCHEMA)})
     command.upgrade(alembic_config, "head")
     command.downgrade(alembic_config, "011")
     with engine.begin() as connection:

@@ -28,6 +28,8 @@ before anything connects: letters, digits, `_` and `-`, a letter first, at most
   `MyTestDB_aion`), so SQL text names a schema only through
   `quote_identifier`, `qualified` or `search_path_option`; written without
   quotes, PostgreSQL folds it to lower case and finds another schema.
+  Runtime and migration connections select the same schema through a direct
+  connection or Supabase's session pooler.
 - `aion.db.postgres.schemas` creates a schema only when it is missing
   (`ensure_schema` and its SQLAlchemy forms), so a database user that owns
   the schemas an administrator made for it needs no right to create schemas;

@@ -159,9 +159,9 @@ def qualified(schema: str, table: str) -> str:
 def search_path_option(schema: str) -> str:
     """The libpq ``options`` value that starts a connection with ``schema`` as its search path.
 
-    The value goes to PostgreSQL as a quoted identifier; libpq itself splits
-    its options at spaces and takes a backslash as an escape, so both are
-    escaped as well.
+    Supavisor's session pooler requires a separate ``-c`` argument. Quote the
+    schema to preserve its case and escape spaces and backslashes so the
+    setting passes through as one argument.
     """
     value = quote_identifier(schema).replace("\\", "\\\\").replace(" ", "\\ ")
-    return f"-csearch_path={value}"
+    return f"-c search_path={value}"
