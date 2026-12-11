@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import aclosing, asynccontextmanager, closing, contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 import httpx
 
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 
 _active_share: ContextVar[httpx.URL | None] = ContextVar("aion_media_share", default=None)
+_ERROR_BODY_LIMIT = 64 * 1024
 
 
 def _redact_share(record: logging.LogRecord) -> bool:
@@ -42,17 +43,20 @@ def _signed_url(url: str) -> Iterator[httpx.URL]:
         _active_share.reset(token)
 
 
-def _check_signed_status(response: httpx.Response) -> None:
-    if not response.is_success:
-        # Keep the HTTP failure inspectable without copying either a share URL
-        # or an unexpected redirect destination into exception diagnostics.
-        origin = response.url.copy_with(path="/", query=None, fragment=None)
-        response.request = httpx.Request("GET", origin)
-        response.headers.pop("Location", None)
-        raise httpx.HTTPStatusError(
-            f"Signed media download returned HTTP {response.status_code}.",
-            request=response.request, response=response,
-        )
+def _raise_signed_error(response: httpx.Response, body: bytes) -> NoReturn:
+    """Preserve a complete, bounded error envelope after the stream is closed."""
+    origin = response.url.copy_with(path="/", query=None, fragment=None)
+    error = httpx.Response(
+        response.status_code, request=httpx.Request("GET", origin),
+        content=body if len(body) <= _ERROR_BODY_LIMIT else b"",
+    )
+    # HTTPX already decoded the bytes. Attach wire headers after construction.
+    error.headers = response.headers.copy()
+    error.headers.pop("Location", None)
+    raise httpx.HTTPStatusError(
+        f"Signed media download returned HTTP {error.status_code}.",
+        request=error.request, response=error,
+    )
 
 
 def _result_url(url: str, base_url: httpx.URL | None = None) -> str:
@@ -76,17 +80,27 @@ def download_model_media(url: str, *, client: OpenAI | None = None) -> Iterator[
 
     Yields:
         An HTTP response. Iterate over its ``iter_bytes()`` inside the context.
+
+    Raises:
+        httpx.HTTPStatusError: A signed GET failed. Aion's error envelope is
+            available in ``exc.response.json()`` when the body is complete and
+            within 64 KiB. Protected GETs propagate the client's APIStatusError.
     """
     if client is None:
         with httpx.Client() as public:
             with _signed_url(url) as target:
                 response = public.send(public.build_request("GET", target), stream=True)
             with closing(response):
-                _check_signed_status(response)
+                if not response.is_success:
+                    try:
+                        body = next(response.iter_bytes(_ERROR_BODY_LIMIT + 1), b"")
+                    except httpx.RequestError:
+                        body = b""
+                    _raise_signed_error(response, body)
                 yield response
     else:
         with model_callback_errors():
-            response = client.get(
+            response = client.with_options(max_retries=0).get(
                 _result_url(url, client.base_url), cast_to=httpx.Response, stream=True,
                 options={"headers": aion_model_request_headers(), "follow_redirects": False},
             )
@@ -104,11 +118,16 @@ async def download_model_media_async(
             with _signed_url(url) as target:
                 response = await public.send(public.build_request("GET", target), stream=True)
             async with aclosing(response):
-                _check_signed_status(response)
+                if not response.is_success:
+                    try:
+                        body = await anext(response.aiter_bytes(_ERROR_BODY_LIMIT + 1), b"")
+                    except httpx.RequestError:
+                        body = b""
+                    _raise_signed_error(response, body)
                 yield response
     else:
         with model_callback_errors():
-            response = await client.get(
+            response = await client.with_options(max_retries=0).get(
                 _result_url(url, client.base_url), cast_to=httpx.Response, stream=True,
                 options={"headers": aion_model_request_headers(), "follow_redirects": False},
             )

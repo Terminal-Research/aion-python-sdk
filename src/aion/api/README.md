@@ -253,6 +253,10 @@ For video or speech, use `aion.api.model_media.download_model_media(url, client=
 link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
 `download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
 Signed downloads redact the share URL from HTTPX request logs and status errors.
+Each download makes one GET. A signed failure exposes the Aion error body through
+`httpx.HTTPStatusError.response.json()`; a protected failure exposes the code on `openai.APIStatusError`.
+For HTTP 409, resume polling on `job_not_ready`, retry the download on `output_not_ready`, and stop on
+`job_has_no_output`.
 
 For a custom OpenAI HTTPX transport with the default callback error semantics, use
 `ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching

@@ -1,5 +1,6 @@
 """Exercise Aion video jobs and both media retrieval paths with real sync and async clients."""
 
+import gzip
 import json
 import logging
 
@@ -239,3 +240,64 @@ async def test_signed_download_diagnostics_omit_bearer_urls(monkeypatch, caplog,
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as ordinary:
         ordinary.get(BASE + "/videos/models")
     assert BASE + "/videos/models" in caplog.text
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("oversized", [False, True])
+async def test_signed_error_body_is_bounded_and_readable_after_close(monkeypatch, asynchronous, oversized):
+    envelope = {"error": {"code": "output_not_ready", "message": "Still publishing."}}
+    first = b"x" * (64 * 1024 + 1) if oversized else json.dumps(envelope).encode()
+
+    class Body(httpx.SyncByteStream, httpx.AsyncByteStream):
+        def __iter__(self):
+            yield gzip.compress(first)
+            if oversized:
+                pytest.fail("Read past the signed error limit")
+
+        async def __aiter__(self):
+            for chunk in self:
+                yield chunk
+
+    upstream = httpx.Response(409, headers={"Content-Encoding": "gzip", "Retry-After": "3"}, stream=Body())
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *args: upstream)
+
+    async def reply(*args):
+        return upstream
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reply)
+    url = BASE + "/videos/media/share"
+    with pytest.raises(httpx.HTTPStatusError) as caught:
+        if asynchronous:
+            async with download_model_media_async(url):
+                pytest.fail("A conflict yielded media")
+        else:
+            with download_model_media(url):
+                pytest.fail("A conflict yielded media")
+    assert upstream.is_closed
+    response = caught.value.response
+    assert response.status_code == 409 and response.headers["Retry-After"] == "3"
+    if oversized:
+        assert response.content == b""
+    else:
+        assert response.json() == envelope
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("code", ["job_has_no_output", "job_not_ready", "output_not_ready"])
+async def test_protected_conflict_returns_the_first_aion_code(asynchronous, code):
+    attempts = []
+
+    def reply(request):
+        attempts.append(request)
+        return httpx.Response(409, json={"error": {"code": code}})
+
+    url = BASE + "/videos/job/content"
+    with pytest.raises(APIStatusError) as caught:
+        if asynchronous:
+            async with model_client(True, reply) as client, download_model_media_async(url, client=client):
+                pytest.fail("A conflict yielded media")
+        else:
+            with model_client(False, reply) as client, download_model_media(url, client=client):
+                pytest.fail("A conflict yielded media")
+    assert caught.value.code == code
+    assert len(attempts) == 1

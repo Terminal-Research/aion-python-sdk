@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **core:** preserve media download errors and let callers handle retryable conflicts
+
 * **core:** redact signed media links from download errors and HTTP request logs
 
 * **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
