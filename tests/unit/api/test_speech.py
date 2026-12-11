@@ -29,6 +29,69 @@ def async_client(handler):
                        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_speech_url_delivery_uses_the_actual_content_type(asynchronous, fallback):
+    links = {
+        "url": "https://aion.test/v1/audio/speech/media/test-share",
+        "unsigned_url": "https://aion.test/v1/audio/speech/recording/content",
+        "expires_at": 1900000000, "media_type": "audio/L16;rate=24000",
+    }
+    requests = []
+    replies = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        assert request.headers["Aion-Usage-Attribution"] == "request-scope"
+        if fallback:
+            reply = httpx.Response(200, headers={"Content-Type": links["media_type"]},
+                                   stream=httpx.ByteStream(b"direct audio"))
+        else:
+            reply = httpx.Response(200, json={**links, "extra": True},
+                                   headers={"Content-Type": "Application/JSON; charset=utf-8"})
+        replies.append(reply)
+        return reply
+
+    if asynchronous:
+        async with async_client(respond) as client:
+            async with speech.synthesize_speech_async(client, MODEL, "Hello", output_delivery="url") as result:
+                if fallback:
+                    assert isinstance(result, speech.AsyncSpeechStream) and not replies[0].is_stream_consumed
+                    assert await anext(result.chunks) == b"direct audio"
+    else:
+        with http_client(respond) as client:
+            with speech.synthesize_speech(client, MODEL, "Hello", output_delivery="url") as result:
+                if fallback:
+                    assert isinstance(result, speech.SpeechStream) and not replies[0].is_stream_consumed
+                    assert next(result.chunks) == b"direct audio"
+    if fallback:
+        assert result.content_type == links["media_type"]
+    else:
+        assert result == speech.SpeechLinks(**links)
+    assert replies[0].is_closed
+    assert requests == [{"model": MODEL, "input": "Hello", "output_delivery": "url"}]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_speech_url_http_failure_is_never_a_link_or_a_second_charge(asynchronous):
+    calls = []
+
+    def fail(request):
+        calls.append(request)
+        return httpx.Response(502, json={"error": {"code": "invalid_speech_result"}})
+
+    with pytest.raises(APIStatusError) as error:
+        if asynchronous:
+            async with async_client(fail) as client:
+                async with speech.synthesize_speech_async(client, MODEL, "Hello", output_delivery="url"):
+                    pytest.fail("A rejected synthesis must not yield a result")
+        else:
+            with http_client(fail) as client:
+                with speech.synthesize_speech(client, MODEL, "Hello", output_delivery="url"):
+                    pytest.fail("A rejected synthesis must not yield a result")
+    assert error.value.code == "invalid_speech_result" and len(calls) == 1
+
+
 def catalog(request):
     assert request.headers["Aion-Usage-Attribution"] == "request-scope"
     assert request.headers["Authorization"] == "Bearer test-only"

@@ -241,6 +241,17 @@ Transcription accepts a `ConversationFile`. Stored files select the exact versio
 
 Inside the synthesis context, `audio.read()` (async: `await audio.read()`) collects the remaining bytes once.
 Use `audio.chunks` for incremental delivery and `audio.content_type` for the provider media type.
+With `output_delivery="url"`, check for `aion.api.speech.SpeechLinks`. Its `url` is shareable until
+`expires_at`. Its `unsigned_url` uses Model Service authentication. A direct audio response uses the same stream.
+
+The `aion.api.videos` helpers accept a caller-owned OpenAI client. Use `list_video_models` for inputs and
+credit rates, `submit_video` for one paid attempt, and `get_video_status` with the returned `polling_url`.
+The typed request uses Aion wire fields, including `fileId` and optional `versionId` for an image.
+The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters can use these helpers directly.
+
+For video or speech, use `aion.api.model_media.download_model_media(url, client=client)` with a protected
+link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
+`download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
 
 For a custom OpenAI HTTPX transport with the default callback error semantics, use
 `ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching

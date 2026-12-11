@@ -1,13 +1,13 @@
-"""Discover recorded-audio operations using an Aion-configured model client."""
+"""Discover recorded-audio models, transcribe recordings, and synthesize speech through Aion."""
 
 from __future__ import annotations
 
 import base64
 
 from collections.abc import AsyncIterator, Iterator, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractAsyncContextManager, AbstractContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, NotRequired, TypedDict, cast, overload
 from uuid import UUID
 from urllib.parse import quote
 
@@ -293,54 +293,111 @@ class AsyncSpeechStream(_SpeechStream):
         return b"".join([chunk async for chunk in self.chunks])
 
 
+@dataclass(frozen=True)
+class SpeechLinks:
+    """A signed share URL, a protected download URL, their expiry in Unix seconds, and the audio media type."""
+
+    url: str = field(repr=False)
+    unsigned_url: str = field(repr=False)
+    expires_at: int
+    media_type: str
+
+    @classmethod
+    def _from_json(cls, payload: object) -> SpeechLinks:
+        match payload:
+            case {"url": str(url), "unsigned_url": str(protected), "expires_at": int(expiry), "media_type": str(mime)}:
+                return cls(url, protected, expiry, mime)
+        raise ValueError("The speech endpoint returned incomplete download links")
+
+
+def _synthesis_options(model, text, voice, response_format, output_delivery) -> dict[str, Any]:
+    from openai import omit
+
+    if output_delivery not in ("stream", "url"):
+        raise ValueError("output_delivery must be 'stream' or 'url'")
+    return {
+        "model": model, "input": text, "voice": voice if voice is not None else omit,
+        "response_format": response_format if response_format is not None else omit,
+        "extra_headers": aion_model_request_headers(),
+        "extra_body": {"output_delivery": "url"} if output_delivery == "url" else None,
+    }
+
+
+@overload
+def synthesize_speech(
+    client: OpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None, output_delivery: Literal["stream"] = "stream",
+) -> AbstractContextManager[SpeechStream]: ...
+
+
+@overload
+def synthesize_speech(
+    client: OpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None, output_delivery: Literal["url"],
+) -> AbstractContextManager[SpeechLinks | SpeechStream]: ...
+
+
 @contextmanager
 def synthesize_speech(
     client: OpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None,
-) -> Iterator[SpeechStream]:
-    """Open a binary speech stream. Exit the context to release a partially consumed response.
+    response_format: str | None = None, output_delivery: Literal["stream", "url"] = "stream",
+) -> Iterator[SpeechStream | SpeechLinks]:
+    """Open a speech result. Exit the context to release a partially consumed response.
 
     Supply a voice listed by get_speech_model unless the endpoint permits omission.
-    Omit response_format for the provider default or pass mp3 for an encoded file.
-    Iterate chunks for incremental delivery or call read() to buffer the remaining bytes.
+    Omit response_format for the provider default. The default delivery yields
+    a SpeechStream with chunks and read(). With output_delivery="url", expect
+    either SpeechLinks or a SpeechStream when the service delivers audio directly.
     """
-    from openai import omit
-
+    options = _synthesis_options(model, text, voice, response_format, output_delivery)
     try:
-        with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
-            model=model, input=text, voice=cast(Any, voice if voice is not None else omit),
-            response_format=cast(Any, response_format if response_format is not None else omit),
-            extra_headers=aion_model_request_headers(),
-        ) as response:
+        with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(**options) as response:
             media_type = response.headers.get("content-type", "")
-            if not media_type.lower().startswith("audio/"):
+            kind = media_type.partition(";")[0].strip().lower()
+            if output_delivery == "url" and kind == "application/json":
+                yield SpeechLinks._from_json(response.json())
+            elif kind.startswith("audio/"):
+                with SpeechStream(media_type, response.iter_bytes())._open() as stream:
+                    yield stream
+            else:
                 raise ValueError("The speech endpoint returned an unexpected media type")
-            with SpeechStream(media_type, response.iter_bytes())._open() as stream:
-                yield stream
     except Exception as exc:
         reraise_callback_error(exc)
         raise
 
 
+@overload
+def synthesize_speech_async(
+    client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None, output_delivery: Literal["stream"] = "stream",
+) -> AbstractAsyncContextManager[AsyncSpeechStream]: ...
+
+
+@overload
+def synthesize_speech_async(
+    client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
+    response_format: str | None = None, output_delivery: Literal["url"],
+) -> AbstractAsyncContextManager[SpeechLinks | AsyncSpeechStream]: ...
+
+
 @asynccontextmanager
 async def synthesize_speech_async(
     client: AsyncOpenAI, model: str, text: str, *, voice: str | None = None,
-    response_format: str | None = None,
-) -> AsyncIterator[AsyncSpeechStream]:
-    """Open a binary speech stream asynchronously. Exiting the context closes the response."""
-    from openai import omit
-
+    response_format: str | None = None, output_delivery: Literal["stream", "url"] = "stream",
+) -> AsyncIterator[AsyncSpeechStream | SpeechLinks]:
+    """Open a speech stream asynchronously, or request links with the same audio fallback."""
+    options = _synthesis_options(model, text, voice, response_format, output_delivery)
     try:
-        async with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(
-            model=model, input=text, voice=cast(Any, voice if voice is not None else omit),
-            response_format=cast(Any, response_format if response_format is not None else omit),
-            extra_headers=aion_model_request_headers(),
-        ) as response:
+        async with client.with_options(max_retries=0).audio.speech.with_streaming_response.create(**options) as response:
             media_type = response.headers.get("content-type", "")
-            if not media_type.lower().startswith("audio/"):
+            kind = media_type.partition(";")[0].strip().lower()
+            if output_delivery == "url" and kind == "application/json":
+                yield SpeechLinks._from_json(await response.json())
+            elif kind.startswith("audio/"):
+                with AsyncSpeechStream(media_type, response.iter_bytes())._open() as stream:
+                    yield stream
+            else:
                 raise ValueError("The speech endpoint returned an unexpected media type")
-            with AsyncSpeechStream(media_type, response.iter_bytes())._open() as stream:
-                yield stream
     except Exception as exc:
         reraise_callback_error(exc)
         raise

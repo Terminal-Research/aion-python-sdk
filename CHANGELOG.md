@@ -10,6 +10,10 @@
 
 ### Features
 
+* **core:** submit and track video generations and stream protected or shared media downloads
+
+* **core:** request speech download links and handle direct audio in the same call
+
 * **core:** read the remaining bytes of a sync or async speech response
 
 * **core:** select whole or streaming chat and Responses results with the native client

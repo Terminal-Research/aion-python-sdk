@@ -1,6 +1,7 @@
 """Preserve actionable callback configuration failures across HTTP adapters."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from functools import cache
 
 import httpx
@@ -62,6 +63,16 @@ def _check_response(response: httpx.Response) -> None:
         raise_callback_error(payload)
     except AionDaemonIdentityRequired as error:
         error.response = response
+        raise
+
+
+@contextmanager
+def model_callback_errors() -> Iterator[None]:
+    """Preserve a Model Service callback error through a native client request."""
+    try:
+        yield
+    except Exception as error:
+        reraise_callback_error(error)
         raise
 
 

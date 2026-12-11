@@ -1,0 +1,190 @@
+"""Exercise Aion video jobs and both media retrieval paths with real sync and async clients."""
+
+import json
+
+import httpx
+import pytest
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, OpenAI
+
+from aion.api.model_media import download_model_media, download_model_media_async
+from aion.api.videos import (
+    get_video_status, get_video_status_async, list_video_models, list_video_models_async, submit_video, submit_video_async,
+)
+from aion.core.runtime.context import AionRuntimeContext, ForwardedAttribution
+
+BASE = "https://api.example.test/mounted/v1"
+MODEL = "example/film"
+REQUEST = {
+    "model": MODEL, "prompt": "Animate these frames.", "generate_audio": False, "seed": 0,
+    "frame_images": [
+        {"frame_type": "first_frame", "fileId": "e7e2d345-4014-4af3-97b0-062bef994bb3"},
+        {"frame_type": "last_frame", "fileId": "8f512ba0-7645-4bc2-bb55-e44596342dd8",
+         "versionId": "e25db251-0a81-4860-82ab-5db7900fea65"},
+    ],
+}
+
+
+def model_client(asynchronous, handler):
+    transport = httpx.MockTransport(handler)
+    if asynchronous:
+        return AsyncOpenAI(base_url=BASE, api_key="reader", http_client=httpx.AsyncClient(transport=transport, follow_redirects=True))
+    return OpenAI(base_url=BASE, api_key="reader", http_client=httpx.Client(transport=transport, follow_redirects=True))
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_independent_submissions_and_attributed_reads(monkeypatch, asynchronous):
+    carrier = "submitting-turn"
+    monkeypatch.setattr(
+        "aion.api.callback_attribution.get_aion_runtime_context",
+        lambda: AionRuntimeContext(callback_attribution=ForwardedAttribution(carrier)),
+    )
+    model = {"id": MODEL, "prices": [{"billable": "duration", "unit": "second", "credits": 0.12}]}
+    posts = []
+    poll_url = BASE + "/videos/first"
+    protected = poll_url + "/content?index=1"
+    completed = {"id": "first", "status": "completed", "polling_url": poll_url, "unsigned_urls": [protected]}
+
+    def handle(request):
+        assert request.headers["Authorization"] == "Bearer reader"
+        assert request.headers["Aion-Usage-Attribution"] == carrier
+        if request.method == "POST":
+            assert str(request.url) == BASE + "/videos"
+            assert json.loads(request.content) == REQUEST
+            assert "Idempotency-Key" not in request.headers
+            job_id = ["first", "second"][len(posts)]
+            posts.append(job_id)
+            return httpx.Response(202, json={"id": job_id, "status": "pending", "polling_url": BASE + "/videos/" + job_id})
+        if str(request.url) == BASE + "/videos/models":
+            return httpx.Response(200, json={"data": [model]})
+        if str(request.url) == poll_url:
+            return httpx.Response(200, json=completed)
+        assert str(request.url) == protected
+        return httpx.Response(200, headers={"Content-Type": "video/mp4"}, stream=httpx.ByteStream(b"video"))
+
+    if asynchronous:
+        async with model_client(True, handle) as client:
+            assert await list_video_models_async(client) == [model]
+            receipt = await submit_video_async(client, REQUEST)
+            assert (await submit_video_async(client, REQUEST))["id"] != receipt["id"]
+            carrier = "reading-turn"
+            job = await get_video_status_async(client, receipt["polling_url"])
+            assert job == completed
+            async with download_model_media_async(job["unsigned_urls"][0], client=client) as response:
+                assert not response.is_stream_consumed
+                assert await anext(response.aiter_bytes()) == b"video"
+            assert response.is_closed and not client.is_closed()
+    else:
+        with model_client(False, handle) as client:
+            assert list_video_models(client) == [model]
+            receipt = submit_video(client, REQUEST)
+            assert submit_video(client, REQUEST)["id"] != receipt["id"]
+            carrier = "reading-turn"
+            job = get_video_status(client, receipt["polling_url"])
+            assert job == completed
+            with download_model_media(job["unsigned_urls"][0], client=client) as response:
+                assert not response.is_stream_consumed
+                assert next(response.iter_bytes()) == b"video"
+            assert response.is_closed and not client.is_closed()
+    assert posts == ["first", "second"]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("failure", ["ambiguous", "disconnected", "redirect"])
+async def test_paid_submit_never_replays(asynchronous, failure):
+    attempts = []
+
+    def handle(request):
+        attempts.append(request)
+        if failure == "disconnected":
+            raise httpx.ReadError("disconnected", request=request)
+        if failure == "redirect":
+            return httpx.Response(307, headers={"Location": BASE + "/second"})
+        return httpx.Response(502, json={"error": {"code": "submission_outcome_unknown"}})
+
+    with pytest.raises((APIConnectionError, APIStatusError)) as caught:
+        if asynchronous:
+            async with model_client(True, handle) as client:
+                await submit_video_async(client, REQUEST)
+        else:
+            with model_client(False, handle) as client:
+                submit_video(client, REQUEST)
+    if failure == "ambiguous":
+        assert caught.value.code == "submission_outcome_unknown"
+    assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_terminal_job_is_data_but_an_expired_download_is_an_error(asynchronous):
+    url = BASE + "/videos/result"
+    failed = {"id": "result", "polling_url": url, "status": "failed", "error_code": "provider_failed"}
+
+    def handle(request):
+        if str(request.url) == url:
+            return httpx.Response(200, json=failed)
+        return httpx.Response(410, json={"error": {"code": "output_gone"}})
+
+    if asynchronous:
+        async with model_client(True, handle) as client:
+            assert await get_video_status_async(client, url) == failed
+            with pytest.raises(APIStatusError) as error:
+                async with download_model_media_async(url + "/content", client=client):
+                    pytest.fail("An expired download must fail before yielding a stream")
+    else:
+        with model_client(False, handle) as client:
+            assert get_video_status(client, url) == failed
+            with pytest.raises(APIStatusError) as error:
+                with download_model_media(url + "/content", client=client):
+                    pytest.fail("An expired download must fail before yielding a stream")
+    assert error.value.status_code == 410 and error.value.code == "output_gone"
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_protected_reads_reject_foreign_origin_before_sending(asynchronous):
+    foreign = "https://elsewhere.example/v1/videos/result"
+    def unexpected(request):
+        pytest.fail("Credentials left the configured Aion origin")
+
+    if asynchronous:
+        async with model_client(True, unexpected) as client:
+            with pytest.raises(ValueError, match="origin"):
+                await get_video_status_async(client, foreign)
+            with pytest.raises(ValueError, match="origin"):
+                async with download_model_media_async(foreign, client=client):
+                    pass
+    else:
+        with model_client(False, unexpected) as client:
+            with pytest.raises(ValueError, match="origin"):
+                get_video_status(client, foreign)
+            with pytest.raises(ValueError, match="origin"):
+                with download_model_media(foreign, client=client):
+                    pass
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("path", ["/videos/media/share", "/audio/speech/media/share"])
+async def test_signed_download_needs_no_aion_credentials(monkeypatch, asynchronous, path):
+    url = BASE + path
+    monkeypatch.setattr(
+        "aion.api.callback_attribution.get_aion_runtime_context",
+        lambda: pytest.fail("A public download attempted to resolve Aion attribution"),
+    )
+
+    def handle(_transport, request):
+        assert str(request.url) == url
+        assert "Authorization" not in request.headers and "Aion-Usage-Attribution" not in request.headers
+        return httpx.Response(200, stream=httpx.ByteStream(b"shared media"))
+
+    async def handle_async(transport, request):
+        return handle(transport, request)
+
+    if asynchronous:
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+        async with download_model_media_async(url) as response:
+            assert not response.is_stream_consumed
+            assert await anext(response.aiter_bytes()) == b"shared media"
+    else:
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+        with download_model_media(url) as response:
+            assert not response.is_stream_consumed
+            assert next(response.iter_bytes()) == b"shared media"
+    assert response.is_closed
