@@ -504,7 +504,8 @@ async def test_media_stream_http_errors(monkeypatch, asynchronous, protected, st
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("consume", [False, True])
-async def test_model_stream_closes_on_partial_read(asynchronous, consume):
+@pytest.mark.parametrize("protected", [False, True])
+async def test_model_stream_closes_on_partial_read(monkeypatch, asynchronous, consume, protected):
     class Chunks(httpx.SyncByteStream, httpx.AsyncByteStream):
         def __iter__(self):
             yield b"start"
@@ -515,10 +516,23 @@ async def test_model_stream_closes_on_partial_read(asynchronous, consume):
                 yield value
 
     response = httpx.Response(200, stream=Chunks(), headers={"content-type": "audio/wav"})
-    url = BASE + "/audio/speech/clip/content"
+    url = BASE + ("/audio/speech/clip/content" if protected else "/audio/speech/media/share")
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return response
+
+    async def reply(_transport, request):
+        return handle(request)
+
+    if not protected:
+        monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: handle(request))
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reply)
+
     if asynchronous:
-        async with model_client(True, lambda _: response) as client:
-            async with open_model_media_async(url, client=client) as stream:
+        async with model_client(True, handle) as client:
+            async with open_model_media_async(url, client=client if protected else None, timeout=0.25) as stream:
                 assert stream.content_type == "audio/wav"
                 assert await anext(stream.chunks) == b"start"
                 if consume:
@@ -527,8 +541,8 @@ async def test_model_stream_closes_on_partial_read(asynchronous, consume):
             with pytest.raises(AionMediaStreamClosedError):
                 await stream.read()
     else:
-        with model_client(False, lambda _: response) as client:
-            with open_model_media(url, client=client) as stream:
+        with model_client(False, handle) as client:
+            with open_model_media(url, client=client if protected else None, timeout=0.25) as stream:
                 assert stream.content_type == "audio/wav"
                 assert next(stream.chunks) == b"start"
                 if consume:
@@ -536,3 +550,6 @@ async def test_model_stream_closes_on_partial_read(asynchronous, consume):
             assert response.is_closed and not client.is_closed()
             with pytest.raises(AionMediaStreamClosedError):
                 stream.read()
+    assert len(requests) == 1
+    assert ("authorization" in requests[0].headers) == protected
+    assert requests[0].extensions["timeout"]["read"] == 0.25
