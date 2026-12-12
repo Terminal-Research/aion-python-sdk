@@ -55,6 +55,8 @@ __all__ = [
     "AionTokenUnavailableError",
     "AionFileValidationError",
     "AionTranscriptionFileError",
+    "AionMediaDownloadError",
+    "AionMediaStreamClosedError",
     "AionSpeechStreamClosedError",
     "AionModelPrincipalError",
     "AionImageError",
@@ -298,7 +300,29 @@ class AionFileValidationError(AionError, ValueError):
     """
 
 
-class AionSpeechStreamClosedError(AionError, RuntimeError):
+class AionMediaDownloadError(AionError):
+    """A signed or protected media GET returned an HTTP error.
+
+    Attributes:
+        status_code: HTTP response status.
+        code: Aion error code when supplied.
+        message: Service explanation or a generic fallback.
+        retry_after: Raw Retry-After header, if present.
+    """
+
+    def __init__(self, status_code: int, code: str | None, message: str, retry_after: str | None) -> None:
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.retry_after = retry_after
+        super().__init__(f"Media download failed (HTTP {status_code}): {message}")
+
+
+class AionMediaStreamClosedError(AionError, RuntimeError):
+    """The media stream can only be read inside its context."""
+
+
+class AionSpeechStreamClosedError(AionMediaStreamClosedError):
     """A read was attempted after leaving the speech synthesis context."""
 
 

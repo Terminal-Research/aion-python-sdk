@@ -20,6 +20,7 @@ from aion.core.exceptions import AionFileValidationError, AionSpeechStreamClosed
 
 from ._audio import chat_audio_format
 from ._model_files import file_uuid
+from .model_media import AsyncModelMediaStream, ModelMediaStream
 from .callback_errors import reraise_callback_error
 from .model_service_client import aion_model_request_headers
 
@@ -243,45 +244,16 @@ async def transcribe_audio_async(
         raise
 
 
-@dataclass(frozen=True)
-class _SpeechStream:
-    content_type: str
-    _closed: bool = field(default=False, init=False, compare=False, repr=False)
+class SpeechStream(ModelMediaStream):
+    """Single-pass audio returned directly by speech synthesis."""
 
-    @contextmanager
-    def _open(self):
-        try:
-            yield self
-        finally:
-            object.__setattr__(self, "_closed", True)
-
-    def _check_open(self) -> None:
-        if self._closed:
-            raise AionSpeechStreamClosedError("Read the audio inside its speech synthesis context")
+    _closed_error = AionSpeechStreamClosedError
 
 
-@dataclass(frozen=True)
-class SpeechStream(_SpeechStream):
-    """The provider media type and a single-pass iterator of encoded audio bytes."""
+class AsyncSpeechStream(AsyncModelMediaStream):
+    """Asynchronous single-pass audio returned directly by speech synthesis."""
 
-    chunks: Iterator[bytes]
-
-    def read(self) -> bytes:
-        """Collect the remaining encoded bytes inside the synthesis context."""
-        self._check_open()
-        return b"".join(self.chunks)
-
-
-@dataclass(frozen=True)
-class AsyncSpeechStream(_SpeechStream):
-    """The provider media type and an asynchronous iterator of encoded audio bytes."""
-
-    chunks: AsyncIterator[bytes]
-
-    async def read(self) -> bytes:
-        """Collect the remaining encoded bytes inside the async synthesis context."""
-        self._check_open()
-        return b"".join([chunk async for chunk in self.chunks])
+    _closed_error = AionSpeechStreamClosedError
 
 
 @dataclass(frozen=True)

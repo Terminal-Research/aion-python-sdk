@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator, Iterator
-from contextlib import aclosing, asynccontextmanager, closing, contextmanager
+from contextlib import AsyncExitStack, ExitStack, aclosing, asynccontextmanager, closing, contextmanager
+from dataclasses import dataclass, field
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, ClassVar, NoReturn, Self
 
 import httpx
+
+from aion.core.exceptions import AionMediaDownloadError, AionMediaStreamClosedError
 
 from .callback_errors import model_callback_errors
 from .model_service_client import _same_origin, aion_model_request_headers
@@ -141,3 +144,123 @@ async def download_model_media_async(
             )
         async with aclosing(response):
             yield response
+
+
+@dataclass(frozen=True)
+class _MediaStream:
+    _closed_error: ClassVar[type[AionMediaStreamClosedError]] = AionMediaStreamClosedError
+    content_type: str
+    _closed: bool = field(default=False, init=False, compare=False, repr=False)
+
+    @contextmanager
+    def _open(self) -> Iterator[Self]:
+        try:
+            yield self
+        finally:
+            object.__setattr__(self, "_closed", True)
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise self._closed_error("Read the media inside its stream context")
+
+
+@dataclass(frozen=True)
+class ModelMediaStream(_MediaStream):
+    """The provider media type and a single-pass iterator of media bytes."""
+
+    chunks: Iterator[bytes]
+
+    def read(self) -> bytes:
+        """Collect the remaining encoded bytes inside the stream context."""
+        self._check_open()
+        return b"".join(self.chunks)
+
+
+@dataclass(frozen=True)
+class AsyncModelMediaStream(_MediaStream):
+    """The provider media type and an asynchronous iterator of media bytes."""
+
+    chunks: AsyncIterator[bytes]
+
+    async def read(self) -> bytes:
+        """Collect the remaining encoded bytes inside the async stream context."""
+        self._check_open()
+        return b"".join([chunk async for chunk in self.chunks])
+
+
+def _download_error(response: httpx.Response) -> AionMediaDownloadError:
+    """Keep the service envelope without a request URL or transport exception."""
+    try:
+        body = response.json() if len(response.content) <= _ERROR_BODY_LIMIT else None
+    except (ValueError, httpx.ResponseNotRead):
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(code, str) or "/" in code:
+        code = None
+    if not isinstance(message, str) or "://" in message or "/media/" in message:
+        message = "The service could not deliver the requested media."
+    return AionMediaDownloadError(response.status_code, code, message, response.headers.get("retry-after"))
+
+
+@contextmanager
+def _status_errors(protected: bool) -> Iterator[None]:
+    # Signed downloads also work in the base installation without OpenAI.
+    if protected:
+        from openai import APIStatusError
+
+        try:
+            yield
+        except APIStatusError as exc:
+            raise _download_error(exc.response) from None
+    else:
+        try:
+            yield
+        except httpx.HTTPStatusError as exc:
+            raise _download_error(exc.response) from None
+
+
+@contextmanager
+def open_model_media(
+    url: str, *, client: OpenAI | None = None, timeout: float | httpx.Timeout | None = None,
+) -> Iterator[ModelMediaStream]:
+    """Read a completed clip or recording as a single-pass stream.
+
+    Args:
+        url: The exact signed or protected result URL.
+        client: Supply the Aion client for protected URLs only.
+        timeout: Optional per-operation HTTP timeout, as in download_model_media.
+
+    Yields:
+        A stream with content_type, chunks and read() for the remaining bytes.
+
+    Raises:
+        AionMediaDownloadError: The service returned an HTTP error.
+        ValueError: The URL is invalid or outside the protected client origin.
+    """
+    with ExitStack() as resources:
+        # Translate only the GET, never exceptions raised by the caller inside the block.
+        with _status_errors(client is not None):
+            response = resources.enter_context(download_model_media(url, client=client, timeout=timeout))
+        mime = response.headers.get("content-type", "application/octet-stream")
+        with ModelMediaStream(mime, response.iter_bytes())._open() as stream:
+            yield stream
+
+
+@asynccontextmanager
+async def open_model_media_async(
+    url: str, *, client: AsyncOpenAI | None = None, timeout: float | httpx.Timeout | None = None,
+) -> AsyncIterator[AsyncModelMediaStream]:
+    """Open media asynchronously with the arguments and errors of open_model_media.
+
+    Iterate over chunks with async for or await read() inside the context.
+    """
+    async with AsyncExitStack() as resources:
+        with _status_errors(client is not None):
+            response = await resources.enter_async_context(
+                download_model_media_async(url, client=client, timeout=timeout)
+            )
+        mime = response.headers.get("content-type", "application/octet-stream")
+        with AsyncModelMediaStream(mime, response.aiter_bytes())._open() as stream:
+            yield stream

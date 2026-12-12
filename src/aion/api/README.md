@@ -258,7 +258,12 @@ or file ID. An ID selects the latest revision unless you pass `version_id`. A st
 revision. Loaded inline images become data URLs. Raw requests still take `fileId` and optional `versionId`.
 The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters can use these helpers directly.
 
-For video or speech, use `aion.api.model_media.download_model_media(url, client=client)` with a protected
+For the same streaming interface as speech, use `aion.api.model_media.open_model_media` or
+`open_model_media_async`. Read `content_type` and iterate `chunks` inside the context. `read()` collects the
+remaining bytes. Both download paths report HTTP failures as `AionMediaDownloadError` with `status_code`,
+`code`, `message` and `retry_after`.
+
+For raw HTTP responses, use `aion.api.model_media.download_model_media(url, client=client)` with a protected
 link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
 `download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
 Signed downloads redact the share URL from HTTPX request logs and status errors.

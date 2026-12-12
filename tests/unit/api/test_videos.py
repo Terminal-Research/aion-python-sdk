@@ -10,12 +10,14 @@ import httpx
 import pytest
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI, OpenAI
 
-from aion.api.model_media import download_model_media, download_model_media_async
+from aion.api.model_media import (
+    download_model_media, download_model_media_async, open_model_media, open_model_media_async,
+)
 from aion.api.videos import (
     get_video_status, get_video_status_async, is_video_completed, list_video_models, list_video_models_async,
     submit_video, submit_video_async, video_file_frame, video_file_reference, wait_for_video, wait_for_video_async,
 )
-from aion.core.exceptions import AionVideoWaitTimeout
+from aion.core.exceptions import AionMediaDownloadError, AionMediaStreamClosedError, AionVideoWaitTimeout
 from aion.core.runtime.context import AionRuntimeContext, ForwardedAttribution
 
 BASE = "https://api.example.test/mounted/v1"
@@ -463,3 +465,74 @@ def test_slow_sync_status_reads_respect_both_deadlines():
         with pytest.raises(AionVideoWaitTimeout) as caught:
             wait_for_video(client, url, timeout=0.05)
         assert caught.value.polling_url == url
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize("status,code", [
+    (409, "job_not_ready"), (409, "output_not_ready"), (409, "job_has_no_output"),
+    (410, "output_gone"), (429, "rate_limited"), (503, "media_unavailable"),
+])
+async def test_media_stream_http_errors(monkeypatch, asynchronous, protected, status, code):
+    url = BASE + ("/videos/job/content" if protected else "/videos/media/private-marker")
+    attempts = []
+
+    def handle(request):
+        attempts.append(request.method)
+        assert ("authorization" in request.headers) == protected
+        return httpx.Response(status, headers={"Retry-After": "3"}, json={"error": {"message": "Read failed", "code": code}})
+
+    async def reply(_transport, request):
+        return handle(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: handle(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reply)
+    with pytest.raises(AionMediaDownloadError) as caught:
+        if asynchronous:
+            async with model_client(True, handle) as client:
+                async with open_model_media_async(url, client=client if protected else None):
+                    pytest.fail("Unexpected stream")
+        else:
+            with model_client(False, handle) as client:
+                with open_model_media(url, client=client if protected else None):
+                    pytest.fail("Unexpected stream")
+    error = caught.value
+    assert (error.status_code, error.code, error.message, error.retry_after) == (status, code, "Read failed", "3")
+    assert "private-marker" not in str(error)
+    assert attempts == ["GET"]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("consume", [False, True])
+async def test_model_stream_closes_on_partial_read(asynchronous, consume):
+    class Chunks(httpx.SyncByteStream, httpx.AsyncByteStream):
+        def __iter__(self):
+            yield b"start"
+            yield b"end"
+
+        async def __aiter__(self):
+            for value in self:
+                yield value
+
+    response = httpx.Response(200, stream=Chunks(), headers={"content-type": "audio/wav"})
+    url = BASE + "/audio/speech/clip/content"
+    if asynchronous:
+        async with model_client(True, lambda _: response) as client:
+            async with open_model_media_async(url, client=client) as stream:
+                assert stream.content_type == "audio/wav"
+                assert await anext(stream.chunks) == b"start"
+                if consume:
+                    assert await stream.read() == b"end"
+            assert response.is_closed and not client.is_closed()
+            with pytest.raises(AionMediaStreamClosedError):
+                await stream.read()
+    else:
+        with model_client(False, lambda _: response) as client:
+            with open_model_media(url, client=client) as stream:
+                assert stream.content_type == "audio/wav"
+                assert next(stream.chunks) == b"start"
+                if consume:
+                    assert stream.read() == b"end"
+            assert response.is_closed and not client.is_closed()
+            with pytest.raises(AionMediaStreamClosedError):
+                stream.read()

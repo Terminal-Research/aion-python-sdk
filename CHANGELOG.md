@@ -10,6 +10,8 @@
 
 ### Features
 
+* **core:** open speech and video links as single-pass streams with shared HTTP errors
+
 * **core:** poll a video by receipt or URL with optional bounded waiting
 
 * **core:** build video frames and references from file IDs and conversation images
