@@ -34,6 +34,20 @@ def model_client(asynchronous, handler):
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
+async def test_active_video_progress(asynchronous):
+    url = BASE + "/videos/active"
+    for state, detail, progress in [("pending", "submitting", 0), ("in_progress", "generating", 37.5)]:
+        payload = {"id": "active", "polling_url": url, "status": state, "status_detail": detail, "progress": progress}
+        client = model_client(asynchronous, lambda _: httpx.Response(200, json=payload))
+        if asynchronous:
+            async with client:
+                assert await get_video_status_async(client, url) == payload
+        else:
+            with client:
+                assert get_video_status(client, url) == payload
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
 async def test_independent_submissions_and_attributed_reads(monkeypatch, asynchronous):
     carrier = "submitting-turn"
     monkeypatch.setattr(

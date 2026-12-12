@@ -248,6 +248,7 @@ With `output_delivery="url"`, check for `aion.api.speech.SpeechLinks`. Its `url`
 
 The `aion.api.videos` helpers accept a caller-owned OpenAI client. Use `list_video_models` for inputs and
 credit rates, `submit_video` for one paid attempt, and `get_video_status` with the returned `polling_url`.
+Active jobs can include a `status_detail` and fractional percentage `progress` between 0 and 100.
 The typed request uses Aion wire fields, including `fileId` and optional `versionId` for an image.
 The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters can use these helpers directly.
 

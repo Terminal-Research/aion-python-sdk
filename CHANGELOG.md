@@ -39,6 +39,8 @@
 
 ### Bug Fixes
 
+* **core:** accept fractional progress in video job status
+
 * **server:** select the configured PostgreSQL schema through Supabase's session pooler
 
 * **core:** forward explicit speech streaming requests and preserve provider throttling errors

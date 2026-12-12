@@ -105,13 +105,13 @@ class VideoUsage(TypedDict):
 
 
 class VideoJob(TypedDict):
-    """Aion job receipt or status, with output URLs in matching index order."""
+    """Aion job receipt or status, with optional percentage progress and indexed output URLs."""
 
     id: str
     polling_url: str
     status: Literal["pending", "in_progress", "completed", "failed", "expired", "cancelled"]
     status_detail: NotRequired[str]
-    progress: NotRequired[int]
+    progress: NotRequired[float]
     error_code: NotRequired[str]
     error: NotRequired[str]
     unsigned_urls: NotRequired[list[str]]
