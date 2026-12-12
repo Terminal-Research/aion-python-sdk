@@ -248,6 +248,8 @@ With `output_delivery="url"`, check for `aion.api.speech.SpeechLinks`. Its `url`
 
 The `aion.api.videos` helpers accept a caller-owned OpenAI client. Use `list_video_models` for inputs and
 credit rates, `submit_video` for one paid attempt, and `get_video_status` with the returned `polling_url`.
+Pass the job itself or its URL to `get_video_status` for one read, or `wait_for_video` to poll until terminal.
+The wait defaults to a 10-second interval and a 30-minute timeout. Resume from `AionVideoWaitTimeout.polling_url`.
 Active jobs can include a `status_detail` and fractional percentage `progress` between 0 and 100.
 `VideoPrice` describes each rate and `VideoProviderOptions` types the routing controls.
 `is_video_completed(job)` narrows a result to `CompletedVideoJob` with indexed `unsigned_urls`.

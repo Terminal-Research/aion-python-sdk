@@ -1,5 +1,6 @@
 """Exercise Aion video jobs and both media retrieval paths with real sync and async clients."""
 
+import asyncio
 import gzip
 import json
 import logging
@@ -12,8 +13,9 @@ from openai import APIConnectionError, APIStatusError, AsyncOpenAI, OpenAI
 from aion.api.model_media import download_model_media, download_model_media_async
 from aion.api.videos import (
     get_video_status, get_video_status_async, is_video_completed, list_video_models, list_video_models_async,
-    submit_video, submit_video_async, video_file_frame, video_file_reference,
+    submit_video, submit_video_async, video_file_frame, video_file_reference, wait_for_video, wait_for_video_async,
 )
+from aion.core.exceptions import AionVideoWaitTimeout
 from aion.core.runtime.context import AionRuntimeContext, ForwardedAttribution
 
 BASE = "https://api.example.test/mounted/v1"
@@ -370,3 +372,94 @@ async def test_protected_conflict_returns_the_first_aion_code(asynchronous, code
                 pytest.fail("A conflict yielded media")
     assert caught.value.code == code
     assert len(attempts) == 1
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("terminal", ["completed", "failed", "expired", "cancelled"])
+async def test_resume_by_receipt_and_wait_for_terminal_status(asynchronous, terminal):
+    url = BASE + "/videos/wait"
+    job = {"polling_url": url, "id": "wait", "status": "pending"}
+    result = {**job, "status": terminal, "usage": {"cost": 0.02}}
+    if terminal == "completed":
+        result["unsigned_urls"] = [url + "/content?index=0"]
+    else:
+        result["error_code"] = "provider_" + terminal
+    calls = []
+
+    def handle(request):
+        assert request.method == "GET" and str(request.url) == url
+        calls.append(request)
+        return httpx.Response(200, json=job if len(calls) < 3 else result)
+
+    if asynchronous:
+        async with model_client(True, handle) as client:
+            assert await get_video_status_async(client, polling_url=job) == job
+            with pytest.raises(ValueError):
+                await wait_for_video_async(client, "https://elsewhere.test/videos/x")
+            assert await wait_for_video_async(client, job, poll_interval=0.001) == result
+    else:
+        with model_client(False, handle) as client:
+            assert get_video_status(client, polling_url=job) == job
+            with pytest.raises(ValueError):
+                wait_for_video(client, "https://elsewhere.test/videos/x")
+            assert wait_for_video(client, job, poll_interval=0.001) == result
+    assert len(calls) == 3
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_wait_timeout_returns_resumable_url_and_never_submits(asynchronous):
+    url = BASE + "/videos/slow"
+    calls = []
+
+    def handle(request):
+        calls.append(request.method)
+        state = "pending" if len(calls) == 1 else "failed"
+        return httpx.Response(200, json={"status": state, "polling_url": url, "id": "slow"})
+
+    if asynchronous:
+        async with model_client(True, handle) as client:
+            with pytest.raises(AionVideoWaitTimeout) as caught:
+                await wait_for_video_async(client, url, timeout=0.05)
+            result = await wait_for_video_async(client, caught.value.polling_url)
+    else:
+        with model_client(False, handle) as client:
+            with pytest.raises(AionVideoWaitTimeout) as caught:
+                wait_for_video(client, url, timeout=0.05)
+            result = wait_for_video(client, caught.value.polling_url)
+    assert result["status"] == "failed"
+    assert calls == ["GET", "GET"]
+
+
+async def test_cancelling_async_wait_stops_an_inflight_read():
+    entered = asyncio.Event()
+
+    async def slow(request):
+        entered.set()
+        await asyncio.Future()
+
+    async with model_client(True, slow) as client:
+        task = asyncio.create_task(wait_for_video_async(client, BASE + "/videos/resume"))
+        await asyncio.wait_for(entered.wait(), 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        with pytest.raises(AionVideoWaitTimeout):
+            await wait_for_video_async(client, BASE + "/videos/resume", timeout=0.05)
+
+
+def test_slow_sync_status_reads_respect_both_deadlines():
+    import time
+
+    def slow(request):
+        budget = request.extensions["timeout"]
+        assert budget["connect"] == 0.001
+        assert 0 < budget["read"] <= 0.05
+        time.sleep(0.06)
+        raise httpx.ReadTimeout("slow", request=request)
+
+    url = BASE + "/videos/slow"
+    with model_client(False, slow) as client:
+        client.timeout = httpx.Timeout(10, connect=0.001)
+        with pytest.raises(AionVideoWaitTimeout) as caught:
+            wait_for_video(client, url, timeout=0.05)
+        assert caught.value.polling_url == url

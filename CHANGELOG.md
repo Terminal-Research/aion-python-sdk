@@ -10,6 +10,8 @@
 
 ### Features
 
+* **core:** poll a video by receipt or URL with optional bounded waiting
+
 * **core:** build video frames and references from file IDs and conversation images
 
 * **core:** type video rates, routing preferences and completed clips

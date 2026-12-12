@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import math
 import re
-from uuid import UUID
+import time
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypeGuard, TypedDict, cast
+from uuid import UUID
+
+import httpx
 
 from aion.core.a2a.files import ConversationFile, media_type_of
-from aion.core.exceptions import AionFileValidationError
+from aion.core.exceptions import AionFileValidationError, AionVideoWaitTimeout
 
 from ._model_files import file_uuid
 from .callback_errors import model_callback_errors
@@ -281,24 +286,121 @@ async def submit_video_async(client: AsyncOpenAI, request: VideoRequest) -> Vide
     return cast(VideoJob, result)
 
 
-def get_video_status(client: OpenAI, polling_url: str) -> VideoJob:
+_JobOrURL = VideoJob | CompletedVideoJob | str
+
+
+def _url(value: _JobOrURL) -> str:
+    return value if isinstance(value, str) else value["polling_url"]
+
+
+def get_video_status(client: OpenAI, polling_url: _JobOrURL) -> VideoJob:
     """Read a job at its returned polling URL with the current credentials and attribution.
 
-    A terminal job failure is a successful read. Inspect its status and error_code.
+    Args:
+        client: A caller-owned Aion client.
+        polling_url: The returned job or its absolute polling URL.
+
+    Returns:
+        Current status. A terminal failure is a successful read with an error_code.
     """
     with model_callback_errors():
         result = client.get(
-            _result_url(polling_url, client.base_url), cast_to=dict[str, Any],
+            _result_url(_url(polling_url), client.base_url), cast_to=dict[str, Any],
             options={"headers": aion_model_request_headers(), "follow_redirects": False},
         )
     return cast(VideoJob, result)
 
 
-async def get_video_status_async(client: AsyncOpenAI, polling_url: str) -> VideoJob:
-    """Read the current status and any output links without blocking the event loop."""
+async def get_video_status_async(client: AsyncOpenAI, polling_url: _JobOrURL) -> VideoJob:
+    """Read a job or its polling URL asynchronously. See get_video_status."""
     with model_callback_errors():
         result = await client.get(
-            _result_url(polling_url, client.base_url), cast_to=dict[str, Any],
+            _result_url(_url(polling_url), client.base_url), cast_to=dict[str, Any],
             options={"headers": aion_model_request_headers(), "follow_redirects": False},
         )
     return cast(VideoJob, result)
+
+
+def _check_wait(timeout: float, poll_interval: float) -> None:
+    if not all(math.isfinite(s) and s > 0 for s in (timeout, poll_interval)):
+        raise ValueError("timeout and poll_interval must be finite positive seconds")
+
+
+def _read_budget(timeout: float | httpx.Timeout | None, remaining: float) -> httpx.Timeout:
+    """Bound each synchronous I/O operation without relaxing a caller's shorter limit."""
+    def limit(value: float | None) -> float:
+        return remaining if value is None else min(remaining, value)
+
+    if isinstance(timeout, httpx.Timeout):
+        return httpx.Timeout(connect=limit(timeout.connect), read=limit(timeout.read),
+                             write=limit(timeout.write), pool=limit(timeout.pool))
+    return httpx.Timeout(limit(timeout))
+
+
+def _remaining(deadline: float, url: str) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise AionVideoWaitTimeout(url)
+    return seconds
+
+
+def wait_for_video(
+    client: OpenAI, job: _JobOrURL, *, poll_interval: float = 10, timeout: float = 1800,
+) -> VideoJob:
+    """Poll a submitted video without creating or cancelling a job.
+
+    Args:
+        client: A caller-owned Aion client.
+        job: A receipt, status, or saved polling URL.
+        poll_interval: Seconds between reads.
+        timeout: Local waiting budget in seconds, including status reads.
+
+    Returns:
+        The terminal job. Inspect status for failure, expiry or cancellation.
+
+    Raises:
+        AionVideoWaitTimeout: The budget elapsed. Resume with the exception's polling_url.
+        ValueError: An interval or the URL is invalid.
+        APIError: The status request failed.
+    """
+    from openai import APITimeoutError
+
+    url = _result_url(_url(job), client.base_url)
+    _check_wait(timeout, poll_interval)
+    deadline = time.monotonic() + timeout
+    while True:
+        budget = _read_budget(client.timeout, _remaining(deadline, url))
+        reader = client.with_options(max_retries=0, timeout=budget)
+        try:
+            status = get_video_status(reader, url)
+        except APITimeoutError:
+            _remaining(deadline, url)
+            raise
+        remaining = _remaining(deadline, url)
+        if status["status"] not in ("pending", "in_progress"):
+            return status
+        time.sleep(min(poll_interval, remaining))
+
+
+async def wait_for_video_async(
+    client: AsyncOpenAI, job: _JobOrURL, *, poll_interval: float = 10, timeout: float = 1800,
+) -> VideoJob:
+    """Wait asynchronously with the same arguments and outcomes as wait_for_video.
+
+    Cancelling the wait stops local polling and leaves the submitted job intact.
+    """
+    url = _result_url(_url(job), client.base_url)
+    _check_wait(timeout, poll_interval)
+    reader = client.with_options(max_retries=0)
+    timer = asyncio.timeout(timeout)
+    try:
+        async with timer:
+            while True:
+                status = await get_video_status_async(reader, url)
+                if status["status"] not in ("pending", "in_progress"):
+                    return status
+                await asyncio.sleep(poll_interval)
+    except TimeoutError as error:
+        if not timer.expired():
+            raise
+        raise AionVideoWaitTimeout(url) from error

@@ -58,6 +58,7 @@ __all__ = [
     "AionSpeechStreamClosedError",
     "AionModelPrincipalError",
     "AionImageError",
+    "AionVideoWaitTimeout",
     "InvalidPrincipalError",
     "AionDaemonIdentityRequired",
     "ExtensionRejection",
@@ -89,6 +90,14 @@ class AionError(Exception):
         sentence instead.
         """
         return None
+
+
+class AionVideoWaitTimeout(AionError, TimeoutError):
+    """Local waiting ended. Resume the existing job using polling_url."""
+
+    def __init__(self, polling_url: str) -> None:
+        self.polling_url = polling_url
+        super().__init__("Video wait timed out. Resume the job with its polling URL.")
 
 
 class AionImageError(AionError):
