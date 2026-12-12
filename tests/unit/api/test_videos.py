@@ -10,7 +10,7 @@ from openai import APIConnectionError, APIStatusError, AsyncOpenAI, OpenAI
 
 from aion.api.model_media import download_model_media, download_model_media_async
 from aion.api.videos import (
-    get_video_status, get_video_status_async, list_video_models, list_video_models_async, submit_video, submit_video_async,
+    get_video_status, get_video_status_async, is_video_completed, list_video_models, list_video_models_async, submit_video, submit_video_async,
 )
 from aion.core.runtime.context import AionRuntimeContext, ForwardedAttribution
 
@@ -101,6 +101,9 @@ async def test_independent_submissions_and_attributed_reads(monkeypatch, asynchr
                 assert not response.is_stream_consumed
                 assert next(response.iter_bytes()) == b"video"
             assert response.is_closed and not client.is_closed()
+    assert is_video_completed(job)
+    assert job["unsigned_urls"] == [protected]
+    assert not is_video_completed(receipt)
     assert posts == ["first", "second"]
 
 

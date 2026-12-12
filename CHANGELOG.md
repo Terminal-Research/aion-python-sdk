@@ -10,6 +10,8 @@
 
 ### Features
 
+* **core:** type video rates, routing preferences and completed clips
+
 * **core:** submit and track video generations and stream protected or shared media downloads
 
 * **core:** request speech download links and handle direct audio in the same call
