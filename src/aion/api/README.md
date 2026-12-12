@@ -251,7 +251,9 @@ credit rates, `submit_video` for one paid attempt, and `get_video_status` with t
 Active jobs can include a `status_detail` and fractional percentage `progress` between 0 and 100.
 `VideoPrice` describes each rate and `VideoProviderOptions` types the routing controls.
 `is_video_completed(job)` narrows a result to `CompletedVideoJob` with indexed `unsigned_urls`.
-The typed request uses Aion wire fields, including `fileId` and optional `versionId` for an image.
+Use `video_file_frame(file, frame_type="first_frame")` or `video_file_reference(file)` with an image attachment
+or file ID. An ID selects the latest revision unless you pass `version_id`. A stored attachment keeps its exact
+revision. Loaded inline images become data URLs. Raw requests still take `fileId` and optional `versionId`.
 The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters can use these helpers directly.
 
 For video or speech, use `aion.api.model_media.download_model_media(url, client=client)` with a protected

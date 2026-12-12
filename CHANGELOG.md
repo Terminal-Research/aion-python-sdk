@@ -10,6 +10,8 @@
 
 ### Features
 
+* **core:** build video frames and references from file IDs and conversation images
+
 * **core:** type video rates, routing preferences and completed clips
 
 * **core:** submit and track video generations and stream protected or shared media downloads

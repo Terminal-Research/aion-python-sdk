@@ -19,6 +19,7 @@ from aion.core.a2a.files import ConversationFile, media_type_of
 from aion.core.exceptions import AionFileValidationError, AionSpeechStreamClosedError, AionTranscriptionFileError
 
 from ._audio import chat_audio_format
+from ._model_files import file_uuid
 from .callback_errors import reraise_callback_error
 from .model_service_client import aion_model_request_headers
 
@@ -150,17 +151,6 @@ class Transcript(TypedDict):
     segments: NotRequired[list[TimedSegment]]
 
 
-def _uuid(value: UUID | str, field: str) -> str:
-    if isinstance(value, UUID):
-        return str(value)
-    if isinstance(value, str):
-        try:
-            return str(UUID(value))
-        except ValueError:
-            pass
-    raise AionFileValidationError(f"{field} must be a UUID")
-
-
 def _raise_transcription_error(error: Exception, body: dict) -> None:
     reraise_callback_error(error)
     if "fileId" in body:
@@ -203,9 +193,9 @@ def _transcription(model, recording, file_id, version_id, filename, media_type, 
     headers = dict(aion_model_request_headers())
     files = None
     if file_id is not None:
-        body["fileId"] = _uuid(file_id, "file_id")
+        body["fileId"] = file_uuid(file_id, "file_id")
         if version_id is not None:
-            body["versionId"] = _uuid(version_id, "version_id")
+            body["versionId"] = file_uuid(version_id, "version_id")
     else:
         headers["Content-Type"] = "multipart/form-data"
         files = {"file": (filename if filename is not None else "recording", recording,

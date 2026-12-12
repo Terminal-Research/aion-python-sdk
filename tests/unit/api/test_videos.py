@@ -3,6 +3,7 @@
 import gzip
 import json
 import logging
+from uuid import UUID
 
 import httpx
 import pytest
@@ -10,7 +11,8 @@ from openai import APIConnectionError, APIStatusError, AsyncOpenAI, OpenAI
 
 from aion.api.model_media import download_model_media, download_model_media_async
 from aion.api.videos import (
-    get_video_status, get_video_status_async, is_video_completed, list_video_models, list_video_models_async, submit_video, submit_video_async,
+    get_video_status, get_video_status_async, is_video_completed, list_video_models, list_video_models_async,
+    submit_video, submit_video_async, video_file_frame, video_file_reference,
 )
 from aion.core.runtime.context import AionRuntimeContext, ForwardedAttribution
 
@@ -24,6 +26,30 @@ REQUEST = {
          "versionId": "e25db251-0a81-4860-82ab-5db7900fea65"},
     ],
 }
+
+
+def test_video_file_inputs_preserve_exact_revisions_and_never_fetch_attachments():
+    from a2a.types import Part
+    from aion.core.a2a.files import ConversationFile, StoredFile
+    from aion.core.exceptions import AionFileValidationError
+
+    first, last = REQUEST["frame_images"]
+    assert video_file_frame(UUID(first["fileId"]), frame_type="first_frame") == first
+    assert video_file_frame(last["fileId"], version_id=UUID(last["versionId"]), frame_type="last_frame") == last
+    part = Part(url="https://example.test/photo.png")
+    StoredFile(last["fileId"], last["versionId"]).write_to(part)
+    stored = ConversationFile(part)
+    assert video_file_frame(stored, frame_type="last_frame") == last
+    inline = ConversationFile(Part(raw=b"image", filename="input.png"))
+    assert video_file_reference(inline) == {"type": "image_url", "image_url": {"url": "data:image/png;base64,aW1hZ2U="}}
+    assert video_file_frame(inline, frame_type="first_frame")["frame_type"] == "first_frame"
+    for value, revision in [
+        ("invalid", None), (first["fileId"], "bad"), (stored, last["versionId"]),
+        (ConversationFile(Part(raw=b"voice", media_type="audio/wav")), None),
+        (ConversationFile(Part(url="https://example.test/image", media_type="image/png")), None),
+    ]:
+        with pytest.raises(AionFileValidationError):
+            video_file_reference(value, version_id=revision)
 
 
 def model_client(asynchronous, handler):

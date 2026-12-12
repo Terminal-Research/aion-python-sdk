@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import re
+from uuid import UUID
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypeGuard, TypedDict, cast
 
+from aion.core.a2a.files import ConversationFile, media_type_of
+from aion.core.exceptions import AionFileValidationError
+
+from ._model_files import file_uuid
 from .callback_errors import model_callback_errors
 from .model_media import _result_url
 from .model_service_client import aion_model_request_headers
@@ -102,6 +109,66 @@ class URLFrame(ImageReference):
     """An image URL used in a frame role from the video model catalog."""
 
     frame_type: str
+
+
+def video_file_reference(
+    file: ConversationFile | UUID | str, *, version_id: UUID | str | None = None,
+) -> FileImage | ImageReference:
+    """Build one image for input_references without fetching the attachment.
+
+    Args:
+        file: An Aion file ID, a stored attachment, or an image with loaded bytes.
+        version_id: Revision for a file ID. Omit to select the latest revision.
+
+    Returns:
+        A file reference or an inline image data URL. Stored attachments keep
+        their exact revision, including when the content is already loaded.
+
+    Raises:
+        AionFileValidationError: An ID, revision or image source is invalid.
+    """
+    if isinstance(file, ConversationFile):
+        if version_id is not None:
+            raise AionFileValidationError("Supply version_id only with a file ID")
+        mime = media_type_of(file.part).partition(";")[0].strip().lower()
+        stored = file.stored
+        # Files checks the stored revision when the part supplies no type.
+        unknown = stored is not None and mime == "application/octet-stream"
+        if not unknown and not re.fullmatch(r"image/[a-z0-9.+-]+", mime):
+            raise AionFileValidationError("Video file inputs must be images")
+        if stored:
+            file, version_id = stored.file_id, stored.version_id
+        else:
+            if not file.content:
+                raise AionFileValidationError("Read the image first or supply an Aion file ID")
+            data = base64.b64encode(file.content).decode("ascii")
+            return {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}}
+    result = FileImage(fileId=file_uuid(file, "file_id"))
+    if version_id is not None:
+        result["versionId"] = file_uuid(version_id, "version_id")
+    return result
+
+
+def video_file_frame(
+    file: ConversationFile | UUID | str, *, frame_type: str, version_id: UUID | str | None = None,
+) -> FileFrame | URLFrame:
+    """Build an image for a role in the model's supported_frame_images.
+
+    Args:
+        file: Aion file ID or conversation image, as for video_file_reference.
+        frame_type: Catalog role such as first_frame.
+        version_id: Optional exact revision for a file ID.
+
+    Returns:
+        A frame for the frame_images array.
+
+    Raises:
+        AionFileValidationError: The role is empty or the image source is invalid.
+    """
+    if not frame_type.strip():
+        raise AionFileValidationError("A frame_type is required")
+    image = video_file_reference(file, version_id=version_id)
+    return cast(FileFrame | URLFrame, {**image, "frame_type": frame_type})
 
 
 class VideoRequest(TypedDict):
