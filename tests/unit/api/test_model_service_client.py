@@ -1,4 +1,6 @@
+import asyncio
 import logging
+from contextvars import ContextVar
 from types import SimpleNamespace
 
 import httpx
@@ -96,12 +98,11 @@ def test_builds_openai_compatible_kwargs(monkeypatch, caplog):
     api_key = config.api_key
     assert callable(api_key)
 
-    assert config.openai_kwargs() == {
+    kwargs = config.openai_kwargs()
+    kwargs.pop("http_client").close()
+    assert kwargs == {
         "base_url": "https://api.example.test/v1",
         "api_key": api_key,
-        "default_headers": {
-            "Accept": "application/json, text/event-stream",
-        },
     }
     assert config.litellm_kwargs() == {
         "api_base": "https://api.example.test/v1",
@@ -127,11 +128,10 @@ def test_static_kwargs_do_not_resolve_request_attribution(monkeypatch):
     )
 
     openai_kwargs = config.openai_kwargs()
+    openai_kwargs["http_client"].close()
     litellm_kwargs = config.litellm_kwargs()
 
-    assert openai_kwargs["default_headers"] == {
-        "Accept": "application/json, text/event-stream",
-    }
+    assert "default_headers" not in openai_kwargs
     # The model service answers a streamed call only to a client that accepts
     # an event stream, whichever client library sends it.
     assert litellm_kwargs["extra_headers"] == {
@@ -145,35 +145,72 @@ def test_langchain_kwargs_add_request_scoped_clients(monkeypatch):
         base_url="https://api.example.test/v1",
         api_key=api_key_provider,
     )
-    captured_providers = []
-
-    def sync_client(**kwargs):
-        captured_providers.append(kwargs["api_key_provider"])
-        return "sync-client"
-
-    def async_client(**kwargs):
-        captured_providers.append(kwargs["api_key_provider"])
-        return "async-client"
-
-    monkeypatch.setattr(
-        model_service_client,
-        "_aion_model_http_client",
-        lambda api_key_provider: sync_client(api_key_provider=api_key_provider),
-    )
-    monkeypatch.setattr(
-        model_service_client,
-        "_aion_model_async_http_client",
-        lambda api_key_provider: async_client(
-            api_key_provider=api_key_provider
-        ),
-    )
-
     kwargs = config.langchain_openai_kwargs()
-
     assert kwargs["api_key"] == "aion-runtime-token"
-    assert kwargs["http_client"] == "sync-client"
-    assert kwargs["http_async_client"] == "async-client"
-    assert captured_providers == [api_key_provider, api_key_provider]
+    assert isinstance(kwargs["http_client"], httpx.Client)
+    assert isinstance(kwargs["http_async_client"], httpx.AsyncClient)
+    kwargs["http_client"].close()
+    asyncio.run(kwargs["http_async_client"].aclose())
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["invoke", "ainvoke"])
+@pytest.mark.parametrize("configurable", [False, True], ids=["fixed", "configurable"])
+@pytest.mark.parametrize("failure", ["credentials", "attribution", "daemon", "unavailable"])
+async def test_langchain_retry_policy_preserves_callback_errors(monkeypatch, failure, configurable, asynchronous):
+    from openai import InternalServerError
+
+    from aion.core.exceptions import AionCredentialsNotConfiguredError, AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+    from aion.langgraph.authoring import models
+
+    credentials = AionCredentialsNotConfiguredError("Missing test credentials")
+    expected, token_count, request_count = {
+        "credentials": (AionCredentialsNotConfiguredError, 1, 0),
+        "attribution": (AionAuthenticationError, 1, 0),
+        "daemon": (AionDaemonIdentityRequired, 1, 1),
+        "unavailable": (InternalServerError, 3, 3),
+    }[failure]
+    attempts = 0
+    requests = []
+
+    def token():
+        nonlocal attempts
+        attempts += 1
+        if failure == "credentials":
+            raise credentials
+        return "current-token"
+
+    def respond(request):
+        requests.append(request)
+        if failure == "daemon":
+            return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+        return httpx.Response(503, headers={"retry-after-ms": "1"}, json={"error": {"message": "busy"}})
+
+    async def respond_async(_, request):
+        return respond(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: respond(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond_async)
+    runtime = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: runtime)
+    headers = {"Aion-Usage-Attribution": "other"} if failure == "attribution" else {}
+    config = model_service_client.AionModelClientConfig("https://models.test/v1", token, default_headers=headers)
+    kwargs = config.langchain_openai_kwargs()
+    monkeypatch.setattr(models, "aion_openai_config", lambda: SimpleNamespace(langchain_openai_kwargs=kwargs.copy))
+    with kwargs["http_client"]:
+        async with kwargs["http_async_client"]:
+            if configurable:
+                model = models.aion_chat_model("gpt-test", configurable_fields=["model"], max_retries=2)
+            else:
+                model = models.aion_chat_openai("gpt-test", max_retries=2)
+            with pytest.raises(expected) as caught:
+                if asynchronous:
+                    await model.ainvoke("Hello")
+                else:
+                    model.invoke("Hello")
+    assert (attempts, len(requests)) == (token_count, request_count)
+    if failure == "credentials":
+        assert caught.value is credentials
 
 
 @pytest.mark.parametrize("key", ["Aion-Principal-Selector", "aion-principal-selector"])
@@ -222,7 +259,7 @@ def test_model_http_client_refreshes_credentials_and_scope_per_request(monkeypat
         "aion.api.callback_attribution.get_aion_runtime_context", lambda: next(contexts)
     )
     tokens = iter(["version-1", "version-2"])
-    with model_service_client._aion_model_http_client(lambda: next(tokens)) as client:
+    with model_service_client._aion_model_http_client(lambda: next(tokens), "https://api.example.test") as client:
         requests = [
             client.build_request("POST", "https://api.example.test/v1/chat/completions")
             for _ in range(2)
@@ -242,3 +279,189 @@ def test_graphql_model_principal_normalization_remains_lenient(caplog):
         "aion://agent/environment/env-id"
     ) is None
     assert "environment selector will not be sent" in caplog.text
+
+
+@pytest.mark.parametrize("async_client", [False, True])
+async def test_raw_client_scopes_each_send_and_translates_callback_errors(monkeypatch, async_client):
+    from openai import AsyncOpenAI, OpenAI
+    from aion.core.exceptions import AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+
+    current = ContextVar("test_carrier", default=None)
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", current.get)
+    seen = []
+    def handle(request):
+        seen.append((request.url.host, request.headers.get("Aion-Usage-Attribution"),
+                     request.headers.get("Authorization")))
+        if request.url.host == "elsewhere.test":
+            return httpx.Response(200, json={"data": []})
+        if current.get() is None:
+            return httpx.Response(403, json={"error": {"code": "daemon_identity_required"}})
+        return httpx.Response(307, headers={"Location": "https://elsewhere.test/models"})
+
+    async def handle_async(_, request):
+        await asyncio.sleep(0)
+        return handle(request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, req: handle(req))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "token")
+    def context(carrier):
+        return AionRuntimeContext(callback_attribution=ForwardedAttribution(carrier))
+
+    if async_client:
+        async with AsyncOpenAI(**config.async_openai_kwargs()) as client:
+            async def run(carrier):
+                current.set(context(carrier))
+                await client.models.list()
+            await asyncio.gather(run("first"), run("second"))
+            with pytest.raises(AionDaemonIdentityRequired):
+                await client.responses.create(model="m", input="test")
+    else:
+        with OpenAI(**config.openai_kwargs()) as client:
+            for carrier in ("first", "second"):
+                current.set(context(carrier))
+                client.models.list()
+            current.set(None)
+            with pytest.raises(AionDaemonIdentityRequired):
+                client.chat.completions.create(model="m", messages=[])
+    assert [row[1] for row in seen if row[0] == "model.test"] == ["first", "second", None]
+    assert [row for row in seen if row[0] == "elsewhere.test"] == [("elsewhere.test", None, None)] * 2
+
+
+async def test_custom_http_clients_allocate_no_other_pool(monkeypatch):
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    with httpx.Client() as sync:
+        async with httpx.AsyncClient() as asynchronous:
+            monkeypatch.setattr(model_service_client, "_aion_model_http_client", lambda *a: pytest.fail("unused pool"))
+            monkeypatch.setattr(model_service_client, "_aion_model_async_http_client", lambda *a: pytest.fail("unused pool"))
+            assert config.openai_kwargs(http_client=sync)["http_client"] is sync
+            assert config.async_openai_kwargs(http_client=asynchronous)["http_client"] is asynchronous
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("resource", ["chat", "responses"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_native_response_negotiation(monkeypatch, asynchronous, resource, stream):
+    import json
+    from openai import OpenAI, AsyncOpenAI
+    from aion.core.runtime.context import ForwardedAttribution
+
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda:
+                        AionRuntimeContext(callback_attribution=ForwardedAttribution("active")))
+    def handle(request):
+        body = json.loads(request.content)
+        assert request.headers["Authorization"] == "Bearer token"
+        assert request.headers["Aion-Usage-Attribution"] == "active"
+        wants_stream = "text/event-stream" in request.headers["Accept"] or body.get("stream", False)
+        if resource == "chat":
+            part = "delta" if wants_stream else "message"
+            payload = {"id": "id", "choices": [{"index": 0, part: {"role": "assistant", "content": "ok"}}]}
+        elif wants_stream:
+            payload = {"type": "response.output_text.delta", "delta": "ok"}
+        else:
+            payload = {"id": "id", "output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]}
+        if wants_stream:
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, text="data: "+json.dumps(payload)+"\n\n")
+        return httpx.Response(200, json=payload)
+    async def handle_async(_, request):
+        return handle(request)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _, request: handle(request))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle_async)
+    config = model_service_client.AionModelClientConfig("https://aion.test/v1", "token")
+    def call(client):
+        args = {"stream": True} if stream else {}
+        if resource == "chat":
+            return client.chat.completions.create(model="m", messages=[], **args)
+        return client.responses.create(model="m", input="hello", **args)
+    if asynchronous:
+        async with AsyncOpenAI(**config.async_openai_kwargs()) as client:
+            response = await call(client)
+            if stream:
+                response, = [item async for item in response]
+    else:
+        with OpenAI(**config.openai_kwargs()) as client:
+            response = call(client)
+            if stream:
+                response, = list(response)
+    if resource == "chat":
+        choice = response.choices[0]
+        assert (choice.delta if stream else choice.message).content == "ok"
+    else:
+        assert (response.delta if stream else response.output_text) == "ok"
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("custom", [False, True])
+async def test_attribution_conflict_stops_before_http(monkeypatch, asynchronous, custom):
+    from functools import partial
+    from openai import AsyncOpenAI, OpenAI
+    from aion.core.runtime.context import ForwardedAttribution
+
+    ctx = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: ctx)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    def forbidden(*args):
+        pytest.fail("A conflicting carrier reached HTTP")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbidden)
+    headers = {"Aion-Usage-Attribution": "different"}
+    if asynchronous:
+        hook = partial(model_service_client.aion_model_async_request_hook, base_url=config.base_url)
+        http = model_service_client.AsyncModelHttpClient(event_hooks={"request": [hook]}) if custom else None
+        async with AsyncOpenAI(**config.async_openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionAuthenticationError, match="conflicts") as failed:
+                await client.responses.create(input="test", model="m", extra_headers=headers)
+    else:
+        hook = partial(model_service_client.aion_model_request_hook, base_url=config.base_url)
+        http = model_service_client.ModelHttpClient(event_hooks={"request": [hook]}) if custom else None
+        with OpenAI(**config.openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionAuthenticationError, match="conflicts") as failed:
+                client.chat.completions.create(model="m", messages=[], extra_headers=headers)
+    assert failed.value.status_code is None
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.parametrize("compressed", [False, True])
+async def test_custom_transport_forwards_bearer_carrier_and_original_error(monkeypatch, asynchronous, compressed):
+    import gzip
+    import json
+    from functools import partial
+    from openai import AsyncOpenAI, OpenAI
+    from aion.api.callback_errors import async_callback_response_hook, callback_response_hook
+    from aion.core.exceptions import AionDaemonIdentityRequired
+    from aion.core.runtime.context import ForwardedAttribution
+
+    ctx = AionRuntimeContext(callback_attribution=ForwardedAttribution("current"))
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda: ctx)
+    requests = []
+    def serve(request):
+        requests.append(request)
+        payload = {"error": {"code": "daemon_identity_required"}}
+        if compressed:
+            return httpx.Response(403, headers={"content-type": "application/json", "content-encoding": "gzip"},
+                                  content=gzip.compress(json.dumps(payload).encode()))
+        return httpx.Response(403, json=payload)
+
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "key")
+    if asynchronous:
+        http = model_service_client.AsyncModelHttpClient(transport=httpx.MockTransport(serve), event_hooks={
+            "request": [partial(model_service_client.aion_model_async_request_hook, base_url=config.base_url)],
+            "response": [async_callback_response_hook],
+        })
+        async with AsyncOpenAI(**config.async_openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionDaemonIdentityRequired) as failed:
+                await client.responses.create(input="hello", model="m")
+    else:
+        http = model_service_client.ModelHttpClient(transport=httpx.MockTransport(serve), event_hooks={
+            "request": [partial(model_service_client.aion_model_request_hook, base_url=config.base_url)],
+            "response": [callback_response_hook],
+        })
+        with OpenAI(**config.openai_kwargs(http_client=http)) as client:
+            with pytest.raises(AionDaemonIdentityRequired) as failed:
+                client.chat.completions.create(model="m", messages=[])
+    assert failed.value.response.status_code == 403
+    assert failed.value.response.json() == {"error": {"code": "daemon_identity_required"}}
+    if compressed:
+        assert failed.value.response.headers["content-encoding"] == "gzip"
+    assert http.is_closed
+    assert [(r.headers["Authorization"], r.headers["Aion-Usage-Attribution"]) for r in requests] == [
+        ("Bearer key", "current")]

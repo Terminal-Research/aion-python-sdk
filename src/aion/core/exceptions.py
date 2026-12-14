@@ -42,7 +42,7 @@ can live.
 """
 
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypedDict, Unpack
 
 __all__ = [
     "AionError",
@@ -55,12 +55,21 @@ __all__ = [
     "AionCredentialsRejectedError",
     "AionTokenUnavailableError",
     "AionFileValidationError",
+    "AionTranscriptionFileError",
+    "AionMediaDownloadError",
+    "AionMediaStreamClosedError",
+    "AionSpeechStreamClosedError",
     "AionModelPrincipalError",
     "AionImageError",
+    "AionVideoWaitTimeout",
     "InvalidPrincipalError",
     "AionDaemonIdentityRequired",
     "ExtensionRejection",
     "ConversationUnavailableError",
+    "ModelFileError",
+    "ModelFileForbiddenError",
+    "ModelFileRemovedError",
+    "ModelFileTooLargeError",
     "ConversationFileError",
     "ConversationFileTooLargeError",
     "ConversationFileForbiddenError",
@@ -84,6 +93,14 @@ class AionError(Exception):
         sentence instead.
         """
         return None
+
+
+class AionVideoWaitTimeout(AionError, TimeoutError):
+    """Local waiting ended. Resume the existing job using polling_url."""
+
+    def __init__(self, polling_url: str) -> None:
+        self.polling_url = polling_url
+        super().__init__("Video wait timed out. Resume the job with its polling URL.")
 
 
 class AionImageError(AionError):
@@ -287,11 +304,59 @@ class AionDaemonIdentityRequired(ConfigurationError):
 
 
 class AionFileValidationError(AionError, ValueError):
-    """Invalid Files API arguments rejected before sending a request.
+    """Invalid file arguments rejected before sending a Files or model request.
 
     Also a ValueError so callers that already catch invalid argument errors
     continue to work while SDK-wide handlers can catch AionError.
     """
+
+
+class AionMediaDownloadError(AionError):
+    """A signed or protected media GET returned an HTTP error.
+
+    Attributes:
+        status_code: HTTP response status.
+        code: Aion error code when supplied.
+        message: Service explanation or a generic fallback.
+        retry_after: Raw Retry-After header, if present.
+    """
+
+    def __init__(self, status_code: int, code: str | None, message: str, retry_after: str | None) -> None:
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.retry_after = retry_after
+        super().__init__(f"Media download failed (HTTP {status_code}): {message}")
+
+
+class AionMediaStreamClosedError(AionError, RuntimeError):
+    """The media stream can only be read inside its context."""
+
+
+class AionSpeechStreamClosedError(AionMediaStreamClosedError):
+    """A read was attempted after leaving the speech synthesis context."""
+
+
+class AionTranscriptionFileError(AionError):
+    """Aion rejected the file reference supplied to transcription.
+
+    Attributes:
+        file_id: The requested file.
+        version_id: The requested version, or None for the latest version.
+        status_code: The HTTP response status.
+        code: The service's machine-readable code, when supplied.
+        message: The explanation returned by the service.
+    """
+
+    def __init__(self, file_id: str, version_id: str | None, status_code: int,
+                 code: str | None, message: str) -> None:
+        self.file_id = file_id
+        self.version_id = version_id
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        version = f" version {version_id}" if version_id else ""
+        super().__init__(f"Transcription file {file_id}{version} (HTTP {status_code}): {message}")
 
 
 class AionModelPrincipalError(AionAuthenticationError):
@@ -329,6 +394,69 @@ class ConversationUnavailableError(AionError):
     """
 
 
+class FileErrorDetails(TypedDict, total=False):
+    """Metadata reported by Files or supplied by the stored reference."""
+
+    file_id: str | None
+    version_id: str | None
+    status_code: int | None
+    code: str | None
+
+
+class ModelFileError(TaskFailedError):
+    """An attachment could not be sent. The public task reason is safe for the caller."""
+
+    public_reason = "An attachment could not be read. Please try again or provide a new copy."
+
+    def __init__(self, reason: str, *, label: str, media_type: str | None = None,
+                 **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(reason)
+        self.label = label
+        self.media_type = media_type
+        self.file_id = details.get("file_id")
+        self.version_id = details.get("version_id")
+        self.status_code = details.get("status_code")
+        self.code = details.get("code")
+
+    def __str__(self) -> str:
+        details = (("file", self.file_id), ("version", self.version_id), ("HTTP", self.status_code),
+                   ("code", self.code), ("media type", self.media_type))
+        description = ", ".join(f"{key} {value}" for key, value in details if value is not None)
+        return f"{self.reason} ({description})" if description else self.reason
+
+
+class ModelFileTooLargeError(ModelFileError):
+    """The attachment exceeds the SDK byte limit or a limit reported by a file service."""
+
+    public_reason = "An attachment is too large to send to the model. Please provide a smaller file."
+
+    def __init__(self, label: str, limit: int | None, *, media_type: str | None = None,
+                 **details: Unpack[FileErrorDetails]) -> None:
+        allowed = f"the {limit} bytes a model request may carry" if limit is not None else "the service limit"
+        super().__init__(f"File {label!r} is larger than {allowed}.", label=label, media_type=media_type, **details)
+        self.limit = limit
+
+
+class ModelFileForbiddenError(ModelFileError):
+    """Files denied access to an attachment for this sender."""
+
+    public_reason = "You do not have access to an attachment required for this request."
+
+    def __init__(self, label: str, *, media_type: str | None = None, **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(f"File {label!r} is not available to this sender. It could not be sent to the model.",
+                         label=label, media_type=media_type, **details)
+
+
+class ModelFileRemovedError(ModelFileError):
+    """An attachment or its selected version has expired or been removed."""
+
+    public_reason = "An attachment is no longer available. Please provide a new copy."
+
+    def __init__(self, label: str, *, media_type: str | None = None, **details: Unpack[FileErrorDetails]) -> None:
+        super().__init__(f"File {label!r} is no longer available. It could not be sent to the model.",
+                         label=label, media_type=media_type, **details)
+
+
 class ConversationFileError(AionError):
     """A file of the conversation could not be read.
 
@@ -347,9 +475,12 @@ class ConversationFileError(AionError):
             answered.
     """
 
-    def __init__(self, message: str, *, status_code: Optional[int] = None) -> None:
+    def __init__(self, message: str, **details: Unpack[FileErrorDetails]) -> None:
         super().__init__(message)
-        self.status_code = status_code
+        self.file_id = details.get("file_id")
+        self.version_id = details.get("version_id")
+        self.status_code = details.get("status_code")
+        self.code = details.get("code")
 
 
 class ConversationFileTooLargeError(ConversationFileError):
@@ -360,11 +491,12 @@ class ConversationFileTooLargeError(ConversationFileError):
 
     Args:
         label: How the message names the file.
-        max_bytes: The limit the read had.
+        max_bytes: The local byte limit, or None when the service reported its own limit.
     """
 
-    def __init__(self, label: str, max_bytes: int) -> None:
-        super().__init__(f"File {label!r} is larger than the {max_bytes} bytes this read allows.")
+    def __init__(self, label: str, max_bytes: int | None, **details: Unpack[FileErrorDetails]) -> None:
+        limit = f"the {max_bytes} bytes this read allows" if max_bytes is not None else "the service limit"
+        super().__init__(f"File {label!r} is larger than {limit}.", **details)
         self.max_bytes = max_bytes
 
 
@@ -379,9 +511,9 @@ class ConversationFileForbiddenError(ConversationFileError):
         media_type: The file's media type, when the part names one.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        super().__init__(f"{described} is not available to this sender.")
+        super().__init__(f"{described} is not available to this sender.", **details)
         self.media_type = media_type
 
 
@@ -403,9 +535,9 @@ class ConversationFileRemovedError(ConversationFileError):
         media_type: The file's media type, when the part names one.
     """
 
-    def __init__(self, label: str, media_type: Optional[str] = None) -> None:
+    def __init__(self, label: str, media_type: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
-        super().__init__(f"{described} is no longer available.")
+        super().__init__(f"{described} is no longer available.", **details)
         self.media_type = media_type
 
 
@@ -420,9 +552,9 @@ class ConversationFileUnavailableError(ConversationFileError):
     """
 
     def __init__(self, label: str, media_type: Optional[str] = None, *,
-                 direct_read: bool = False, reason: Optional[str] = None) -> None:
+                 direct_read: bool = False, reason: Optional[str] = None, **details: Unpack[FileErrorDetails]) -> None:
         described = f"File {label!r} ({media_type})" if media_type else f"File {label!r}"
         if reason is None:
             reason = "the storage service is unavailable" if direct_read else "no download link could be issued for it"
-        super().__init__(f"{described} cannot be read now: {reason}. Try again later.")
+        super().__init__(f"{described} cannot be read now: {reason}. Try again later.", **details)
         self.media_type = media_type

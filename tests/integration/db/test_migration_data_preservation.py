@@ -30,6 +30,7 @@ from aion.db.postgres.constants import (
 )
 from aion.db.postgres.migrations.env import config as alembic_config
 from aion.db.postgres.utils import convert_pg_url
+from aion.db.schema_names import search_path_option
 from aion.db.settings import db_settings
 
 
@@ -49,7 +50,7 @@ def _sync_engine():
         alembic_config.cmd_opts = SimpleNamespace()
     engine = create_engine(
         sync_url,
-        connect_args={"options": f"-csearch_path={AION_SCHEMA}"},
+        connect_args={"options": search_path_option(AION_SCHEMA)},
     )
     yield engine
     engine.dispose()

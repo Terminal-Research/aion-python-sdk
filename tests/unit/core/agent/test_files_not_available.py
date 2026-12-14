@@ -4,8 +4,7 @@ The storage service gives access to a stored file only on behalf of its
 owner, the usage attribution it was stored under. A conversation whose link
 for a file is refused raises ``ConversationFileForbiddenError`` from every
 read of the file, and the file's address is not fetched. The model helpers
-turn it into ``ModelFileForbiddenError``, which ``inline_files`` replaces
-with a note; any other failure to read a file still fails the turn.
+turn it into ``ModelFileForbiddenError`` and stop before the model call.
 """
 
 from __future__ import annotations
@@ -26,6 +25,10 @@ from aion.core.agent.testing import InMemoryConversation, use_conversation
 from aion.core.exceptions import (
     ConversationFileError,
     ConversationFileForbiddenError,
+    ConversationFileRemovedError,
+    ConversationFileUnavailableError,
+    ModelFileError,
+    ModelFileRemovedError,
     TaskFailedError,
 )
 from aion.core.runtime.context.conversation import Conversation
@@ -109,7 +112,7 @@ async def test_a_read_by_address_finds_the_part_and_is_refused(no_fetch) -> None
 
 
 class TestModelHelpers:
-    """A model helper reports the file as left out, not as one that could not be read."""
+    """A model helper reports the denied read."""
 
     async def test_a_read_by_the_stored_file(self) -> None:
         with use_conversation(_Refusing()), pytest.raises(ModelFileForbiddenError) as refused:
@@ -145,3 +148,64 @@ class TestModelHelpers:
 
         assert not isinstance(failed.value, ModelFileForbiddenError)
         assert failed.value.reason.endswith("It could not be sent to the model.")
+
+
+async def test_storage_size_failure_keeps_its_limit_and_diagnostics_across_model_reads() -> None:
+    from aion.core.a2a.file_contents import FileContents, keeping_file_contents
+    from aion.core.exceptions import ConversationFileTooLargeError, ModelFileTooLargeError
+
+    calls = []
+
+    class TooLarge(InMemoryConversation):
+        async def read_file(self, part, *, max_bytes=None):
+            calls.append(part)
+            raise ConversationFileTooLargeError("private.wav", None, status_code=413, code="payload_too_large")
+
+    with keeping_file_contents(FileContents()), use_conversation(TooLarge()):
+        for _ in range(2):
+            with pytest.raises(ModelFileTooLargeError) as failed:
+                await read_file_for_model(ADDRESS, name="private.wav", media_type="audio/wav", stored=REPORT)
+            error = failed.value
+            assert (error.limit, error.status_code, error.code) == (None, 413, "payload_too_large")
+            assert (error.file_id, error.version_id, error.media_type) == (REPORT.file_id, REPORT.version_id, "audio/wav")
+            assert "service limit" in error.reason and "private.wav" not in error.public_reason
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("failure, expected, reads", [
+    (ConversationFileRemovedError, ModelFileRemovedError, 1),
+    (ConversationFileUnavailableError, ModelFileError, 2),
+])
+async def test_model_file_error_keeps_the_resolved_media_type(failure, expected, reads) -> None:
+    from aion.core.a2a.file_contents import FileContents, keeping_file_contents
+
+    requests = []
+
+    class Failing(InMemoryConversation):
+        async def read_file(self, part, *, max_bytes=None):
+            requests.append(part.url)
+            raise failure(part.filename, part.media_type)
+
+    conversation = Failing()
+    conversation.add_task(artifacts=[Artifact(artifact_id="report", parts=[_stored_part()])])
+    with keeping_file_contents(FileContents()), use_conversation(conversation):
+        for _ in range(2):
+            with pytest.raises(expected) as caught:
+                await read_file_for_model(ADDRESS)
+            assert caught.value.media_type == "application/pdf"
+        assert len(requests) == reads
+        with pytest.raises(expected) as explicit:
+            await read_file_for_model(ADDRESS, media_type="application/octet-stream")
+        assert explicit.value.media_type == "application/octet-stream"
+
+
+def test_unplaced_document_has_a_caller_safe_task_reason() -> None:
+    from aion.core.agent.model_files import HeldDocuments
+    from aion.server.agent.execution.request_executor import public_reason_of
+
+    held = HeldDocuments()
+    held.hold(b"document", mime_type="application/pdf", name="private.pdf")
+    with pytest.raises(ModelFileError) as failed:
+        held.place([{"role": "user", "content": "text only"}])
+    assert (failed.value.label, failed.value.media_type) == ("private.pdf", "application/pdf")
+    assert "private.pdf" not in public_reason_of(failed.value)
