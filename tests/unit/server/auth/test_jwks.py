@@ -212,6 +212,8 @@ async def test_a_changed_set_is_logged_and_an_unchanged_one_is_not(caplog) -> No
     control_plane = ControlPlane()
     source = control_plane.key_source(clock)
     await source.load()
+    # The first load logs too when an earlier test left the logger at INFO.
+    caplog.clear()
 
     with caplog.at_level(logging.INFO, logger="aion.server.auth.jwks"):
         await source.refresh()
