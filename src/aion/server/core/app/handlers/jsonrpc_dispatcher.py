@@ -5,7 +5,8 @@ from collections.abc import AsyncGenerator
 from typing import Any, override
 
 from a2a.server.context import ServerCallContext
-from a2a.server.jsonrpc_models import JSONParseError
+from a2a.server.jsonrpc_models import InternalError as JSONRPCInternalError
+from a2a.server.jsonrpc_models import JSONParseError, JSONRPCError
 from a2a.server.request_handlers import prepare_response_object
 from a2a.server.routes.jsonrpc_dispatcher import JsonRpcDispatcher
 from a2a.server.request_handlers.response_helpers import build_error_response
@@ -29,6 +30,7 @@ from sse_starlette.sse import EventSourceResponse
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from .internal_errors import answered_unexpected_error, unexpected_errors_as_internal
 from .jsonrpc_v03_adapter import AionJSONRPC03Adapter
 from .request_handler import AionRequestHandler
 from .sse import SSE_LINE_SEPARATOR
@@ -96,6 +98,10 @@ class AionJsonRpcDispatcher(JsonRpcDispatcher):
     - **state**, checked on every request: is that descriptor enabled,
       available, and are the extensions it requires in the same position?
       A deployment can change any of these while the process runs.
+
+    Every method, standard or extension, answers an exception the server did
+    not plan for with a bare ``Internal error``, in a plain response and in a
+    stream; the exception goes to the log (see ``internal_errors``).
     """
     request_handler: AionRequestHandler
 
@@ -191,6 +197,35 @@ class AionJsonRpcDispatcher(JsonRpcDispatcher):
         return results()
 
     @override
+    def _generate_error_response(
+        self,
+        request_id: str | int | None,
+        error: Exception | JSONRPCError | A2AError,
+    ) -> JSONResponse:
+        """Render an error response, without the text of an unexpected exception.
+
+        a2a-sdk answers an exception that is neither an A2A nor a JSON-RPC
+        error with ``InternalError(message=str(e))``, built in the ``except``
+        clause that caught it and already logged there with its traceback.
+        That answer, and such an exception passed here as it is, become a
+        bare ``InternalError``. Errors raised for the client are rendered as
+        a2a-sdk renders them.
+
+        Args:
+            request_id: JSON-RPC correlation ID.
+            error: The error to render.
+
+        Returns:
+            The JSON-RPC error response.
+        """
+        if not isinstance(error, A2AError | JSONRPCError):
+            logger.error('Unexpected error answered as Internal error', exc_info=error)
+            error = InternalError()
+        elif isinstance(error, InternalError | JSONRPCInternalError) and answered_unexpected_error():
+            error = InternalError()
+        return super()._generate_error_response(request_id, error)
+
+    @override
     def _create_response(
         self,
         context: ServerCallContext,
@@ -198,7 +233,9 @@ class AionJsonRpcDispatcher(JsonRpcDispatcher):
     ) -> Response:
         """Create a response with tunnel-safe SSE event delimiters.
 
-        The events are separated with ``SSE_LINE_SEPARATOR``.
+        The events are separated with ``SSE_LINE_SEPARATOR``. A stream that
+        fails with an unexpected exception ends with a bare ``Internal error``
+        event, and the exception is logged.
 
         Args:
             context: Server context associated with the JSON-RPC request.
@@ -207,6 +244,13 @@ class AionJsonRpcDispatcher(JsonRpcDispatcher):
         Returns:
             JSON or SSE response created by the upstream A2A dispatcher.
         """
+        if isinstance(handler_result, AsyncGenerator):
+            request_id = context.state.get('request_id')
+            handler_result = unexpected_errors_as_internal(
+                handler_result,
+                log_message='Unhandled error during JSON-RPC SSE stream',
+                error_event=lambda error: build_error_response(request_id, error),
+            )
         response = super()._create_response(context, handler_result)
         parameters = ResponseServiceParameters.from_context(context)
         if parameters.activated_extensions:

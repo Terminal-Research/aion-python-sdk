@@ -525,6 +525,15 @@ this section says otherwise.
   `SendStreamingMessage` receives the refusal as the error event of the
   stream it opened. Push notifications, `SendMessage` and `GetTask` work as
   for any agent.
+- **An error the server did not plan for** - the database refusing the
+  connection, a bug - answers `-32603` with `Internal error` and the
+  standard `google.rpc.ErrorInfo` detail (`reason` `INTERNAL_ERROR`),
+  without the exception's text: no database address, SQL or parameters
+  reach the client. This holds for every method, A2A 1.0 and 0.3 and the
+  Context extension's, in a plain response and as the last event of a
+  stream. The exception goes to the server log as an ERROR record with its
+  traceback. A2A errors (`TaskNotFoundError` and the others) keep their
+  text, and so does an `InternalError` raised with a message of its own.
 - **`message/send`** always answers with a `Task`, never a bare `Message`,
   and every stream - `SendStreamingMessage` and `SubscribeToTask` alike -
   closes with the stored `Task`, where a2a-sdk may close one with the last
