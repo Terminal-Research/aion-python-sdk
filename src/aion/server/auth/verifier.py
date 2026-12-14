@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import re
+import time
 from enum import Enum
 from typing import Any, Optional
 
@@ -50,6 +52,9 @@ CLOCK_SKEW_LEEWAY_SECONDS = 30
 
 _HEADER_PARAMETERS = frozenset({"alg", "typ", "kid"})
 """The only JOSE header parameters a token may carry; ``jku``, ``x5u``, ``jwk``, ``crit`` and ``zip`` among the refused."""
+
+_THUMBPRINT = re.compile(r"[A-Za-z0-9_-]{43}")
+"""The form of an RFC 7638 SHA-256 thumbprint, the only ``kid`` a key Aion publishes is kept under."""
 
 _GATEWAY_CLAIMS = ("owner_agent_identity_id", "edge_agent_environment_id", "terminal_agent_environment_id")
 
@@ -137,9 +142,18 @@ class TokenVerifier:
     Both need ``iss`` = ``issuer``, ``contract_version`` = 1, a canonical
     ``sub``, a known ``assurance``, and integer ``iat`` = ``nbf`` with ``exp``
     exactly one lifetime later. Only ``alg``, ``typ`` and ``kid`` may appear in
-    the header, and no claim twice. The ``kid`` has to name a loaded key: an
-    unknown one is refused without fetching. Times are checked with
+    the header, and no claim twice. Times are checked with
     ``CLOCK_SKEW_LEEWAY_SECONDS`` of tolerance and nothing else is.
+
+    The ``kid`` names the key. A loaded one verifies at once. For any other
+    the key set is fetched again (``JwksKeySource.refresh``), which is how a
+    key Aion has moved to is picked up; the request waits for that fetch
+    instead of being refused. Before waiting, the token has to be one that key
+    could make valid: a ``kid`` in thumbprint form and, read without the
+    signature, this server's ``iss`` and ``aud`` and an ``exp`` that has not
+    passed. Anything else is refused without a fetch, so made-up tokens cost
+    the server no request to Aion; ones that pass are held to one fetch every
+    ``REFETCH_INTERVAL_SECONDS``.
 
     ``trust_application_users`` says whether a request without an Aion token
     may still be served as the user the application's own authentication
@@ -179,7 +193,8 @@ class TokenVerifier:
 
         Raises:
             InvalidTokenError: The token does not verify.
-            KeysUnavailableError: No key is loaded to verify it with.
+            KeysUnavailableError: No key is loaded to verify it with, or the key
+                set could not be fetched to look its key up.
         """
         if len(token.encode("utf-8")) > MAX_TOKEN_BYTES:
             raise InvalidTokenError(f"the bearer token is longer than {MAX_TOKEN_BYTES} bytes")
@@ -205,15 +220,47 @@ class TokenVerifier:
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise InvalidTokenError("the bearer token has no 'kid' header")
+        _check_claim_types(unverified_claims)
         key = await self.keys.key_for(kid)
         if key is None:
-            if not self.keys.available:
-                raise KeysUnavailableError("the verification keys are not available yet")
-            raise InvalidTokenError("the bearer token is signed with an unknown key")
+            key = await self._refreshed_key(kid, unverified_claims, audience=audience)
 
-        _check_claim_types(unverified_claims)
         claims = _decode(token, unverified_claims, key=key.key, audience=audience, issuer=self.issuer)
         return _caller(claims, credential=credential)
+
+
+    async def _refreshed_key(self, kid: str, unverified_claims: dict[str, Any], *, audience: str) -> Any:
+        """The key ``kid`` names after the key set is fetched again, for a token that key could make valid."""
+        if not self.keys.available:
+            raise KeysUnavailableError("the verification keys are not available yet")
+        _check_before_fetch(kid, unverified_claims, audience=audience, issuer=self.issuer)
+        if not await self.keys.refresh():
+            raise KeysUnavailableError("the verification keys could not be fetched to look up the token's key")
+        key = await self.keys.key_for(kid)
+        if key is None:
+            raise InvalidTokenError("the bearer token is signed with an unknown key")
+        return key
+
+
+def _check_before_fetch(kid: str, claims: dict[str, Any], *, audience: str, issuer: str) -> None:
+    """Refuse a token no key Aion publishes could make valid, before fetching the keys for it.
+
+    Nothing here is verified, so passing proves nothing: a forger can copy
+    ``iss`` and ``aud`` from any real token. It only keeps tokens that would be
+    refused anyway - malformed, misaddressed, expired - from costing a fetch,
+    and refuses each with the reason the full check would give.
+    """
+    if not _THUMBPRINT.fullmatch(kid):
+        raise InvalidTokenError("the bearer token is signed with an unknown key")
+    for name in ("iss", "aud", "exp"):
+        if name not in claims:
+            raise InvalidTokenError(f"the bearer token has no '{name}' claim")
+    if claims["iss"] != issuer:
+        raise _wrong_issuer(claims, issuer)
+    if claims["aud"] != audience:
+        raise _wrong_audience(claims, audience)
+    if claims["exp"] <= time.time() - CLOCK_SKEW_LEEWAY_SECONDS:
+        raise InvalidTokenError("the bearer token has expired")
 
 
 def _unverified_parts(token: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -311,18 +358,9 @@ def _decode(token: str, unverified_claims: dict[str, Any], *, key: Any, audience
     except jwt.MissingRequiredClaimError as error:
         raise InvalidTokenError(f"the bearer token has no '{error.claim}' claim") from None
     except jwt.InvalidAudienceError:
-        raise InvalidTokenError(
-            "the bearer token is not addressed to this server",
-            detail=f"token aud {unverified_claims.get('aud')!r}, this server expects {audience!r}",
-        ) from None
+        raise _wrong_audience(unverified_claims, audience) from None
     except jwt.InvalidIssuerError:
-        raise InvalidTokenError(
-            "the bearer token has an unexpected issuer",
-            detail=(
-                f"token iss {unverified_claims.get('iss')!r}, "
-                f"this server expects {issuer!r} (AION_API_CLIENT_AUTH_ISSUER)"
-            ),
-        ) from None
+        raise _wrong_issuer(unverified_claims, issuer) from None
     except jwt.InvalidSignatureError:
         raise InvalidTokenError("the bearer token does not verify") from None
     except jwt.DecodeError:
@@ -330,6 +368,23 @@ def _decode(token: str, unverified_claims: dict[str, Any], *, key: Any, audience
     except jwt.PyJWTError:
         raise InvalidTokenError("the bearer token does not verify") from None
     return claims
+
+
+def _wrong_audience(unverified_claims: dict[str, Any], audience: str) -> InvalidTokenError:
+    return InvalidTokenError(
+        "the bearer token is not addressed to this server",
+        detail=f"token aud {unverified_claims.get('aud')!r}, this server expects {audience!r}",
+    )
+
+
+def _wrong_issuer(unverified_claims: dict[str, Any], issuer: str) -> InvalidTokenError:
+    return InvalidTokenError(
+        "the bearer token has an unexpected issuer",
+        detail=(
+            f"token iss {unverified_claims.get('iss')!r}, "
+            f"this server expects {issuer!r} (AION_API_CLIENT_AUTH_ISSUER)"
+        ),
+    )
 
 
 def _caller(claims: dict[str, Any], *, credential: CredentialKind) -> AuthenticatedCaller:

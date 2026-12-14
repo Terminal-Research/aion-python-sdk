@@ -25,7 +25,7 @@ from tests.support.aion_tokens import (
     SigningKey,
     subject,
 )
-from tests.unit.support.tokens import AION_KEY, ControlPlane, hosted_verifier, session_verifier, verifier
+from tests.unit.support.tokens import AION_KEY, Clock, ControlPlane, hosted_verifier, session_verifier, verifier
 
 USER_ID = "7a9e2b1c-1111-4d2e-8f3a-6b5c4d3e2f10"
 SESSION_ID = "f9d7daea-df95-4111-8533-5d6f043edaf9"
@@ -339,6 +339,93 @@ async def test_a_token_the_mode_refuses_costs_no_key_lookup() -> None:
         await built.verify(AION_KEY.session_token())
 
     assert control_plane.requests == 0
+
+
+async def _moved_to_new_key() -> tuple[ControlPlane, Clock, SigningKey, object]:
+    """A verifier that loaded ``AION_KEY``, after Aion moved to another key and published only that."""
+    control_plane, clock = ControlPlane(), Clock()
+    built = verifier(control_plane, clock=clock)
+    await built.load()
+    moved_to = SigningKey()
+    control_plane.document = moved_to.jwks()
+    return control_plane, clock, moved_to, built
+
+
+@pytest.mark.parametrize("kind", ["invocation", "session"])
+async def test_a_token_of_the_key_aion_moved_to_verifies_after_one_fetch(kind) -> None:
+    control_plane, clock, moved_to, built = await _moved_to_new_key()
+    token = moved_to.invocation_token() if kind == "invocation" else moved_to.session_token()
+
+    await built.verify(token)
+    await built.verify(token)
+
+    assert control_plane.requests == 2
+
+
+async def test_a_token_of_the_new_key_right_after_a_fetch_waits_and_verifies() -> None:
+    control_plane, clock, moved_to, built = await _moved_to_new_key()
+    clock.advance(1)
+
+    await built.verify(moved_to.invocation_token())
+
+    assert clock.slept == [4.0]
+
+
+async def test_a_token_of_a_key_aion_no_longer_publishes_is_refused() -> None:
+    control_plane, clock, moved_to, built = await _moved_to_new_key()
+    await built.verify(moved_to.invocation_token())
+
+    with pytest.raises(InvalidTokenError, match="unknown key"):
+        await built.verify(AION_KEY.invocation_token())
+
+
+@pytest.mark.parametrize(
+    ("token", "reason"),
+    [
+        (lambda key, now: key.invocation_token(headers={"kid": "made-up"}), "unknown key"),
+        (lambda key, now: key.invocation_token(iss="someone-else"), "issuer"),
+        (lambda key, now: key.invocation_token(audience="another-client"), "not addressed"),
+        (lambda key, now: key.session_token(aud="another-audience"), "not addressed"),
+        (lambda key, now: key.invocation_token(issued_at=now - 3600 - 31), "expired"),
+        (lambda key, now: key.invocation_token(exp=None), "'exp'"),
+        (lambda key, now: key.invocation_token(iss=None), "'iss'"),
+        (lambda key, now: key.invocation_token(audience=None), "'aud'"),
+    ],
+    ids=["kid-not-a-thumbprint", "other-issuer", "other-audience", "other-session-audience", "expired", "no-exp",
+         "no-iss", "no-aud"],
+)
+async def test_a_token_no_published_key_could_make_valid_is_refused_without_a_fetch(token, reason) -> None:
+    control_plane, clock = ControlPlane(), Clock()
+    built = verifier(control_plane, clock=clock)
+    await built.load()
+
+    with pytest.raises(InvalidTokenError, match=reason):
+        await built.verify(token(SigningKey(), int(time.time())))
+
+    assert control_plane.requests == 1
+
+
+async def test_a_forged_token_with_believable_claims_costs_one_fetch_per_interval() -> None:
+    control_plane, clock = ControlPlane(), Clock()
+    built = verifier(control_plane, clock=clock)
+    await built.load()
+
+    for _ in range(10):
+        with pytest.raises(InvalidTokenError, match="unknown key"):
+            await built.verify(SigningKey().invocation_token())
+
+    assert control_plane.requests == 11
+    assert sum(clock.slept) >= 10 * 5.0
+
+
+async def test_a_new_key_that_cannot_be_fetched_is_not_a_refusal() -> None:
+    """The token could not be checked, so it is neither accepted nor declared invalid."""
+    control_plane, clock, moved_to, built = await _moved_to_new_key()
+    control_plane.failing = True
+
+    with pytest.raises(KeysUnavailableError, match="could not be fetched"):
+        await built.verify(moved_to.invocation_token())
+    await built.verify(AION_KEY.invocation_token())
 
 
 async def test_a_misaddressed_token_names_both_audiences_for_the_server_log() -> None:
