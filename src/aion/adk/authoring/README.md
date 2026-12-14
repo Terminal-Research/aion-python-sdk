@@ -33,15 +33,7 @@ from the turn's Aion runtime context. A function suits a model the deployment
 selects in the environment's configuration, which is known only once a turn
 arrives.
 
-Aion's model service answers every request with a stream, a request that asks
-for none included, which LiteLLM cannot read as the answer to such a request.
-The model `aion_lite_llm` builds streams every request: a run with
-`StreamingMode.SSE`, as the server runs an agent that streams, gets the chunks
-as they come, and a request without a stream - a run without SSE, as the
-server runs an agent whose `capabilities.streaming` is false, the agent behind
-an `AgentTool`, which ADK always runs without one - gets the response the
-chunks make. Any other client of the service, LiteLLM called directly included, has
-to ask for a stream.
+The Aion LiteLLM wrapper asks for a stream. ADK receives chunks in SSE mode and an assembled response otherwise.
 
 Every request also skips LiteLLM's MCP gateway. LiteLLM imports the gateway
 for any request with tools, and since LiteLLM 1.103 that import needs an `mcp`
@@ -115,3 +107,7 @@ The current request is the turn's Aion runtime context. The toolset finds it
 on the invocation behind the `readonly_context` ADK passes, where the server
 keeps it, and otherwise takes the context of the turn running in this task;
 `context_provider` replaces that lookup for an agent that keeps it elsewhere.
+
+The Model Service adapter sends inline audio as a chat audio part. It matches audio MIME types case-insensitively
+and preserves the encoded recording. LiteLlm forwards audio in function responses on ADK 2.7 and later.
+On ADK 1.x, use a user message or an explicit artifact.

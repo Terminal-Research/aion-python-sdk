@@ -5,8 +5,35 @@
 ### ⚠ BREAKING CHANGES
 
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
+* **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request.
 
 ### Features
+
+* **core:** open speech and video links as single-pass streams with shared HTTP errors
+
+* **core:** poll a video by receipt or URL with optional bounded waiting
+
+* **core:** build video frames and references from file IDs and conversation images
+
+* **core:** type video rates, routing preferences and completed clips
+
+* **core:** submit and track video generations and stream protected or shared media downloads
+
+* **core:** request speech download links and handle direct audio in the same call
+
+* **core:** read the remaining bytes of a sync or async speech response
+
+* **core:** select whole or streaming chat and Responses results with the native client
+
+* **adk:** normalize inline recordings for audio-capable chat models
+
+* **langgraph:** send canonical audio formats in chat messages
+
+* **files:** transcribe conversation recordings and report versioned file errors
+
+* **core:** build chat audio parts from recording bytes and MIME types
+
+* **core:** attach current attribution to sync and async OpenAI clients at send time
 
 * **core:** validate agent registration documents with the generated GraphQL client
 * **core:** expose the allowed caller types for each SDK GraphQL operation
@@ -46,6 +73,18 @@
 * **langgraph:** call the handler of `create_event_router` that was passed for the event's kind even when another handler has the same function name, as closures made by one factory or lambdas do; the last of them answered every such event. A `functools.partial` or an object with `__call__`, sync or async, is accepted as a handler; it failed the graph's build
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part
 * **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error
+* **core:** accept fractional progress in video job status
+* **server:** select the configured PostgreSQL schema through Supabase's session pooler
+* **core:** forward explicit speech streaming requests and preserve provider throttling errors
+* **core:** allow longer pauses in signed media streams and support per-download timeouts
+* **core:** preserve media download errors and let callers handle retryable conflicts
+* **core:** redact signed media links from download errors and HTTP request logs
+* **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
+* **langgraph:** propagate Aion callback failures once when model retries are enabled
+* **core:** preserve the original callback error for compressed Model Service responses
+* **core:** surface callback configuration errors once on older OpenAI clients
+* **files:** preserve file service size errors and keep attachment details private in failed tasks
+* **files:** retain the conversation media type in model file errors
 
 ### Miscellaneous Chores
 

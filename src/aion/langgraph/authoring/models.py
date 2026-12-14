@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal, Optional, Union, overload
 
 from aion.api import aion_openai_config
@@ -121,11 +120,8 @@ def aion_chat_model(
 def _file_inlining_chat_openai(chat_openai: Optional[type] = None) -> type:
     """``ChatOpenAI`` - or the ``chat_openai`` class given - that sends the files of its messages by their content.
 
-    Every call replaces the file blocks that carry an address with the file's
-    content before the request is built (``aion.langgraph.authoring.files``),
-    and leaves out, with a note in its place, a file the model refuses
-    (``aion.core.agent.left_out_files``). Built on first use, so that
-    importing this module does not need ``langchain-openai``.
+    Prepare a copy of the messages before the single model call. File and
+    provider errors reach the caller with the original history intact.
     """
     if chat_openai is None:
         try:
@@ -141,32 +137,10 @@ def _file_inlining_chat_openai(chat_openai: Optional[type] = None) -> type:
 
     from langchain_core.language_models.chat_models import agenerate_from_stream, generate_from_stream
 
-    from aion.core.agent.left_out_files import RefusedFileSearch, is_known_refused
-    from aion.langgraph.authoring.files import check_request, leave_out, prepare_request, prepare_request_sync
+    from aion.langgraph.authoring.files import inline_files, inline_files_sync
 
     class AionChatOpenAI(chat_openai):
-        """``ChatOpenAI`` behind Aion's model service; files go to the model by their content.
-
-        A call whose model refuses a file of its messages is made again
-        without that file, a note in its place, and later calls leave the
-        file out from the start; the caller sees one call
-        (``RefusedFileSearch``). Only the try that goes through reaches the
-        call's callbacks: the others fail before their first chunk, and a
-        request that checks one file alone is made without callbacks.
-
-        Every model request uses a stream and sets ``Accept: text/event-stream``,
-        even when the caller supplies another value. A call without a stream
-        (``invoke`` outside a run that streams the graph's messages, or a model
-        with ``disable_streaming``) reads the stream to its end and returns one
-        answer (``_generate_from_stream``). Its callbacks see the assembled answer.
-
-        A call without ``await`` belongs in synchronous code, which LangGraph
-        runs in a worker thread. Made on the turn's event loop - ``invoke``
-        inside an ``async def`` node - it holds every turn of the server
-        until the model answers, and the first such call logs a warning; a
-        message with a file to read fails the task at once
-        (``inline_files_sync``).
-        """
+        """Stream each complete request and assemble a whole answer for invoke."""
 
         def _get_request_payload(self, input_, *, stop=None, **kwargs):
             payload = super()._get_request_payload(input_, stop=stop, **kwargs)
@@ -179,133 +153,28 @@ def _file_inlining_chat_openai(chat_openai: Optional[type] = None) -> type:
             return payload
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-            if _inner_call.get():
-                return self._generate_from_stream(messages, stop, **kwargs)
-            _warn_on_the_turns_event_loop()
-            messages, files = prepare_request_sync(messages, unread=self._refused_before)
-            search = RefusedFileSearch(self.model_name, [file.file for file in files])
-            while True:
-                token = _inner_call.set(True)
-                try:
-                    return_value = self._generate_from_stream(leave_out(messages, files, search.left_out), stop, **kwargs)
-                except Exception as error:
-                    failure = error
-                else:
-                    search.succeeded()
-                    return return_value
-                finally:
-                    _inner_call.reset(token)
-                for suspect in search.failed(failure):
-                    search.checked(suspect, self._check_alone(_block_of(files, suspect)))
-
-        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
-            if _inner_call.get():
-                yield from super()._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
-                return
-            _warn_on_the_turns_event_loop()
-            messages, files = prepare_request_sync(messages, unread=self._refused_before)
-            search = RefusedFileSearch(self.model_name, [file.file for file in files])
-            while True:
-                chunks = super()._stream(
-                    leave_out(messages, files, search.left_out), stop=stop, run_manager=run_manager, **kwargs
-                )
-                try:
-                    first = next(chunks, _NOTHING)
-                except Exception as error:
-                    failure = error
-                else:
-                    break
-                for suspect in search.failed(failure):
-                    search.checked(suspect, self._check_alone(_block_of(files, suspect)))
-            search.succeeded()
-            if first is not _NOTHING:
-                yield first
-                yield from chunks
+            return generate_from_stream(self._stream(messages, stop=stop, **kwargs))
 
         async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
-            if _inner_call.get():
-                return await self._agenerate_from_stream(messages, stop, **kwargs)
-            messages, files = await prepare_request(messages, unread=self._refused_before)
-            search = RefusedFileSearch(self.model_name, [file.file for file in files])
-            while True:
-                token = _inner_call.set(True)
-                try:
-                    return_value = await self._agenerate_from_stream(
-                        leave_out(messages, files, search.left_out), stop, **kwargs
-                    )
-                except Exception as error:
-                    failure = error
-                else:
-                    search.succeeded()
-                    return return_value
-                finally:
-                    _inner_call.reset(token)
-                for suspect in search.failed(failure):
-                    search.checked(suspect, await self._acheck_alone(_block_of(files, suspect)))
+            return await agenerate_from_stream(self._astream(messages, stop=stop, **kwargs))
+
+        def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+            _warn_on_the_turns_event_loop()
+            prepared = inline_files_sync(messages)
+            try:
+                yield from super()._stream(prepared, stop=stop, run_manager=run_manager, **kwargs)
+            except Exception as error:
+                reraise_callback_error(error)
+                raise
 
         async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
-            if _inner_call.get():
-                async for chunk in super()._astream(messages, stop=stop, run_manager=run_manager, **kwargs):
-                    yield chunk
-                return
-            messages, files = await prepare_request(messages, unread=self._refused_before)
-            search = RefusedFileSearch(self.model_name, [file.file for file in files])
-            while True:
-                chunks = super()._astream(
-                    leave_out(messages, files, search.left_out), stop=stop, run_manager=run_manager, **kwargs
-                )
-                try:
-                    first = await anext(chunks, _NOTHING)
-                except Exception as error:
-                    failure = error
-                else:
-                    break
-                for suspect in search.failed(failure):
-                    search.checked(suspect, await self._acheck_alone(_block_of(files, suspect)))
-            search.succeeded()
-            if first is not _NOTHING:
-                yield first
-                async for chunk in chunks:
-                    yield chunk
-
-        def _generate_from_stream(self, messages, stop, **kwargs):
-            """The answer to a call without a stream, read from a streamed request."""
-            return generate_from_stream(super()._stream(messages, stop=stop, **kwargs))
-
-        async def _agenerate_from_stream(self, messages, stop, **kwargs):
-            """The answer to a call without a stream, read from a streamed request."""
-            return await agenerate_from_stream(super()._astream(messages, stop=stop, **kwargs))
-
-        def _refused_before(self, stored):
-            """Whether this model refused the stored file before: it is left out without being read."""
-            return is_known_refused(self.model_name, stored)
-
-        def _check_alone(self, block):
-            """How a request with ``block`` alone failed, or None when the model took it.
-
-            The request is streamed and read to its end, as every request.
-            """
-            token = _inner_call.set(True)
+            prepared = await inline_files(messages)
             try:
-                for _ in super()._stream(check_request(block)):
-                    pass
+                async for chunk in super()._astream(prepared, stop=stop, run_manager=run_manager, **kwargs):
+                    yield chunk
             except Exception as error:
-                return error
-            finally:
-                _inner_call.reset(token)
-            return None
-
-        async def _acheck_alone(self, block):
-            """How a request with ``block`` alone failed, or None when the model took it; streamed, as ``_check_alone``."""
-            token = _inner_call.set(True)
-            try:
-                async for _ in super()._astream(check_request(block)):
-                    pass
-            except Exception as error:
-                return error
-            finally:
-                _inner_call.reset(token)
-            return None
+                reraise_callback_error(error)
+                raise
 
     _file_inlining_classes[chat_openai] = AionChatOpenAI
     return AionChatOpenAI
@@ -324,24 +193,6 @@ def _warn_on_the_turns_event_loop() -> None:
         "A model was called with invoke() or stream() on the turn's event loop: every turn of this server waits "
         "until it answers. Call ainvoke() or astream() in an async node, or call the model from a synchronous node."
     )
-
-
-def _block_of(files, suspect):
-    """The file block of ``files`` that carries the file ``suspect`` is."""
-    return next(file for file in files if file.file.key == suspect.key)
-
-
-_inner_call: ContextVar[bool] = ContextVar("aion_chat_openai_inner_call", default=False)
-"""Set while ``AionChatOpenAI`` calls the class under it.
-
-A model class may answer one of these methods with another one - LangChain's
-``BaseChatModel._agenerate`` runs the model's ``_generate`` in a worker
-thread - which reaches the subclass again; that call takes the messages as
-they are.
-"""
-
-_NOTHING = object()
-"""What a stream that ended without a chunk gives as its first one."""
 
 
 _file_inlining_classes: dict[type, type] = {}

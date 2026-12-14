@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 import asyncio
 import json
 from types import ModuleType
@@ -46,6 +47,7 @@ def test_aion_lite_llm_configures_google_adk_litellm(monkeypatch):
     monkeypatch.setitem(sys.modules, "google.adk.models.lite_llm", lite_llm)
     monkeypatch.setattr(models, "aion_openai_config", lambda: FakeConfig())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "fresh-jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="fresh-jwt"))
     monkeypatch.setattr(
         models,
         "aion_model_request_headers",
@@ -179,6 +181,7 @@ def test_lite_llm_client_allows_deployment_initiated_work(monkeypatch):
     calls = _fake_adk_modules(monkeypatch)
     monkeypatch.setattr(models, "aion_openai_config", lambda: FakeConfig())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "fresh-jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="fresh-jwt"))
     monkeypatch.setattr(
         "aion.api.callback_attribution.get_aion_runtime_context", lambda: None
     )
@@ -203,6 +206,7 @@ def test_every_request_skips_litellms_mcp_gateway(monkeypatch, stream):
     calls = _fake_adk_modules(monkeypatch)
     monkeypatch.setattr(models, "aion_openai_config", lambda: FakeConfig())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "fresh-jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="fresh-jwt"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda existing=None: {})
     client = aion_lite_llm("model-id").kwargs["llm_client"]
     tools = [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
@@ -224,6 +228,7 @@ def test_litellm_stream_translates_only_configuration_errors(
 
     monkeypatch.setattr(models, "aion_openai_config", lambda: FakeConfig())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "version-token")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="version-token"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda _: {})
     consumed = []
     responses = []
@@ -322,6 +327,7 @@ def model_service(monkeypatch):
     monkeypatch.setattr(litellm, "acompletion", service)
     monkeypatch.setattr(models, "aion_openai_config", lambda: FakeConfig())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "jwt-token")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="jwt-token"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda existing=None: {})
     return service
 

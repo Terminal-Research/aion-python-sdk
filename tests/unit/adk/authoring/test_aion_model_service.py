@@ -1,15 +1,8 @@
-"""The SDK's ADK model against a model service that answers as Aion's does.
-
-Aion's model service answers every request with HTTP 200 and a stream, a
-request without one included, and reports a failure as an error event of
-that stream (``tests.unit.support.model_service``). The real ``LiteLlm``,
-LiteLLM and OpenAI client send each request over HTTP to a stand-in for it:
-every request is streamed, a request without a stream gets the response its
-chunks make, and a refused file is left out with a note.
-"""
+"""Exercise AionLiteLlm through ADK, LiteLLM and the OpenAI HTTP transport."""
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
 import json
 
 import httpx
@@ -21,7 +14,6 @@ from google.genai import types
 
 from aion.adk.authoring import models
 from aion.adk.authoring.models import aion_lite_llm
-from aion.core.agent.left_out_files import CHECK_TEXT
 from tests.unit.support.model_service import REFUSED, AionModelService, text, tool_call
 
 QUESTION = "Look at these."
@@ -60,6 +52,7 @@ def _serve(monkeypatch, service: AionModelService) -> AionModelService:
     monkeypatch.setattr(litellm, "acreate_file", acreate_file)
     monkeypatch.setattr(models, "aion_openai_config", lambda: _Config())
     monkeypatch.setattr(models, "aion_model_api_key", lambda: "jwt")
+    monkeypatch.setattr(models, "aion_jwt_api_key", AsyncMock(return_value="jwt"))
     monkeypatch.setattr(models, "aion_model_request_headers", lambda headers=None: {})
     return service
 
@@ -80,10 +73,6 @@ async def _ask_streamed(*parts: types.Part) -> str:
     return "".join(part.text or "" for response in responses if response.partial for part in response.content.parts)
 
 
-def _note(name: str) -> str:
-    return f'[File "{name}" ({REFUSED}) was not accepted by the model and was left out]'
-
-
 REPORT = _inline(b"%PDF-1.7 report", "application/pdf", "report.pdf")
 DATA = _inline(b"\x00data", REFUSED, "data.bin")
 
@@ -100,17 +89,6 @@ class TestARequestWithoutAStream:
 
         assert [response.content.parts[0].text for response in responses] == ["ok"]
         assert [request["stream"] for request in service.requests] == [True]
-
-    async def test_the_refused_file_is_left_out(self, monkeypatch) -> None:
-        service = _serve(monkeypatch, AionModelService())
-
-        [response] = [
-            response
-            async for response in aion_lite_llm("openai/gpt-test").generate_content_async(_request(REPORT, DATA), stream=False)
-        ]
-
-        assert response.content.parts[0].text == "ok"
-        assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
 
     async def test_an_agent_behind_an_agent_tool(self, monkeypatch) -> None:
         """ADK runs the agent of an ``AgentTool`` without a stream, whatever the caller's run asks for."""
@@ -152,23 +130,18 @@ class TestARefusalInTheStream:
     """A provider's refusal arrives as the stream's error event, with no HTTP status."""
 
     @pytest.mark.parametrize("refusal", REFUSALS.values(), ids=REFUSALS.keys())
-    async def test_the_refused_file_is_left_out_and_the_request_answers(self, monkeypatch, refusal: str) -> None:
-        service = _serve(monkeypatch, AionModelService(refusal=refusal))
-
-        assert await _ask_streamed(REPORT, DATA) == "ok"
-        assert service.described(QUESTION) == [["report.pdf", "data.bin"], ["report.pdf", _note("data.bin")]]
-
-    async def test_each_file_is_checked_alone_with_a_stream_and_the_one_taken_stays(self, monkeypatch) -> None:
-        service = _serve(monkeypatch, AionModelService())
-        one, two = _inline(b"\x00one", REFUSED, "one.bin"), _inline(b"\x00two", REFUSED, "two.bin")
-
-        assert await _ask_streamed(REPORT, one, two) == "ok"
-        checks = [request for request in service.requests if CHECK_TEXT in json.dumps(request["content"])]
-        assert [request["stream"] for request in checks] == [True, True, True]
-        assert [described for described in service.described(QUESTION) if CHECK_TEXT in described] == [
-            ["two.bin", CHECK_TEXT], ["one.bin", CHECK_TEXT], ["report.pdf", CHECK_TEXT],
-        ]
-        assert service.described(QUESTION)[-1] == ["report.pdf", _note("one.bin"), _note("two.bin")]
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_the_full_request_is_refused_once_per_invocation(self, monkeypatch, refusal, stream):
+        service = _serve(monkeypatch, AionModelService(refusal=refusal, refuse_audio=True))
+        model = aion_lite_llm("openai/gpt-test")
+        request = _request(REPORT, _inline(b"clip", "audio/wav", "clip.wav"))
+        original = request.model_dump()
+        for _ in range(2):
+            with pytest.raises(openai.APIError):
+                [reply async for reply in model.generate_content_async(request, stream=stream)]
+        assert service.described(QUESTION) == [["report.pdf"]] * 2
+        assert all(req["content"][-1]["input_audio"]["data"] == "Y2xpcA==" for req in service.requests)
+        assert request.model_dump() == original
 
     async def test_a_provider_failure_that_is_not_a_refusal_is_raised_after_one_request(self, monkeypatch) -> None:
         failure = {"message": "OpenRouter API request failed: 429 Too Many Requests - {}", "type": "api_error", "param": None,
@@ -180,3 +153,41 @@ class TestARefusalInTheStream:
 
         assert raised.value.status_code == 429
         assert len(service.requests) == 1
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(("mime", "fmt"), [("audio/mpeg", "mp3"), ("audio/x-wav", "wav")])
+async def test_recording_on_the_adk_wire(monkeypatch, stream, mime, fmt):
+    service = _serve(monkeypatch, AionModelService())
+    responses = [reply async for reply in aion_lite_llm("openai/gpt-test").generate_content_async(
+        _request(_inline(b"clip", mime, "clip")), stream=stream)]
+    assert responses and service.requests[0]["content"][-1] == {
+        "type": "input_audio", "input_audio": {"format": fmt, "data": "Y2xpcA=="}}
+
+
+async def test_mixed_case_adk_audio_url_reaches_chat_with_its_original_bytes(monkeypatch):
+    service = _serve(monkeypatch, AionModelService())
+    model = aion_lite_llm("openai/gpt-test")
+    url = "data:AUDIO/X-WAV;BASE64,Y2xpcA=="
+    messages = [{"role": "user", "content": [{"type": "audio_url", "audio_url": {"url": url}}]}]
+
+    await model.llm_client.acompletion(model="openai/gpt-test", messages=messages)
+
+    assert [request["content"] for request in service.requests] == [
+        [{"type": "input_audio", "input_audio": {"format": "wav", "data": "Y2xpcA=="}}]
+    ]
+    assert messages[0]["content"][0]["audio_url"]["url"] == url
+
+
+async def test_audio_from_an_adk_tool_on_the_wire(monkeypatch):
+    from importlib.metadata import version
+    from packaging.version import Version
+    if Version(version("google-adk")) < Version("2.7"):
+        pytest.skip("LiteLlm forwards function response media from ADK 2.7")
+    service = _serve(monkeypatch, AionModelService())
+    media = types.FunctionResponsePart(inline_data=types.FunctionResponseBlob(data=b"clip", mime_type="audio/mpeg"))
+    part = types.Part(function_response=types.FunctionResponse(name="record", id="call", response={"ok": True},
+                                                             parts=[media]))
+    request = LlmRequest(model="openai/gpt-test", contents=[types.Content(role="user", parts=[part])])
+    responses = [reply async for reply in aion_lite_llm("openai/gpt-test").generate_content_async(request)]
+    assert responses and {"type": "input_audio", "input_audio": {"format": "mp3", "data": "Y2xpcA=="}} in service.requests[0]["content"]
