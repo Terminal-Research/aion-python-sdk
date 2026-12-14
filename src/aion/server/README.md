@@ -89,7 +89,8 @@ and the agent never runs.
 
 A refusal is always `401` with an RFC 6750 `WWW-Authenticate: Bearer`
 challenge (`error="invalid_token"` when a token was presented), or `503` with
-`Retry-After` while the verification keys have not loaded. Its body is written
+`Retry-After` while the verification keys have not loaded or could not be
+fetched to look up the token's key. Its body is written
 in the error format of the transport the path belongs to:
 
 | Path | `401` body | `503` body |
@@ -200,17 +201,30 @@ The keys are the JWKS at `{AION_API_HOST}/runtime/a2a/verification-keys`, a
 public endpoint that needs no credentials (`JwksKeySource`). It has to be
 HTTPS, or plain HTTP to a loopback address for development:
 
-- The keys load at startup and are kept for the life of the process: no timer,
-  no refresh. A key endpoint outage after that changes nothing.
+- The keys load at startup. A token whose `kid` is loaded never causes a fetch,
+  and nothing is fetched on a timer.
 - Only EC P-256 keys for ES256 are kept, without a private part, and only under
   a `kid` that is the key's RFC 7638 thumbprint. A `kid` published twice is
-  ambiguous and used for neither. A token whose `kid` is not loaded is refused
-  without a fetch.
-- A fetch has 5 seconds in total, reads at most 64 KiB and follows no
-  redirect.
+  ambiguous and used for neither.
+- A token whose `kid` is not loaded is how a new Aion key shows up. If the
+  token could be valid - a `kid` in thumbprint form and, read without the
+  signature, this server's `iss` and `aud` and an `exp` that has not passed -
+  the request waits for a fetch that starts after it arrived, and is verified
+  with the key it brings. Otherwise it is refused at once, without a fetch.
+  Waiting requests share one fetch, and fetches start at least 5 seconds apart
+  (`REFETCH_INTERVAL_SECONDS`), so a stream of forged tokens costs at most one
+  request to Aion every 5 seconds and a real one waits at most about 10.
+- A successful fetch replaces the whole set: a key Aion no longer publishes no
+  longer verifies. A failed one keeps the keys there are; the request whose
+  key it was fetched for is answered `503` with `Retry-After`.
+- A fetch has 5 seconds in total, reads at most 64 KiB, follows no redirect and
+  sends `Cache-Control: no-cache`, so a cache on the way does not serve an old
+  set.
 - Until keys load, a request is answered `503` with `Retry-After`, never let
   through unchecked. It may start a new fetch, at most one a second; concurrent
-  requests share it. The first failure logs a warning, repeats log at debug.
+  requests share it. The first failure in a row logs a warning, repeats log at
+  debug. A change of the key set is logged at info with the `kid`s added and
+  removed.
 
 The startup log says whether the server is hosted on the Aion platform.
 
@@ -525,6 +539,15 @@ this section says otherwise.
   `SendStreamingMessage` receives the refusal as the error event of the
   stream it opened. Push notifications, `SendMessage` and `GetTask` work as
   for any agent.
+- **An error the server did not plan for** - the database refusing the
+  connection, a bug - answers `-32603` with `Internal error` and the
+  standard `google.rpc.ErrorInfo` detail (`reason` `INTERNAL_ERROR`),
+  without the exception's text: no database address, SQL or parameters
+  reach the client. This holds for every method, A2A 1.0 and 0.3 and the
+  Context extension's, in a plain response and as the last event of a
+  stream. The exception goes to the server log as an ERROR record with its
+  traceback. A2A errors (`TaskNotFoundError` and the others) keep their
+  text, and so does an `InternalError` raised with a message of its own.
 - **`message/send`** always answers with a `Task`, never a bare `Message`,
   and every stream - `SendStreamingMessage` and `SubscribeToTask` alike -
   closes with the stored `Task`, where a2a-sdk may close one with the last

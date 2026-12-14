@@ -9,7 +9,7 @@ import ipaddress
 import json
 import logging
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 from urllib.parse import urlparse
 
 import httpx
@@ -22,6 +22,7 @@ __all__ = [
     "FETCH_DEADLINE_SECONDS",
     "JwksKeySource",
     "MAX_DOCUMENT_BYTES",
+    "REFETCH_INTERVAL_SECONDS",
     "jwk_thumbprint",
 ]
 
@@ -34,18 +35,35 @@ MAX_DOCUMENT_BYTES = 64 * 1024
 COLD_RETRY_SECONDS = 1.0
 """Least time between fetches while no key is loaded, so requests cannot turn an outage into a fetch each."""
 
+REFETCH_INTERVAL_SECONDS = 5.0
+"""Least time between the starts of two fetches once keys are loaded.
+
+A request whose ``kid`` is not loaded waits for the next fetch rather than
+being refused, so this bounds both how long it may wait and how often tokens
+naming made-up keys can send the server to Aion.
+"""
+
 _LOOPBACK_NAMES = frozenset({"localhost"})
 
 
 class JwksKeySource:
-    """Aion's public JWKS, fetched from the configured API host and kept for the life of the process.
+    """Aion's public JWKS, fetched from the configured API host and fetched again when Aion changes its key.
 
     ``load`` fetches it once at startup; a failure is logged and leaves no key,
     so protected requests are refused until a fetch succeeds. While there is no
     key, a request may start a fetch, at most one every
-    ``COLD_RETRY_SECONDS``, and concurrent requests share it. Once keys are
-    loaded they are kept until the process ends: there is no timer, no
-    refresh, and a ``kid`` that is not among them is refused without a fetch.
+    ``COLD_RETRY_SECONDS``, and concurrent requests share it.
+
+    Once keys are loaded, a known ``kid`` never causes a fetch and nothing is
+    fetched on a timer. ``refresh`` is how a token signed with a key that is
+    not loaded - the one Aion has moved to, or a made-up one - gets looked up:
+    it waits for a fetch that starts no earlier than the call, so a key Aion
+    published before the token reached this server is in it. One fetch runs at
+    a time, every caller waiting meanwhile shares the next one, and fetches
+    start at least ``REFETCH_INTERVAL_SECONDS`` apart. A successful fetch
+    replaces the whole set, so a key Aion stops publishing stops verifying; a
+    failed one keeps the keys there are. Fetches ask caches on the way to
+    revalidate (``Cache-Control: no-cache``), so a changed set is seen at once.
 
     Only keys Aion signs request tokens with are kept: EC on P-256, for ES256,
     with no private part, and a ``kid`` that is the key's RFC 7638 thumbprint.
@@ -60,15 +78,18 @@ class JwksKeySource:
             *,
             client: Optional[httpx.AsyncClient] = None,
             clock: Callable[[], float] = time.monotonic,
+            sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         _require_trusted_url(url)
         self._url = url
         self._client = client or httpx.AsyncClient(timeout=FETCH_DEADLINE_SECONDS, follow_redirects=False)
         self._owns_client = client is None
         self._clock = clock
+        self._sleep = sleep
         self._keys: dict[str, jwt.PyJWK] = {}
         self._last_attempt_at: Optional[float] = None
-        self._inflight: Optional[asyncio.Task[None]] = None
+        self._inflight: Optional[asyncio.Task[bool]] = None
+        self._queued: Optional[asyncio.Task[bool]] = None
         self._failing = False
 
     @property
@@ -85,30 +106,65 @@ class JwksKeySource:
         await self._fetch_shared()
 
     async def key_for(self, kid: str) -> Optional[jwt.PyJWK]:
-        """The key published under ``kid``, or ``None`` when there is none."""
+        """The loaded key named ``kid``, or ``None``; fetches only while no key is loaded at all."""
         if not self._keys and (self._inflight is not None or self._may_retry()):
             await self._fetch_shared()
         return self._keys.get(kid)
 
+    async def refresh(self) -> bool:
+        """Fetch the key set in a fetch that starts no earlier than this call; whether that fetch succeeded.
+
+        Callers that arrive before the fetch starts share it. It starts once
+        any fetch in flight has ended and ``REFETCH_INTERVAL_SECONDS`` have
+        passed since the last one started, so the wait is at most that
+        interval plus ``FETCH_DEADLINE_SECONDS`` for each of the two fetches.
+        """
+        if self._queued is None:
+            self._queued = asyncio.get_running_loop().create_task(self._queued_fetch())
+        # Shielded: a caller that goes away must not cancel the fetch the
+        # others are waiting on.
+        return await asyncio.shield(self._queued)
+
     async def aclose(self) -> None:
-        """Stop any fetch in flight and close the HTTP client this source opened."""
-        if self._inflight is not None:
-            self._inflight.cancel()
+        """Stop any fetch in flight or waiting to start, and close the HTTP client this source opened."""
+        for task in (self._queued, self._inflight):
+            if task is not None:
+                task.cancel()
         if self._owns_client:
             await self._client.aclose()
 
     def _may_retry(self) -> bool:
         return self._last_attempt_at is None or self._clock() - self._last_attempt_at >= COLD_RETRY_SECONDS
 
-    async def _fetch_shared(self) -> None:
+    async def _queued_fetch(self) -> bool:
+        try:
+            while True:
+                if self._inflight is not None:
+                    # Started before some of the callers waiting here arrived,
+                    # so its result is not theirs; the next fetch is.
+                    await asyncio.shield(self._inflight)
+                    continue
+                if self._last_attempt_at is not None:
+                    delay = self._last_attempt_at + REFETCH_INTERVAL_SECONDS - self._clock()
+                    if delay > 0:
+                        await self._sleep(delay)
+                        continue
+                break
+        finally:
+            # From here on a caller arrives after this fetch starts and has to
+            # wait for the one after it.
+            self._queued = None
+        return await self._fetch_shared()
+
+    async def _fetch_shared(self) -> bool:
         if self._inflight is None:
             self._last_attempt_at = self._clock()
             self._inflight = asyncio.get_running_loop().create_task(self._fetch())
         # Shielded: a caller that goes away must not cancel the fetch the
         # others are waiting on.
-        await asyncio.shield(self._inflight)
+        return await asyncio.shield(self._inflight)
 
-    async def _fetch(self) -> None:
+    async def _fetch(self) -> bool:
         try:
             async with asyncio.timeout(FETCH_DEADLINE_SECONDS):
                 document = await self._read_document()
@@ -118,21 +174,45 @@ class JwksKeySource:
         except Exception as error:
             log = logger.debug if self._failing else logger.warning
             self._failing = True
+            outcome = (
+                "the keys loaded earlier stay in use"
+                if self._keys
+                else "protected requests are refused until they load"
+            )
             log(
-                "Authentication: could not fetch the Aion verification keys from %s (%s: %s); "
-                "protected requests are refused until they load",
+                "Authentication: could not fetch the Aion verification keys from %s (%s: %s); %s",
                 self._url,
                 type(error).__name__,
                 error,
+                outcome,
             )
+            return False
         else:
+            self._log_loaded(keys)
             self._keys = keys
-            logger.info("Authentication: loaded the Aion verification keys from %s", self._url)
+            self._failing = False
+            return True
         finally:
             self._inflight = None
 
+    def _log_loaded(self, keys: dict[str, jwt.PyJWK]) -> None:
+        if not self._keys:
+            logger.info("Authentication: loaded the Aion verification keys from %s", self._url)
+            return
+        added, removed = sorted(keys.keys() - self._keys.keys()), sorted(self._keys.keys() - keys.keys())
+        if added or removed:
+            logger.info(
+                "Authentication: the Aion verification keys changed (added: %s; removed: %s)",
+                ", ".join(added) or "none",
+                ", ".join(removed) or "none",
+            )
+        else:
+            logger.debug("Authentication: fetched the Aion verification keys again; they have not changed")
+
     async def _read_document(self) -> Any:
-        async with self._client.stream("GET", self._url, follow_redirects=False) as response:
+        async with self._client.stream(
+                "GET", self._url, headers={"Cache-Control": "no-cache"}, follow_redirects=False
+        ) as response:
             if response.status_code != 200:
                 raise ValueError(f"the key endpoint answered {response.status_code}")
             body = bytearray()
