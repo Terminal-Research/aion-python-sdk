@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, NoReturn
 
 import httpx
 from aion.api.control_plane import (
@@ -13,7 +14,7 @@ from aion.api.control_plane import (
     PrincipalSelector,
     PrincipalSelectorKind,
 )
-from aion.api.exceptions import AionAuthenticationError, AionModelPrincipalError
+from aion.api.exceptions import AionAuthenticationError, AionDaemonIdentityRequired, AionModelPrincipalError
 from aion.api.callback_attribution import callback_headers
 from aion.api.callback_errors import callback_response_hook, async_callback_response_hook
 from aion.api.http.jwt_manager import (
@@ -49,6 +50,47 @@ INVALID_PRINCIPAL_MESSAGE = (
 )
 
 
+class _ModelCallbackFailure(httpx.Response):
+    """Deliver a callback error at OpenAI's status check, outside its transport retry loop."""
+
+    def __init__(self, request: httpx.Request, error: AionAuthenticationError | AionDaemonIdentityRequired) -> None:
+        response = getattr(error, "response", None)
+        if isinstance(response, httpx.Response):
+            # HTTPX has already decoded the body in the response hook. Attach
+            # its wire headers after buffering so HTTPX does not decode it twice.
+            super().__init__(response.status_code, request=response.request, content=response.content,
+                             extensions=response.extensions)
+            self.headers = response.headers.copy()
+        else:
+            # Attribution validation rejected the prepared request locally.
+            # The caller receives its original exception, with no HTTP status.
+            super().__init__(400, request=request)
+        self._callback_error = error
+
+    def raise_for_status(self) -> NoReturn:
+        raise self._callback_error
+
+
+class ModelHttpClient(httpx.Client):
+    """HTTPX client for OpenAI that preserves errors from Aion's callback hooks."""
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        try:
+            return super().send(request, **kwargs)
+        except (AionAuthenticationError, AionDaemonIdentityRequired) as error:
+            return _ModelCallbackFailure(request, error)
+
+
+class AsyncModelHttpClient(httpx.AsyncClient):
+    """Async HTTPX client for OpenAI that preserves errors from Aion's callback hooks."""
+
+    async def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        try:
+            return await super().send(request, **kwargs)
+        except (AionAuthenticationError, AionDaemonIdentityRequired) as error:
+            return _ModelCallbackFailure(request, error)
+
+
 @dataclass(frozen=True)
 class AionModelClientConfig:
     """Configuration for OpenAI-compatible model clients."""
@@ -57,16 +99,51 @@ class AionModelClientConfig:
     api_key: str | ModelApiKeyProvider
     default_headers: Mapping[str, str] = field(default_factory=dict)
 
-    def openai_kwargs(self) -> dict[str, object]:
-        """Return keyword arguments accepted by OpenAI-compatible clients."""
+    async_api_key: str | Callable[[], Awaitable[str]] | None = None
+
+    def _client_kwargs(self) -> dict[str, object]:
+        """Model URL, credentials and caller-supplied headers."""
         kwargs: dict[str, object] = {
             "base_url": self.base_url,
             "api_key": self.api_key,
         }
         headers = dict(self.default_headers)
-        headers.setdefault("Accept", "application/json, text/event-stream")
         if headers:
             kwargs["default_headers"] = headers
+        return kwargs
+
+    async def _async_key(self) -> str:
+        if self.async_api_key is not None:
+            return await self.async_api_key() if callable(self.async_api_key) else self.async_api_key
+        if callable(self.api_key):
+            return await asyncio.to_thread(self.api_key)
+        return self.api_key
+
+    def openai_kwargs(self, *, http_client: httpx.Client | None = None) -> dict[str, object]:
+        """Configure OpenAI with send-time attribution and callback error handling.
+
+        Args:
+            http_client: Optional replacement with its own event hooks. Closing
+                the OpenAI client also closes the supplied HTTP client.
+        """
+        kwargs = self._client_kwargs()
+        kwargs["http_client"] = http_client if http_client is not None else _aion_model_http_client(
+            None, self.base_url, ModelHttpClient
+        )
+        return kwargs
+
+    def async_openai_kwargs(self, *, http_client: httpx.AsyncClient | None = None) -> dict[str, object]:
+        """Configure AsyncOpenAI with an awaitable bearer provider and async hooks.
+
+        Args:
+            http_client: Optional replacement with its own event hooks and the
+                same lifetime as the OpenAI client.
+        """
+        kwargs = self._client_kwargs()
+        kwargs["api_key"] = self._async_key
+        kwargs["http_client"] = http_client if http_client is not None else _aion_model_async_http_client(
+            None, self.base_url, AsyncModelHttpClient
+        )
         return kwargs
 
     def litellm_kwargs(self) -> dict[str, object]:
@@ -81,8 +158,8 @@ class AionModelClientConfig:
         return kwargs
 
     def langchain_openai_kwargs(self) -> dict[str, object]:
-        """Return LangChain OpenAI kwargs with request-scoped headers."""
-        kwargs = self.openai_kwargs()
+        """Configure LangChain with request-scoped credentials and typed Aion callback errors."""
+        kwargs = self._client_kwargs()
         api_key_provider: ModelApiKeyProvider | None = None
         if callable(self.api_key):
             api_key_provider = self.api_key
@@ -91,11 +168,10 @@ class AionModelClientConfig:
             # placeholder only satisfies construction; the request hook below
             # replaces Authorization with a fresh bearer token before send.
             kwargs["api_key"] = _AION_OPENAI_API_KEY_PLACEHOLDER
-        kwargs["http_client"] = _aion_model_http_client(api_key_provider)
+        kwargs["http_client"] = _aion_model_http_client(api_key_provider, self.base_url, ModelHttpClient)
         kwargs["http_async_client"] = _aion_model_async_http_client(
-            api_key_provider
+            self._async_key if api_key_provider or self.async_api_key else None, self.base_url, AsyncModelHttpClient
         )
-        # A configuration failure cannot be repaired by retrying the transport.
         kwargs["max_retries"] = 0
         return kwargs
 
@@ -231,11 +307,28 @@ def aion_model_principal_selector_value(
     return principal.to_header_value()
 
 
-def aion_model_request_hook(request: httpx.Request) -> None:
-    """Inject exclusive callback attribution immediately before transport."""
-    headers = aion_model_request_headers(request.headers.multi_items())
+def _same_origin(url: httpx.URL, base_url: str) -> bool:
+    base = httpx.URL(base_url)
+    return (url.scheme, url.host, url.port) == (base.scheme, base.host, base.port)
+
+
+def aion_model_request_hook(request: httpx.Request, *, base_url: str | None = None) -> None:
+    """Attach the current carrier only to requests to the configured Aion origin.
+
+    Args:
+        request: Prepared HTTPX request, including redirects.
+        base_url: Explicit model service URL for a custom configuration.
+    """
     request.headers.pop("Aion-Caller-Id", None)
-    request.headers.update(headers)
+    if not _same_origin(request.url, base_url or aion_model_base_url()):
+        request.headers.pop(AION_USAGE_ATTRIBUTION_HEADER, None)
+        return
+    request.headers.update(aion_model_request_headers(request.headers.multi_items()))
+
+
+async def aion_model_async_request_hook(request: httpx.Request, *, base_url: str | None = None) -> None:
+    """Apply the request-local carrier to an asynchronous Aion request."""
+    aion_model_request_hook(request, base_url=base_url)
 
 
 def aion_openai_config() -> AionModelClientConfig:
@@ -243,49 +336,47 @@ def aion_openai_config() -> AionModelClientConfig:
     return AionModelClientConfig(
         base_url=aion_model_base_url(),
         api_key=aion_model_api_key_provider(),
+        async_api_key=aion_jwt_api_key,
     )
 
 
 def _aion_model_http_client(
-        api_key_provider: ModelApiKeyProvider | None,
+    api_key_provider: ModelApiKeyProvider | None, base_url: str, client_type: type[httpx.Client] = httpx.Client,
 ) -> httpx.Client:
-    """Create an HTTPX client with runtime model headers."""
-    return httpx.Client(
-        event_hooks={"request": [_model_request_hook(api_key_provider)],
-                     "response": [callback_response_hook]}
+    return client_type(
+        limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
+        follow_redirects=True,
+        event_hooks={"request": [_model_request_hook(api_key_provider, base_url)],
+                     "response": [callback_response_hook]},
     )
 
 
 def _aion_model_async_http_client(
-        api_key_provider: ModelApiKeyProvider | None,
+    api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str,
+    client_type: type[httpx.AsyncClient] = httpx.AsyncClient,
 ) -> httpx.AsyncClient:
-    """Create an async HTTPX client with runtime model headers."""
-    return httpx.AsyncClient(
-        event_hooks={"request": [_async_model_request_hook(api_key_provider)],
-                     "response": [async_callback_response_hook]}
+    return client_type(
+        limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
+        follow_redirects=True,
+        event_hooks={"request": [_async_model_request_hook(api_key_provider, base_url)],
+                     "response": [async_callback_response_hook]},
     )
 
 
-def _model_request_hook(
-        api_key_provider: ModelApiKeyProvider | None,
-) -> Callable[[httpx.Request], None]:
-    """Return a sync request hook for dynamic auth and usage headers."""
+def _model_request_hook(api_key_provider: ModelApiKeyProvider | None, base_url: str):
     def hook(request: httpx.Request) -> None:
-        if api_key_provider is not None:
+        if api_key_provider is not None and _same_origin(request.url, base_url):
             request.headers["Authorization"] = f"Bearer {api_key_provider()}"
-        aion_model_request_hook(request)
+        aion_model_request_hook(request, base_url=base_url)
 
     return hook
 
 
-def _async_model_request_hook(
-        api_key_provider: ModelApiKeyProvider | None,
-) -> Callable[[httpx.Request], Any]:
-    """Return an async request hook for dynamic auth and usage headers."""
+def _async_model_request_hook(api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str):
     async def hook(request: httpx.Request) -> None:
-        if api_key_provider is not None:
-            request.headers["Authorization"] = f"Bearer {api_key_provider()}"
-        aion_model_request_hook(request)
+        if api_key_provider is not None and _same_origin(request.url, base_url):
+            request.headers["Authorization"] = f"Bearer {await api_key_provider()}"
+        await aion_model_async_request_hook(request, base_url=base_url)
 
     return hook
 
@@ -294,6 +385,8 @@ __all__ = [
     "AION_PRINCIPAL_SELECTOR_HEADER",
     "AION_USAGE_ATTRIBUTION_HEADER",
     "AionModelClientConfig",
+    "ModelHttpClient",
+    "AsyncModelHttpClient",
     "ModelApiKeyProvider",
     "UsageAttributionProvider",
     "aion_jwt_api_key",
@@ -301,6 +394,7 @@ __all__ = [
     "aion_model_api_key_provider",
     "aion_model_principal_selector_value",
     "aion_model_request_hook",
+    "aion_model_async_request_hook",
     "aion_model_request_headers",
     "aion_model_base_url",
     "aion_openai_config",

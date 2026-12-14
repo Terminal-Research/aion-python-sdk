@@ -356,7 +356,7 @@ class TestAnotherParticipantsFile:
         # Asked once: the refusal is remembered for the participant's attribution.
         assert backend.asked_by == [OTHER]
 
-    async def test_the_model_helper_reports_it_as_left_out(self, conversation, fetched) -> None:
+    async def test_the_model_helper_reports_the_access_failure(self, conversation, fetched) -> None:
         with turn_of(OTHER, conversation):
             with pytest.raises(ModelFileForbiddenError):
                 await read_file_for_model(ADDRESS, name="a.pdf", stored=StoredFile.of(_stored_part()))
@@ -390,22 +390,16 @@ class TestAnotherParticipantsFile:
         assert answered.parts[0].url == ADDRESS
 
 
-class TestAFailureThatIsNoRefusal:
-    """A link not issued for a lasting reason other than a refusal leaves the read as it is: through the part's address."""
+async def test_daemon_configuration_error_stops_file_reads(conversation, backend, fetched):
+    from aion.core.exceptions import AionDaemonIdentityRequired
 
-    async def test_the_read_goes_to_the_address_and_fails(self, conversation, backend, fetched) -> None:
-        backend.failure = UploadFailure(FileUploadErrorCode.NO_DAEMON_IDENTITY)
-
-        with turn_of(OTHER, conversation):
-            with pytest.raises(ConversationFileError) as failed:
-                await conversation.read_file(_stored_part())
-            with pytest.raises(TaskFailedError) as model_failed:
-                await read_file_for_model(ADDRESS, name="a.pdf", stored=StoredFile.of(_stored_part()))
-
-        assert not isinstance(failed.value, ConversationFileForbiddenError)
-        assert failed.value.status_code == 401
-        assert not isinstance(model_failed.value, ModelFileForbiddenError)
-        assert fetched == [ADDRESS, ADDRESS]
+    backend.failure = UploadFailure(FileUploadErrorCode.NO_DAEMON_IDENTITY)
+    with turn_of(OTHER, conversation):
+        with pytest.raises(AionDaemonIdentityRequired):
+            await conversation.read_file(_stored_part())
+        with pytest.raises(AionDaemonIdentityRequired):
+            await read_file_for_model(ADDRESS, name="a.pdf", stored=StoredFile.of(_stored_part()))
+    assert fetched == []
 
 
 class TestAFailureThatMayPass:
@@ -443,7 +437,7 @@ class TestAFailureThatMayPass:
             with pytest.raises(TaskFailedError) as model_failed:
                 await read_file_for_model(ADDRESS, name="a.pdf", stored=StoredFile.of(_stored_part()))
 
-        assert str(model_failed.value) == (
+        assert model_failed.value.reason == (
             "File 'a.pdf' cannot be read now: no download link could be issued for it. Try again later. "
             "It could not be sent to the model."
         )

@@ -34,7 +34,7 @@ failure that may pass - the storage service unavailable, or no answer in
 time - for ``RETRY_UNAVAILABLE_AFTER_SECONDS``, so that a read after the
 service is back gets a link at once, and any other for
 ``RETRY_REFUSED_AFTER_SECONDS``. What is remembered is the kind of failure
-too, and three kinds stop a reader, so that it does not fetch an address
+too. A reader stops on the following failures instead of fetching an address
 that would refuse it as well:
 
 * the storage service refusing the grant to a usage attribution
@@ -46,6 +46,8 @@ that would refuse it as well:
   its part records) means the file is gone for everyone, and ``link_for``
   raises ``ConversationFileRemovedError``. A file past the retention deadline
   its part records raises it too, without asking;
+* a missing daemon identity raises ``AionDaemonIdentityRequired``, and a
+  service size limit (HTTP 413) raises ``ConversationFileTooLargeError``;
 * a failure that may pass, for a part whose address does not work by itself
   (the protected address, or a link that has expired), means the file
   cannot be read now, and ``link_for`` raises
@@ -71,11 +73,14 @@ from urllib.parse import parse_qs
 
 from a2a.types import Artifact, Part, TaskStatus
 
+from aion.api.exceptions import AionFileStorageError
 from aion.core.a2a.files import StoredFile
 from aion.core.exceptions import (
     AionAuthenticationError,
+    AionDaemonIdentityRequired,
     ConversationFileForbiddenError,
     ConversationFileRemovedError,
+    ConversationFileTooLargeError,
     ConversationFileUnavailableError,
 )
 from aion.core.runtime.context import get_aion_runtime_context
@@ -175,6 +180,9 @@ class _Refusal:
     forbidden: bool = False
     removed: bool = False
     passing: bool = False
+    status_code: int | None = None
+    code: str | None = None
+    daemon: tuple[str | None, str | None] | None = None
 
     @property
     def remembered_for(self) -> float:
@@ -238,6 +246,8 @@ class StoredFileLinks:
                 deadline its part records - known without asking - or the
                 storage service answered, now or within
                 ``RETRY_REFUSED_AFTER_SECONDS``, that it no longer exists.
+            AionDaemonIdentityRequired: The calling deployment needs a daemon identity.
+            ConversationFileTooLargeError: The storage service reported its size limit.
             ConversationFileUnavailableError: A failure that may pass kept
                 the link back, now or within
                 ``RETRY_UNAVAILABLE_AFTER_SECONDS``, and the part's address
@@ -246,8 +256,9 @@ class StoredFileLinks:
         file = StoredFile.of(part)
         if file is None:
             return None
+        details = {"file_id": file.file_id, "version_id": file.version_id}
         if file.retention_expired(self._now()):
-            raise ConversationFileRemovedError(part.filename or "file", part.media_type or None)
+            raise ConversationFileRemovedError(part.filename or "file", part.media_type or None, **details)
         if not self._needs_link(file):
             return None
         key = (file.file_id, file.version_id)
@@ -256,14 +267,21 @@ class StoredFileLinks:
         if key in issued:
             return issued[key].uri
         refusal = refused.get(key)
-        if refusal is not None and refusal.removed:
-            raise ConversationFileRemovedError(part.filename or "file", part.media_type or None)
-        if asker is not None and refusal is not None and refusal.forbidden:
-            raise ConversationFileForbiddenError(part.filename or "file", part.media_type or None)
+        if refusal is None:
+            return None
+        details.update(status_code=refusal.status_code, code=refusal.code)
+        if refusal.daemon is not None:
+            raise AionDaemonIdentityRequired(*refusal.daemon)
+        if refusal.status_code == 413:
+            raise ConversationFileTooLargeError(part.filename or "file", None, **details)
+        if refusal.removed:
+            raise ConversationFileRemovedError(part.filename or "file", part.media_type or None, **details)
+        if refusal.forbidden and (asker is not None or refusal.status_code is not None):
+            raise ConversationFileForbiddenError(part.filename or "file", part.media_type or None, **details)
         # The protected address, or a link past its expiry, would refuse the
         # reader as well: it is told the file cannot be read now instead.
-        if refusal is not None and refusal.passing and file.access_expired(self._now()):
-            raise ConversationFileUnavailableError(part.filename or "file", part.media_type or None)
+        if refusal.passing and file.access_expired(self._now()):
+            raise ConversationFileUnavailableError(part.filename or "file", part.media_type or None, **details)
         return None
 
     async def refresh(self, content: T, *, context: Optional[UploadContext] = None) -> T:
@@ -373,6 +391,8 @@ class StoredFileLinks:
         """Ask the backend for a new link to ``file``: the link, or the refusal when it gave none."""
         try:
             outcome = await self._manager.renew_link(file.file_id, file.version_id, context=context)
+        except AionDaemonIdentityRequired as error:
+            return _Refusal(time.monotonic(), code=error.code, daemon=(error.resource_type, error.resource_id))
         except Exception:
             # Identifiers only: a link is a credential and is never logged.
             logger.exception("Could not issue a new download link for stored file %s", file.file_id)
@@ -386,10 +406,21 @@ class StoredFileLinks:
                 outcome.error_code.value,
                 f" - {_brief(outcome.cause)}" if outcome.cause is not None else "",
             )
+            cause = outcome.cause
+            while cause is not None and not isinstance(cause, (AionFileStorageError, AionDaemonIdentityRequired)):
+                cause = cause.__cause__
+            daemon = None
+            if isinstance(cause, AionDaemonIdentityRequired):
+                daemon = (cause.resource_type, cause.resource_id)
+            elif outcome.error_code == FileUploadErrorCode.NO_DAEMON_IDENTITY:
+                daemon = (None, None)
+            status = cause.response.status_code if isinstance(cause, AionFileStorageError) else None
             return _Refusal(
                 time.monotonic(),
-                forbidden=outcome.error_code == FileUploadErrorCode.STORAGE_FORBIDDEN,
-                removed=outcome.error_code == FileUploadErrorCode.STORAGE_FILE_REMOVED,
+                forbidden=outcome.error_code == FileUploadErrorCode.STORAGE_FORBIDDEN or status in (401, 403),
+                removed=outcome.error_code == FileUploadErrorCode.STORAGE_FILE_REMOVED or status in (404, 410),
+                status_code=status, code=cause.code if cause is not None else None,
+                daemon=daemon,
                 passing=outcome.retryable,
             )
         return self._link(file, outcome) or _Refusal(time.monotonic())

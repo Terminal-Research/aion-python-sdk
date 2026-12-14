@@ -81,7 +81,9 @@ follows redirects. Public File contracts and examples are in the
 configured for Aion. They select the alpha endpoint on the configured host,
 attach current request attribution, and disable additional SDK retries for the
 call. The client retains its credentials, timeout and lifecycle. The async helper
-accepts `AsyncOpenAI`; use `aion_jwt_api_key` as its asynchronous key provider.
+accepts `AsyncOpenAI`; build it with `AsyncOpenAI(**aion_openai_config().async_openai_kwargs())`.
+Both configurations install origin-scoped request attribution and callback error handling.
+Supply a custom HTTPX client via `http_client=…` on the kwargs method. It owns its hooks, and closing OpenAI closes that client.
 
 Import the helpers and their request and answer types from `aion.api.decisions`:
 
@@ -111,7 +113,8 @@ let the server resolve the deployment's current daemon and payer.
 
 An outage while obtaining the token for a protected read raises `ConversationFileUnavailableError`.
 The model helpers fail the request so it can be retried with the file. A 401 or 403 from the content
-endpoint raises `ConversationFileForbiddenError` and the model helpers leave that file out.
+endpoint raises `ConversationFileForbiddenError`. Model preparation raises `ModelFileForbiddenError` before sending the request.
+HTTP 413 reports the storage service's size limit. A local byte-limit error carries the configured limit.
 
 ```python
 from aion.api import AionFileClient
@@ -230,3 +233,49 @@ to, and asks for again when it has expired. Grant retries do not repeat a
 confirmed upload. Receipts retain File/version IDs and separate access/retention
 deadlines. No finite retention is added unless the uploader supplies an absolute
 deadline. Grant failure is a delivery failure, even if the upload committed.
+
+Use `aion.api.speech.chat_audio_part(data, media_type="audio/wav")` to put a recording beside a question in chat.
+
+Transcription accepts a `ConversationFile`. Stored files select the exact version without a client download.
+`AionTranscriptionFileError` carries the requested IDs, service code, message and HTTP status.
+
+Inside the synthesis context, `audio.read()` (async: `await audio.read()`) collects the remaining bytes once.
+Use `audio.chunks` for incremental delivery and `audio.content_type` for the provider media type.
+Pass `output_delivery="stream"` to request streaming explicitly and receive classified provider errors,
+such as HTTP 429 with `speech_provider_429`. Omit the argument for the service's default audio stream.
+With `output_delivery="url"`, check for `aion.api.speech.SpeechLinks`. Its `url` is shareable until
+`expires_at`. Its `unsigned_url` uses Model Service authentication. A direct audio response uses the same stream.
+
+The `aion.api.videos` helpers accept a caller-owned OpenAI client. Use `list_video_models` for inputs and
+credit rates, `submit_video` for one paid attempt, and `get_video_status` with the returned `polling_url`.
+Pass the job itself or its URL to `get_video_status` for one read, or `wait_for_video` to poll until terminal.
+The wait defaults to a 10-second interval and a 30-minute timeout. Resume from `AionVideoWaitTimeout.polling_url`.
+Active jobs can include a `status_detail` and fractional percentage `progress` between 0 and 100.
+`VideoPrice` describes each rate and `VideoProviderOptions` types the routing controls.
+`is_video_completed(job)` narrows a result to `CompletedVideoJob` with indexed `unsigned_urls`.
+Use `video_file_frame(file, frame_type="first_frame")` or `video_file_reference(file)` with an image attachment
+or file ID. An ID selects the latest revision unless you pass `version_id`. A stored attachment keeps its exact
+revision. Loaded inline images become data URLs. Raw requests still take `fileId` and optional `versionId`.
+The corresponding `_async` functions accept AsyncOpenAI. Both framework adapters can use these helpers directly.
+
+For the same streaming interface as speech, use `aion.api.model_media.open_model_media` or
+`open_model_media_async`. Read `content_type` and iterate `chunks` inside the context. `read()` collects the
+remaining bytes. Both download paths report HTTP failures as `AionMediaDownloadError` with `status_code`,
+`code`, `message` and `retry_after`.
+
+For raw HTTP responses, use `aion.api.model_media.download_model_media(url, client=client)` with a protected
+link or omit `client` for a signed share link. Iterate over `response.iter_bytes()` inside the context.
+`download_model_media_async` yields an async response with `aiter_bytes()`. Context exit releases the response.
+Signed downloads redact the share URL from HTTPX request logs and status errors.
+Signed downloads allow 30 seconds between reads. Protected downloads use the client's timeout.
+Pass `timeout=15.0` to either helper to override it for a single download.
+Each download makes one GET. A signed failure exposes the Aion error body through
+`httpx.HTTPStatusError.response.json()`; a protected failure exposes the code on `openai.APIStatusError`.
+For HTTP 409, resume polling on `job_not_ready`, retry the download on `output_not_ready`, and stop on
+`job_has_no_output`.
+
+For a custom OpenAI HTTPX transport with the default callback error semantics, use
+`ModelHttpClient` or `AsyncModelHttpClient` from `aion.api.model_service_client` with the matching
+request and response hooks. The OpenAI status check surfaces a local attribution conflict or a missing daemon
+directly, including on OpenAI versions that retry exceptions raised during HTTPX send. For a missing-daemon
+response, the exception retains the original HTTP response, its headers and its decoded body.

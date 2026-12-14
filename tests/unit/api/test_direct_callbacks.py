@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -24,7 +25,7 @@ def test_carrierless_model_and_mcp_use_version_credentials(monkeypatch):
         "Authorization": "Bearer version-token",
     }
     request = httpx.Request("POST", "https://api.aion.test/v1/chat/completions")
-    model_service_client._model_request_hook(lambda: "version-token")(request)
+    model_service_client._model_request_hook(lambda: "version-token", "https://api.aion.test")(request)
     assert request.headers["Authorization"] == "Bearer version-token"
     assert "Aion-Caller-Id" not in request.headers
     assert "Aion-Usage-Attribution" not in request.headers
@@ -47,7 +48,7 @@ def test_self_initiated_model_and_mcp_keep_version_credentials(monkeypatch):
         "Authorization": "Bearer version-token",
     }
     request = httpx.Request("POST", "https://api.aion.test/v1/chat/completions")
-    model_service_client._model_request_hook(lambda: "version-token")(request)
+    model_service_client._model_request_hook(lambda: "version-token", "https://api.aion.test")(request)
     assert request.headers["Authorization"] == "Bearer version-token"
     assert "Aion-Caller-Id" not in request.headers
     assert "Aion-Usage-Attribution" not in request.headers
@@ -124,15 +125,15 @@ def test_langchain_preserves_error_without_retry(monkeypatch, asynchronous, mode
         return httpx.Response(200, headers={"content-type": "text/event-stream"},
                               text=event + "data: " + json.dumps(payload) + "\n\n")
     sync = httpx.Client(transport=httpx.MockTransport(handle), event_hooks={
-        "request": [model_service_client._model_request_hook(lambda: "version-token")],
+        "request": [model_service_client._model_request_hook(lambda: "version-token", "https://api.aion.test")],
         "response": [callback_response_hook],
     })
     async_client = httpx.AsyncClient(transport=httpx.MockTransport(handle), event_hooks={
-        "request": [model_service_client._async_model_request_hook(lambda: "version-token")],
+        "request": [model_service_client._async_model_request_hook(AsyncMock(return_value="version-token"), "https://api.aion.test")],
         "response": [async_callback_response_hook],
     })
-    monkeypatch.setattr(model_service_client, "_aion_model_http_client", lambda _: sync)
-    monkeypatch.setattr(model_service_client, "_aion_model_async_http_client", lambda _: async_client)
+    monkeypatch.setattr(model_service_client, "_aion_model_http_client", lambda *_: sync)
+    monkeypatch.setattr(model_service_client, "_aion_model_async_http_client", lambda *_: async_client)
     monkeypatch.setattr(models, "aion_openai_config", lambda: model_service_client.AionModelClientConfig(
         base_url="https://api.aion.test/v1", api_key="version-token"))
     monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", lambda:

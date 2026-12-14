@@ -255,3 +255,62 @@ class TestACallWithoutAwaitOnTheTurnsEventLoop:
                 await builder.compile().ainvoke({"messages": [HumanMessage(content="Hello")]})
 
         assert not [record for record in caplog.records if record.name == models.__name__]
+
+
+@pytest.mark.parametrize("configurable", [False, True])
+@pytest.mark.parametrize("stored", [False, True])
+@pytest.mark.parametrize(("mime", "fmt"), [
+    ("audio/mpeg", "mp3"), ("audio/x-wav; codecs=1", "wav"), ("  Audio/MPEG ; codecs=1 ", "mp3"),
+])
+async def test_audio_survives_the_chat_request(monkeypatch, configurable, stored, mime, fmt):
+    import httpx
+    from types import SimpleNamespace
+    from aion.langgraph.authoring import models
+    from tests.unit.support.model_service import AionModelService
+
+    service = AionModelService()
+    config = {"api_key": "key", "base_url": "https://models.test/v1", "max_retries": 0,
+              "http_client": httpx.Client(transport=service.transport),
+              "http_async_client": httpx.AsyncClient(transport=service.transport)}
+    monkeypatch.setattr(models, "aion_openai_config", lambda: SimpleNamespace(langchain_openai_kwargs=config.copy))
+    model = models.aion_chat_model("gpt-test", **({"configurable_fields": ["model"]} if configurable else {}))
+    source = {"url": PNG_URL} if stored else {"base64": "eA=="}
+    message = HumanMessage(content=[{"type": "text", "text": "Listen"}, {"type": "audio", "mime_type": mime, **source}])
+    with use_conversation(InMemoryConversation(files={PNG_URL: b"x"})):
+        messages = await inline_files([message]) if configurable else [message]
+        chunks = [chunk async for chunk in model.astream(messages)]
+    assert chunks
+    assert service.requests[0]["content"] == [
+        {"type": "text", "text": "Listen"}, {"type": "input_audio", "input_audio": {"format": fmt, "data": "eA=="}}]
+    assert message.content[1]["mime_type"] == mime and source.items() <= message.content[1].items()
+    config["http_client"].close()
+    await config["http_async_client"].aclose()
+
+
+async def test_two_unreadable_attachments_report_a_file_error_before_the_model_call(monkeypatch) -> None:
+    import asyncio
+    from aion.core.exceptions import ConversationFileForbiddenError, ModelFileForbiddenError
+
+    both_started = asyncio.Event()
+    attempts = []
+
+    class RefuseBoth(InMemoryConversation):
+        async def read_file_at(self, url, *, name=None, max_bytes=None):
+            attempts.append(url)
+            if len(attempts) == 2:
+                both_started.set()
+            await both_started.wait()
+            raise ConversationFileForbiddenError(name, status_code=403, code="denied")
+
+    async def forbid_model_call(*args, **kwargs):
+        pytest.fail("The model received a request with unreadable attachments")
+        yield
+
+    monkeypatch.setattr(ChatOpenAI, "_astream", forbid_model_call)
+    question = _question()
+    original = question.model_copy(deep=True)
+    with use_conversation(RefuseBoth()), pytest.raises(ModelFileForbiddenError) as failed:
+        await _model().ainvoke([question])
+    assert (failed.value.status_code, failed.value.code) == (403, "denied")
+    assert set(attempts) == {PDF_URL, PNG_URL}
+    assert question == original

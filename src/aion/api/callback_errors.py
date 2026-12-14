@@ -1,10 +1,27 @@
 """Preserve actionable callback configuration failures across HTTP adapters."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from functools import cache
 
 import httpx
 
 from aion.core.exceptions import AionDaemonIdentityRequired
+
+
+@cache
+def _daemon_error_type() -> type[AionDaemonIdentityRequired]:
+    # OpenAI retries arbitrary exceptions from HTTPX hooks as connection errors.
+    # A native OpenAI error passes through its send loop without a retry.
+    try:
+        from openai import OpenAIError
+    except ImportError:
+        return AionDaemonIdentityRequired
+
+    class ModelDaemonIdentityRequired(AionDaemonIdentityRequired, OpenAIError):
+        pass
+
+    return ModelDaemonIdentityRequired
 
 
 def raise_callback_error(payload: object) -> None:
@@ -20,7 +37,7 @@ def raise_callback_error(payload: object) -> None:
         return
     details = error.get("data", error)
     if isinstance(details, Mapping) and details.get("code") == AionDaemonIdentityRequired.code:
-        raise AionDaemonIdentityRequired(details.get("resourceType"), details.get("resourceId"))
+        raise _daemon_error_type()(details.get("resourceType"), details.get("resourceId"))
 
 
 def callback_response_hook(response: httpx.Response) -> None:
@@ -42,7 +59,21 @@ def _check_response(response: httpx.Response) -> None:
         payload = response.json()
     except (ValueError, httpx.ResponseNotRead):
         return
-    raise_callback_error(payload)
+    try:
+        raise_callback_error(payload)
+    except AionDaemonIdentityRequired as error:
+        error.response = response
+        raise
+
+
+@contextmanager
+def model_callback_errors() -> Iterator[None]:
+    """Preserve a Model Service callback error through a native client request."""
+    try:
+        yield
+    except Exception as error:
+        reraise_callback_error(error)
+        raise
 
 
 def reraise_callback_error(error: BaseException) -> None:
