@@ -26,6 +26,7 @@ from a2a.server.cluster import VersionedTaskStore
 from a2a.server.request_handlers import DefaultRequestHandlerV2
 from a2a.server.routes.jsonrpc_dispatcher import JsonRpcDispatcher
 from a2a.compat.v0_3.jsonrpc_adapter import JSONRPC03Adapter
+from a2a.compat.v0_3.request_handler import RequestHandler03
 from a2a.server.tasks import TaskManager, TaskStore
 from a2a.server.tasks.base_push_notification_sender import BasePushNotificationSender
 from a2a.server.tasks.push_notification_sender import PushNotificationSender
@@ -38,7 +39,7 @@ from aion.server.agent.execution.scope import clear_execution_scope, init_execut
 from aion.server.agent.execution.request_context_builder import AionRequestContextBuilder
 from aion.server.agent.execution.request_executor import AionAgentRequestExecutor
 from aion.server.core.app.handlers.jsonrpc_dispatcher import AionJsonRpcDispatcher
-from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter
+from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter, _AionRequestHandler03
 from aion.server.core.app.handlers.request_handler import AionRequestHandler
 from aion.server.tasks.push_sender import AionPushNotificationSender
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
@@ -76,7 +77,11 @@ OVERRIDES = [
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "handle_requests"),
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "_process_streaming_request"),
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "_create_response"),
+    (AionJsonRpcDispatcher, JsonRpcDispatcher, "_generate_error_response"),
     (AionJSONRPC03Adapter, JSONRPC03Adapter, "_process_streaming_request"),
+    (AionJSONRPC03Adapter, JSONRPC03Adapter, "_generate_error_response"),
+    (_AionRequestHandler03, RequestHandler03, "on_message_send_stream"),
+    (_AionRequestHandler03, RequestHandler03, "on_subscribe_to_task"),
     (AionRequestContextBuilder, RequestContextBuilder, "build"),
     (AionAgentRequestExecutor, AgentExecutor, "execute"),
     (AionAgentRequestExecutor, AgentExecutor, "cancel"),
