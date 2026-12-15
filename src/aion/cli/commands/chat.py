@@ -256,7 +256,8 @@ def run(
     \b
     Output:
       message mode writes rendered agent output to stdout and diagnostics to stderr.
-      a2a mode writes raw A2A JSON to stdout. Streaming a2a mode writes JSONL events.
+      a2a mode writes the A2A SendMessageResponse JSON to stdout, one line; streaming
+      a2a mode writes one A2A StreamResponse JSON line per event.
       streaming-message falls back to send-message if the agent does not support streaming.
 
     \b

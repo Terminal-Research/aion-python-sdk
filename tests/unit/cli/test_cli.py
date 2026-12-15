@@ -307,7 +307,7 @@ async def test_chat_run_help_describes_headless_usage() -> None:
 
     assert result.exit_code == 0
     assert "Agent selection:" in result.output
-    assert "a2a mode writes raw A2A JSON" in result.output
+    assert "a2a mode writes the A2A SendMessageResponse JSON" in result.output
     assert "aion chat run --agent @team-agent" in result.output
     assert "Write #<path> to attach that file" in result.output
 

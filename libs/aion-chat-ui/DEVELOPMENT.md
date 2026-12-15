@@ -165,7 +165,13 @@ aio run --agent @team-agent --response-mode a2a "Hello"
 
 `aio run` sends one message without opening the terminal UI. It uses the currently selected Aion environment for registry discovery and account-backed access, the same as interactive chat. Use `--agent` to select a discovered agent by handle, display id, identity id, or agent key. Use `--agent-id` with `--url` when you need proxy-aware routing for an explicit A2A endpoint.
 
-By default, headless mode writes the rendered agent response to stdout and progress or diagnostic notices to stderr. `--response-mode a2a` writes raw A2A JSON instead: one JSON object for `send-message`, or JSONL events for `streaming-message`. `--request-mode streaming-message` falls back to `send-message` when the selected agent does not advertise streaming support.
+By default, headless mode writes the rendered agent response to stdout and progress or diagnostic notices to stderr. `--response-mode a2a` writes the A2A JSON the protocol answers with instead, one compact object per line: an A2A `SendMessageResponse` for `send-message` (`{"task": …}` or `{"message": …}`), and an A2A `StreamResponse` per event for `streaming-message` (`{"task": …}`, `{"statusUpdate": …}`, `{"artifactUpdate": …}` or `{"message": …}`). Fields use their proto JSON names and enum names, and empty fields are left out, so a2a-sdk's `json_format.Parse` reads every line. `src/lib/protocolOutput.ts` serializes them with the `@a2a-js/sdk` types, as the interactive chat's A2A mode does:
+
+```text
+{"task":{"id":"t1","contextId":"c1","status":{"state":"TASK_STATE_FAILED","message":{"messageId":"m2","contextId":"c1","taskId":"t1","role":"ROLE_AGENT","parts":[{"text":"The agent stopped on an unexpected error. …"}]}}}}
+```
+
+`--request-mode streaming-message` falls back to `send-message` when the selected agent does not advertise streaming support.
 
 The Python package forwards `aion chat run ...` to the same implementation. Headless runs skip the interactive npm update prompt.
 

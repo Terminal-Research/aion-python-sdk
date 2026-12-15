@@ -67,10 +67,13 @@ aio chat --url https://agent.example.com --token <token>   # an endpoint with a 
 ```bash
 aio run --agent @team-agent "Summarize the latest status"
 cat prompt.txt | aio run --agent @team-agent -
-aio run --agent @team-agent --response-mode a2a "Hello"    # raw A2A JSON
+aio run --agent @team-agent --response-mode a2a "Hello"    # A2A JSON
 ```
 
 The reply goes to standard output and progress to standard error.
+With `--response-mode a2a`, standard output is A2A JSON, one object per line: a `SendMessageResponse`, or a
+`StreamResponse` per event with `--request-mode streaming-message`; see
+[A2A output](https://docs.aion.to/sdk/typescript/commands/run#a2a-output).
 
 The exit code says how the agent's task ended:
 

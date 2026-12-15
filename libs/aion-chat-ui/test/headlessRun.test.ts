@@ -569,10 +569,9 @@ describe("runHeadless", () => {
 			getStoredAccessTokenImpl: async () => undefined
 		});
 
-		expect(JSON.parse(stdout.output())).toMatchObject({
-			role: Role.ROLE_AGENT,
-			parts: [{ content: { $case: "text", value: "answer" } }]
-		});
+		expect(stdout.output()).toBe(
+			'{"message":{"messageId":"agent-1","contextId":"context-1","role":"ROLE_AGENT","parts":[{"text":"answer","mediaType":"text/plain"}]}}\n'
+		);
 		expect(stderr.output()).toBe("");
 	});
 
@@ -1102,7 +1101,18 @@ describe("runHeadless exit codes", () => {
 					expect(result.stderr).not.toContain("Task t1 ended");
 				}
 				if (responseMode === "a2a-protocol") {
-					expect(JSON.parse(result.stdout)).toMatchObject({ id: "t1" });
+					const lines = result.stdout.trimEnd().split("\n");
+					expect(lines).toHaveLength(1);
+					expect(JSON.parse(lines[0])).toMatchObject({
+						task: {
+							id: "t1",
+							status: {
+								state: TaskState[state],
+								message: { role: "ROLE_AGENT", parts: [{ text: "agent reply" }] }
+							}
+						}
+					});
+					expect(result.stdout).not.toContain("$case");
 				}
 			});
 
@@ -1123,7 +1133,22 @@ describe("runHeadless exit codes", () => {
 					expect(result.stderr).not.toContain("Task t1 ended");
 				}
 				if (responseMode === "a2a-protocol") {
-					expect(result.stdout.trim().split("\n")).toHaveLength(final.length);
+					const lines = result.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
+					expect(lines).toHaveLength(final.length);
+					expect(lines[0]).toMatchObject({ task: { id: "t1" } });
+					if (final.length > 1) {
+						expect(lines[1]).toMatchObject({
+							statusUpdate: {
+								taskId: "t1",
+								status: {
+									state: TaskState[state],
+									message: { role: "ROLE_AGENT", parts: [{ text: "agent reply" }] }
+								}
+							}
+						});
+					}
+					expect(result.stdout).not.toContain("$case");
+					expect(result.stdout).not.toContain('"payload"');
 				}
 			});
 		}
@@ -1182,6 +1207,11 @@ describe("runHeadless exit codes", () => {
 
 			expect([sent.code, streamed.code]).toEqual([0, 0]);
 			expect(sent.stderr + streamed.stderr).toBe("");
+			if (responseMode === "a2a-protocol") {
+				const json = { messageId: "agent-1", contextId: "context-1", role: "ROLE_AGENT", parts: [{ text: "answer", mediaType: "text/plain" }] };
+				expect(JSON.parse(sent.stdout)).toEqual({ message: json });
+				expect(JSON.parse(streamed.stdout)).toEqual({ message: json });
+			}
 		});
 	}
 

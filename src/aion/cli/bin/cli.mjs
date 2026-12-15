@@ -50432,7 +50432,8 @@ Push notifications:
 
 Output:
   message mode writes rendered agent output to stdout and diagnostics to stderr.
-  a2a mode writes raw A2A JSON to stdout. Streaming a2a mode writes JSONL events.
+  a2a mode writes the A2A SendMessageResponse JSON to stdout, one line; streaming
+  a2a mode writes one A2A StreamResponse JSON line per event.
   If streaming is requested but unsupported, aio falls back to send-message and
   writes a notice to stderr.
 
@@ -61378,6 +61379,28 @@ function toProtocolJsonValue(value) {
   }
   return void 0;
 }
+function toSendMessageResponseJson(response) {
+  return SendMessageResponse.toJSON({
+    payload: isMessage(response) ? { $case: "message", value: response } : { $case: "task", value: response }
+  });
+}
+function toStreamResponseJson(response) {
+  if (isStreamResponse(response)) {
+    return StreamResponse.toJSON(response);
+  }
+  if (isMessage(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "message", value: response } });
+  }
+  if (isTask(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "task", value: response } });
+  }
+  if (isTaskStatusUpdateEvent(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "statusUpdate", value: response } });
+  }
+  return StreamResponse.toJSON({
+    payload: { $case: "artifactUpdate", value: response }
+  });
+}
 function toPlainValue(value) {
   const protocolJson = toProtocolJsonValue(value);
   if (protocolJson !== void 0) {
@@ -64397,8 +64420,8 @@ function observeOutcome(outcome, event) {
   }
   return outcome;
 }
-function writeRawPayload(stream, payload) {
-  writeLine(stream, JSON.stringify(payload));
+function writeProtocolJson(stream, json2) {
+  writeLine(stream, JSON.stringify(json2));
 }
 async function sendSingleMessage({
   clientState,
@@ -64410,7 +64433,7 @@ async function sendSingleMessage({
   const response = await clientState.client.sendMessage(params);
   const outcome = observeOutcome({ kind: "none" }, response);
   if (responseMode === "a2a-protocol") {
-    writeRawPayload(stdout, response);
+    writeProtocolJson(stdout, toSendMessageResponseJson(response));
     return outcome;
   }
   const state = createMessageOutputState(params.message?.messageId);
@@ -64437,7 +64460,7 @@ async function sendStreamingMessage({
       outcome = observeOutcome(outcome, event);
     }
     if (responseMode === "a2a-protocol") {
-      writeRawPayload(stdout, streamResponse);
+      writeProtocolJson(stdout, toStreamResponseJson(streamResponse));
       continue;
     }
     if (!event) {
