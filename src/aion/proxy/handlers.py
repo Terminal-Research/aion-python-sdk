@@ -1,5 +1,6 @@
 """Request handlers for the AION Agent Proxy Server."""
 
+import asyncio
 import logging
 from typing import Any, AsyncIterator, Dict
 
@@ -243,10 +244,11 @@ class RequestHandler:
                 content=body,
                 timeout=_FORWARD_TIMEOUT,
             )
-            response = await self.http_client.send(
-                upstream_request,
-                stream=True,
-            )
+            response = await self._send_while_client_waits(upstream_request, request, agent_id)
+            if response is None:
+                # Nobody is left to answer; the status only reaches the log.
+                request.state.logged_elsewhere = True
+                return Response(status_code=499)
 
             # The agent logs the request it answers; the proxy only relays it.
             request.state.logged_elsewhere = True
@@ -270,6 +272,41 @@ class RequestHandler:
             request.state.logged_elsewhere = True
             logger.error(f"Error forwarding request to agent '{agent_id}': {str(e)}")
             raise AgentProxyException(agent_id, str(e))
+
+    async def _send_while_client_waits(
+        self,
+        upstream_request: httpx.Request,
+        request: Request,
+        agent_id: str,
+    ) -> httpx.Response | None:
+        """Send the request to the agent, giving up when the client leaves first.
+
+        Waiting for the agent's answer has no time limit (``_FORWARD_TIMEOUT``),
+        so without this a request whose client went away - an agent that hangs,
+        a dead agent whose port still accepts, a long blocking call - would hold
+        its connection to the agent until the agent answered, if ever. The
+        request body is read by now, so the next message from the client is
+        its disconnect.
+
+        Returns:
+            The agent's open response, or None once the client has left and
+            the request to the agent is cancelled.
+        """
+        sending = asyncio.ensure_future(self.http_client.send(upstream_request, stream=True))
+        leaving = asyncio.ensure_future(_client_disconnect(request))
+        try:
+            await asyncio.wait({sending, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            leaving.cancel()
+            if not sending.done():
+                sending.cancel()
+        try:
+            return await sending
+        except asyncio.CancelledError:
+            if not leaving.cancelled() and leaving.done():
+                logger.debug(f"Client left before agent '{agent_id}' answered; its request is cancelled")
+                return None
+            raise
 
     @staticmethod
     def _forwarded_response_headers(
@@ -298,3 +335,15 @@ class RequestHandler:
             for name, value in response.headers.items()
             if name.lower() not in excluded
         }
+
+
+async def _client_disconnect(request: Request) -> None:
+    """Return once the client of ``request``, whose body is already read, disconnects.
+
+    After the body, ASGI has nothing else for the client to send; any other
+    message means the server reports no disconnect, and this waits until it
+    is cancelled.
+    """
+    if (await request.receive())["type"] == "http.disconnect":
+        return
+    await asyncio.Event().wait()
