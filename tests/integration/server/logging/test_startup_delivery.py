@@ -421,7 +421,8 @@ if __name__ == '__main__':
 
 
 @pytest.mark.parametrize("method", START_METHODS)
-def test_cli_fails_when_every_agent_stops_after_a_ready_startup(tmp_path, log_receiver, method):
+def test_an_agent_killed_while_serving_is_restarted_and_answers_the_request_that_waited(
+        tmp_path, log_receiver, method):
     _require_default_start_method(method)
     port, events = log_receiver
     env = _environment(port)
@@ -453,6 +454,7 @@ if __name__ == '__main__':
     import asyncio
     import os
     import signal
+    import httpx
     from aion.cli.handlers.serve import ServeHandler
     from aion.cli.services.serve.monitoring import ServeMonitoringService
     from aion.cli.cli import cli
@@ -464,19 +466,27 @@ if __name__ == '__main__':
         agent = self.process_manager.get_process_info("probe").process
         os.kill(agent.pid, signal.SIGKILL)
         await asyncio.to_thread(agent.join, 10)
-        return await supervise(self)
+        monitoring = asyncio.ensure_future(supervise(self))
+        try:
+            async with asyncio.timeout(60), httpx.AsyncClient(timeout=60) as client:
+                # Sent while no process serves the agent's port: it waits for the restarted agent.
+                response = await client.get("http://127.0.0.1:{proxy_port}/agents/probe/health/")
+                print("waited request:", response.status_code)
+        finally:
+            monitoring.cancel()
 
     ServeHandler._monitor = monitor
     cli()
 ''', env, "serve", "--port", str(proxy_port), "--port-range-start", "40000",
         "--port-range-end", "41000", "--startup-timeout", "20")
-    assert code == 1, output
-    assert "All agents stopped while serving" in output
+    assert code == 0, output
+    assert "waited request: 200" in output
     messages = [event["message"] for event in events]
-    assert "application.startup ready" in messages, output
-    assert "application.startup failed" not in messages
-    stopped, = [event for event in events if event["message"] == "All agents have stopped, exiting..."]
-    assert not stopped.get("trace.id")
+    assert "Agent 'probe' stopped (exit code -9); restarting it in 1 s" in messages, output
+    assert "Agent 'probe' restarted" in messages, output
+    # The agent's own startup events ship asynchronously and may be cut short
+    # by the shutdown; its console says it served twice.
+    assert output.count("Agent 'probe' initialized at") == 2, output
 
 
 @pytest.mark.parametrize("method", START_METHODS)

@@ -94,7 +94,7 @@ class TestShutdownSignal:
         handler.process_manager.shutdown_all.assert_not_called()
 
     async def test_monitor_returns_when_shutdown_is_requested(self, handler):
-        """Monitoring blocks until the agents stop; a signal has to break it."""
+        """Monitoring restarts what stops and never ends by itself; a signal has to break it."""
         never = asyncio.Event()
 
         async def _forever(**_kwargs):
@@ -107,15 +107,7 @@ class TestShutdownSignal:
             assert not monitor.done()
 
             handler._request_shutdown(signal.SIGINT)
-            assert await asyncio.wait_for(monitor, timeout=1.0) is False
-
-    async def test_monitor_returns_when_monitoring_finishes_on_its_own(self, handler):
-        """The monitoring service returns by itself only once every agent stopped."""
-        with patch.object(serve, "ServeMonitoringService") as MockService:
-            MockService.return_value.execute = AsyncMock(return_value=None)
-            result = await asyncio.wait_for(handler._monitor(), timeout=1.0)
-
-        assert result is True
+            await asyncio.wait_for(monitor, timeout=1.0)
 
     async def test_monitor_surfaces_a_monitoring_failure(self, handler):
         with patch.object(serve, "ServeMonitoringService") as MockService:
@@ -217,6 +209,7 @@ class TestProxyRestart:
 
         kwargs = MockService.return_value.execute.await_args.kwargs
         assert kwargs["restart_proxy"] == handler._restart_proxy
+        assert kwargs["restart_agent"] == handler._restart_agent
 
     async def test_restart_reuses_the_proxy_port_reservation_and_agents(self, handler):
         handler.port_manager = MagicMock()
@@ -236,6 +229,36 @@ class TestProxyRestart:
         )
 
 
+
+class TestAgentRestart:
+    async def test_restart_starts_the_agent_on_its_reservation(self, handler):
+        handler.port_manager = MagicMock()
+        handler.config = MagicMock(agents={"agent-1": "config of agent-1"})
+        handler.startup_timeout = 12
+        with patch.object(serve, "ServeAgentStartupService") as MockService:
+            MockService.return_value.start_agent = AsyncMock(return_value=True)
+            assert await handler._restart_agent("agent-1") is True
+
+        MockService.return_value.start_agent.assert_awaited_once_with(
+            "agent-1",
+            "config of agent-1",
+            process_manager=handler.process_manager,
+            port_manager=handler.port_manager,
+            startup_timeout=12,
+        )
+        handler.process_manager.remove_process.assert_not_called()
+
+    async def test_a_restart_that_does_not_confirm_stops_its_process(self, handler):
+        """Otherwise the next attempt finds the key taken and a process on the socket."""
+        handler.port_manager = MagicMock()
+        handler.config = MagicMock(agents={"agent-1": "config of agent-1"})
+        handler.startup_timeout = 12
+        with patch.object(serve, "ServeAgentStartupService") as MockService:
+            MockService.return_value.start_agent = AsyncMock(return_value=False)
+            assert await handler._restart_agent("agent-1") is False
+
+        handler.process_manager.remove_process.assert_called_once_with("agent-1")
+
 class TestStartupOutcome:
     async def test_run_reports_that_no_agent_started(self, handler):
         """The command turns this into a failing exit status; a clean exit would hide it."""
@@ -246,22 +269,28 @@ class TestStartupOutcome:
         assert await handler.run(config=MagicMock()) is serve.ServeOutcome.NOT_STARTED
         handler.shutdown.assert_awaited_once()
 
-    @pytest.mark.parametrize(("agents_stopped", "outcome"), [
-        (True, "AGENTS_STOPPED"),
-        (False, "STOPPED"),
-    ])
-    async def test_run_tells_agents_stopping_apart_from_a_requested_shutdown(
-            self, handler, agents_stopped, outcome):
-        """Agents exiting by themselves fail the command; the startup stays ready."""
+    async def test_run_reports_an_agent_that_did_not_start_while_others_did(self, handler):
+        """The configuration is the deployment: one agent missing fails the command."""
+        handler._setup_signal_handlers = MagicMock()
+        handler._startup = AsyncMock(return_value=(["agent-1"], ["agent-2"], False))
+        handler._monitor = AsyncMock()
+        handler.shutdown = AsyncMock()
+
+        assert await handler.run(config=MagicMock()) is serve.ServeOutcome.NOT_STARTED
+        handler._monitor.assert_not_awaited()
+        handler.shutdown.assert_awaited_once()
+
+    async def test_run_ends_stopped_once_monitoring_returns(self, handler):
+        """Monitoring returns only for a requested shutdown; the startup stays ready."""
         handler._setup_signal_handlers = MagicMock()
         handler._startup = AsyncMock(return_value=(["agent-1"], [], True))
         handler._link_to_platform = AsyncMock()
-        handler._monitor = AsyncMock(return_value=agents_stopped)
+        handler._monitor = AsyncMock(return_value=None)
         handler.shutdown = AsyncMock()
         startup = serve.StartupSpan("application.startup")
 
         result = await handler.run(config=MagicMock(), startup_span=startup)
 
-        assert result is serve.ServeOutcome[outcome]
+        assert result is serve.ServeOutcome.STOPPED
         assert startup.outcome == "ready"
         handler.shutdown.assert_awaited_once()
