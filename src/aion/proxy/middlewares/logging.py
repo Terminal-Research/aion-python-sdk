@@ -2,8 +2,10 @@
 
 import json
 import logging
-from fastapi import Request, Response
-from starlette.middleware.base import BaseHTTPMiddleware
+from types import SimpleNamespace
+
+from starlette.requests import Request
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from aion.proxy.constants import HEALTH_CHECK_URL, SYSTEM_HEALTH_CHECK_URL
 
@@ -20,41 +22,35 @@ def _log_value(value: str) -> str:
     return "".join(char if char.isprintable() else " " for char in value[:512])
 
 
-class ProxyLoggingMiddleware(BaseHTTPMiddleware):
+class ProxyLoggingMiddleware:
     """Middleware that logs each HTTP request passing through the proxy.
 
-    This middleware logs both incoming requests and outgoing responses
-    with relevant metadata like agent_id, path, method, and status code.
+    It logs the request's method, path, client and status as the response
+    starts. A pure ASGI middleware, so the response itself - a stream from an
+    agent among others - passes through as the application sends it.
 
     Args:
         app: The ASGI application
     """
 
-    def __init__(self, app):
-        super().__init__(app)
+    def __init__(self, app: ASGIApp):
+        self.app = app
         self.logger = logging.getLogger(__name__)
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        """Process request and log response information.
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass the request on and log it once its response starts."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        Logs the response status after the request is processed.
+        async def send_and_log(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                self._log_request_response(Request(scope), SimpleNamespace(status_code=message["status"]))
+            await send(message)
 
-        Args:
-            request: Incoming HTTP request
-            call_next: Next middleware/handler in chain
+        await self.app(scope, receive, send_and_log)
 
-        Returns:
-            HTTP response from the application
-        """
-        # Process request
-        response = await call_next(request)
-
-        # Log response
-        self._log_request_response(request, response)
-
-        return response
-
-    def _log_request_response(self, request: Request, response: Response):
+    def _log_request_response(self, request: Request, response) -> None:
         """Log proxy request completion with status code.
 
         A response the agent produced is relayed as is and the agent has logged
@@ -66,7 +62,7 @@ class ProxyLoggingMiddleware(BaseHTTPMiddleware):
 
         Args:
             request: The HTTP request object
-            response: The HTTP response object
+            response: The response, or anything with its ``status_code``
         """
         if request.url.path in _QUIET_PATHS and response.status_code == 200:
             return

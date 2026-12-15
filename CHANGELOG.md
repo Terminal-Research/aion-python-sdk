@@ -63,6 +63,8 @@
 
 ### Bug Fixes
 
+* **proxy:** cancel the request to an agent when its client disconnects before the agent answers: an abandoned request to a hung or dead agent held its connection to the agent, and 100 of them made every other agent behind the proxy answer `504` after 30 s
+* **proxy:** do not limit the number of connections to the agents: 100 open streams to one agent made a request to any other agent wait 30 s and answer `504`
 * **langgraph:** with langchain 1.7, keep langchain's deprecation warning for `internal_call_metadata()` out of the output of every `aion` command and of the server: the server read the token that marks a middleware's own model call through that helper as it was imported
 * **adk:** run a synchronous function tool in ADK's tool thread pool (four threads) with google-adk 2.11 and later: it ran on the server's event loop and held up every other conversation of the process until it returned, and the messages it sent with `emit_*` reached the client only after it. The synchronous tools of one model response run at the same time, so they must be thread-safe
 * **server:** answer an unexpected server error with a bare `Internal error` (`-32603`) in every A2A method, 1.0 and 0.3, in a plain response and in a stream; the exception's text, with the database's address and user, the SQL statement and its parameters, reached the client. The exception is logged with its traceback
@@ -91,6 +93,10 @@
 * **files:** preserve file service size errors and keep attachment details private in failed tasks
 * **files:** retain the conversation media type in model file errors
 * **server:** verify the tokens of a new Aion signing key without a restart: a request whose key is not loaded waits for a fresh fetch of the key set and is verified with it, and a key Aion no longer publishes stops verifying. Only a token that could be valid - a `kid` in thumbprint form, this server's `iss` and `aud`, an `exp` that has not passed - causes a fetch, at most one every 5 seconds. After Aion changed its key, every request was refused with `401` "the bearer token is signed with an unknown key" until the server restarted
+
+### Code Refactoring
+
+* **proxy:** run the proxy's logging and Swagger middlewares as plain ASGI, which takes about 0.4 ms off each proxied request and passes large bodies through faster
 
 ### Miscellaneous Chores
 

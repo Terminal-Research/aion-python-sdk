@@ -203,3 +203,39 @@ def test_diagnostics_bound_and_sanitize_untrusted_values(middleware, caplog):
     assert "client_host" not in record.proxy_request
     assert all(c not in record.getMessage() for c in ("\n", "\r", "\x1b"))
     assert "secret" not in record.getMessage()
+
+
+async def test_a_stream_is_logged_once_as_it_starts_and_passes_as_sent(caplog):
+    """A pure ASGI middleware: the line is written at the response start, the chunks are not held."""
+    import asyncio
+
+    released = asyncio.Event()
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"first", "more_body": True})
+        await released.wait()
+        await send({"type": "http.response.body", "body": b"second", "more_body": False})
+
+    sent = []
+    first_out = asyncio.Event()
+
+    async def send(message):
+        sent.append(message)
+        if message.get("body") == b"first":
+            first_out.set()
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    scope = {"type": "http", "method": "POST", "path": "/agents/command-agent/", "headers": [],
+             "query_string": b"", "client": ("10.0.0.1", 1234)}
+    with caplog.at_level(logging.DEBUG, logger="aion.proxy.middlewares.logging"):
+        serving = asyncio.ensure_future(ProxyLoggingMiddleware(app)(scope, receive, send))
+        await asyncio.wait_for(first_out.wait(), timeout=5)
+        lines = [r.getMessage() for r in caplog.records]
+        released.set()
+        await asyncio.wait_for(serving, timeout=5)
+
+    assert len(lines) == 1 and "POST /agents/command-agent/ | 200" in lines[0]
+    assert [m.get("body") for m in sent if m["type"] == "http.response.body"] == [b"first", b"second"]
