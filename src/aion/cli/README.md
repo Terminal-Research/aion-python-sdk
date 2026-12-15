@@ -320,7 +320,16 @@ The AION CLI supports running multiple agents simultaneously:
 - Each agent runs in its own process
 - Ports are assigned automatically or can be specified via CLI options
 - Proxy server provides unified access to all agents
-- Failed agents don't prevent other agents from starting
+- The agents start side by side, and `aion serve` serves only when every agent
+  of `aion.yaml` started: an agent that does not start ends the command with
+  `Agent '<id>' did not start: <reason>` (one line per agent when several fail)
+- An agent that stops while serving is started again on the same port, after
+  a pause of 1 s that doubles with each restart in a row, up to 60 s; an agent
+  that served for 60 s starts over from 1 s. Each stop and each attempt is
+  logged as a warning (`Agent '<id>' stopped (exit code <n>); restarting it in
+  <s> s`). Requests that reach the agent meanwhile wait for the new process.
+  A proxy that stops is started again at once. The processes are checked
+  every second
 - System monitors all processes and provides graceful shutdown: on SIGINT or
   SIGTERM every agent is asked to stop at once and given its own shutdown
   budget, `AION_SHUTDOWN_TIMEOUT` (seconds, default 25), before what is
