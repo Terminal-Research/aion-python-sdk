@@ -26,6 +26,7 @@ import {
 	shouldShowNoAgentMessageNotice
 } from "./chatSession.js";
 import { ResponseAnswer } from "./responseAnswer.js";
+import { runExitCode, runOutcomeNotice, type RunOutcome } from "./exitCodes.js";
 import { loadChatSettings } from "./chatSettings.js";
 import {
 	buildMessageParams,
@@ -451,6 +452,26 @@ function writeMessageOutput(
 	}
 }
 
+/**
+ * Records the task state an event carries. A message answers on its own only while no
+ * task has been seen; once a task exists, its latest state decides how the run ended.
+ */
+function observeOutcome(outcome: RunOutcome, event: StreamEvent | Message | Task): RunOutcome {
+	if (isMessage(event)) {
+		return outcome.kind === "task" ? outcome : { kind: "message" };
+	}
+	if (isTask(event)) {
+		return { kind: "task", taskId: event.id, state: event.status?.state };
+	}
+	if (isTaskStatusUpdateEvent(event)) {
+		return { kind: "task", taskId: event.taskId, state: event.status?.state };
+	}
+	if (isTaskArtifactUpdateEvent(event) && outcome.kind !== "task") {
+		return { kind: "task", taskId: event.taskId, state: undefined };
+	}
+	return outcome;
+}
+
 function writeRawPayload(stream: WritableStreamLike, payload: unknown): void {
 	writeLine(stream, JSON.stringify(payload));
 }
@@ -467,11 +488,12 @@ async function sendSingleMessage({
 	responseMode: ResponseMode;
 	stdout: WritableStreamLike;
 	stderr: WritableStreamLike;
-}): Promise<void> {
+}): Promise<RunOutcome> {
 	const response = await clientState.client.sendMessage(params);
+	const outcome = observeOutcome({ kind: "none" }, response);
 	if (responseMode === "a2a-protocol") {
 		writeRawPayload(stdout, response);
-		return;
+		return outcome;
 	}
 
 	const state = createMessageOutputState(params.message?.messageId);
@@ -481,6 +503,7 @@ async function sendSingleMessage({
 		handleMessageOutputTask(state, response);
 	}
 	writeMessageOutput(state, responseMode, stdout, stderr);
+	return outcome;
 }
 
 async function sendStreamingMessage({
@@ -495,16 +518,19 @@ async function sendStreamingMessage({
 	responseMode: ResponseMode;
 	stdout: WritableStreamLike;
 	stderr: WritableStreamLike;
-}): Promise<void> {
+}): Promise<RunOutcome> {
 	const state = createMessageOutputState(params.message?.messageId);
+	let outcome: RunOutcome = { kind: "none" };
 
 	for await (const streamResponse of clientState.client.sendMessageStream(params)) {
+		const event = unwrapStreamResponse(streamResponse);
+		if (event) {
+			outcome = observeOutcome(outcome, event);
+		}
 		if (responseMode === "a2a-protocol") {
 			writeRawPayload(stdout, streamResponse);
 			continue;
 		}
-
-		const event = unwrapStreamResponse(streamResponse);
 		if (!event) {
 			continue;
 		}
@@ -522,6 +548,24 @@ async function sendStreamingMessage({
 	if (responseMode !== "a2a-protocol") {
 		writeMessageOutput(state, responseMode, stdout, stderr);
 	}
+	return outcome;
+}
+
+/**
+ * Turns how the response ended into the run's exit code (`exitCodes.ts`). In message
+ * mode a failing code comes with one stderr line that names the task and its state; a2a
+ * mode prints the protocol payloads only.
+ */
+function finishRun(
+	outcome: RunOutcome,
+	responseMode: ResponseMode,
+	stderr: WritableStreamLike
+): number {
+	const notice = responseMode === "a2a-protocol" ? undefined : runOutcomeNotice(outcome);
+	if (notice) {
+		writeLine(stderr, notice);
+	}
+	return runExitCode(outcome);
 }
 
 function canStream(agentCard: AgentCard): boolean {
@@ -648,22 +692,24 @@ export async function runHeadless(
 			options.requestMode === "streaming-message" &&
 			canStream(clientState.agentCard)
 		) {
-			await sendStreamingMessage({
+			const outcome = await sendStreamingMessage({
 				clientState,
 				params,
 				responseMode: options.responseMode,
 				stdout,
 				stderr
 			});
+			const exitCode = finishRun(outcome, options.responseMode, stderr);
 			logger.info("headless.run.completed", {
 				environmentId: selectedEnvironment,
 				selectedAgentKey: selectedAgent.agentKey,
 				selectedAgentId: selectedAgent.agentId,
 				selectedAgentHandle: selectedAgent.agentHandle,
 				requestMode: options.requestMode,
-				responseMode: options.responseMode
+				responseMode: options.responseMode,
+				exitCode
 			});
-			return 0;
+			return exitCode;
 		}
 
 		if (options.requestMode === "streaming-message") {
@@ -673,22 +719,24 @@ export async function runHeadless(
 			);
 		}
 
-		await sendSingleMessage({
+		const outcome = await sendSingleMessage({
 			clientState,
 			params,
 			responseMode: options.responseMode,
 			stdout,
 			stderr
 		});
+		const exitCode = finishRun(outcome, options.responseMode, stderr);
 		logger.info("headless.run.completed", {
 			environmentId: selectedEnvironment,
 			selectedAgentKey: selectedAgent.agentKey,
 			selectedAgentId: selectedAgent.agentId,
 			selectedAgentHandle: selectedAgent.agentHandle,
 			requestMode: options.requestMode,
-			responseMode: options.responseMode
+			responseMode: options.responseMode,
+			exitCode
 		});
-		return 0;
+		return exitCode;
 	} catch (error) {
 		logger.error("headless.run.failed", { error });
 		throw error;

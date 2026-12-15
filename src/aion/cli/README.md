@@ -190,6 +190,18 @@ poetry run aion chat \
 signed-in Skills requests use it; `aion serve`, `aion validate` and `aion logs` use `AION_CLIENT_ID` and
 `AION_CLIENT_SECRET` instead.
 
+**Headless run:**
+`aion chat run [OPTIONS] [MESSAGE]` sends one message without the terminal UI, through the same Node client as
+`aio run`, and exits with its code, which says how the agent's task ended:
+
+* `0` - the task completed, or the agent answered with a message
+* `1` - the task failed, was rejected or canceled, or the response ended before a final state (the connection
+  broke); in message mode stderr names it, as in `Task <id> ended failed.`. Also when the command cannot run
+* `2` - wrong arguments
+* `3` - the task waits for an answer or a sign-in (`INPUT_REQUIRED`, `AUTH_REQUIRED`)
+
+`--response-mode a2a` exits with the same codes and writes no stderr line. `aion chat run --help` lists the options.
+
 **Push Notifications:**
 When enabled, the chat interface can receive real-time notifications from the agent. Ensure your push receiver service is running on the specified URL.
 

@@ -169,6 +169,25 @@ By default, headless mode writes the rendered agent response to stdout and progr
 
 The Python package forwards `aion chat run ...` to the same implementation. Headless runs skip the interactive npm update prompt.
 
+The exit code says how the agent's task ended, so a script can tell a failed or waiting run from a
+finished one. `src/lib/exitCodes.ts` holds the table; `runHeadless` returns the code for the last
+task state the response carried, in both request modes and both response modes:
+
+| Code | When | stderr in message mode |
+| --- | --- | --- |
+| 0 | The task ended `COMPLETED`, or the agent answered with a message and no task | - |
+| 1 | The task ended `FAILED`, `REJECTED` or `CANCELED` | `Task <id> ended failed.` (the state in lower case) |
+| 1 | The response ended while the task was `SUBMITTED` or `WORKING` | `Task <id> ended before a final state (working).` |
+| 1 | A stream ended with no event at all | `The response ended before the agent answered.` |
+| 1 | The CLI could not run: no connection, no agent, not signed in | the error |
+| 2 | Kept for wrong arguments, which still exit 1 | |
+| 3 | The task ended `INPUT_REQUIRED` or `AUTH_REQUIRED` | - |
+
+A server of the SDK closes every stream with a final or waiting state, so a stream that stops on
+`SUBMITTED` or `WORKING` means the connection broke. A waiting task prints the agent's question to
+stdout and nothing to stderr. In `--response-mode a2a` the codes are the same and stderr carries no
+line: the JSON already holds the state. `aion chat run` exits with the code of the Node process.
+
 ### Answers, Markdown and scrollback
 
 The final answer uses the latest `aion:assistant-answer` artifact if present,
