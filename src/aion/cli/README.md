@@ -200,7 +200,17 @@ signed-in Skills requests use it; `aion serve`, `aion validate` and `aion logs` 
 * `2` - wrong arguments
 * `3` - the task waits for an answer or a sign-in (`INPUT_REQUIRED`, `AUTH_REQUIRED`)
 
-`--response-mode a2a` exits with the same codes and writes no stderr line. `aion chat run --help` lists the options.
+`--response-mode a2a` exits with the same codes and writes no stderr line. Its stdout is the A2A JSON the protocol
+answers with, one compact object per line: an A2A `SendMessageResponse` for a send (`{"task": …}` or
+`{"message": …}`), an A2A `StreamResponse` per event with `--request-mode streaming-message` (`{"task": …}`,
+`{"statusUpdate": …}`, `{"artifactUpdate": …}`, `{"message": …}`), with enum names such as `"TASK_STATE_FAILED"`
+and `"ROLE_AGENT"`; a2a-sdk reads each line with `json_format.Parse`:
+
+```text
+{"statusUpdate":{"taskId":"t1","contextId":"c1","status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{"messageId":"m2","role":"ROLE_AGENT","parts":[{"text":"Which account?"}]}}}}
+```
+
+`aion chat run --help` lists the options.
 
 **Push Notifications:**
 When enabled, the chat interface can receive real-time notifications from the agent. Ensure your push receiver service is running on the specified URL.

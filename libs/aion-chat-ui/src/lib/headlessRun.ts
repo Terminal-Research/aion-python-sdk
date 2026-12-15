@@ -26,6 +26,7 @@ import {
 	shouldShowNoAgentMessageNotice
 } from "./chatSession.js";
 import { ResponseAnswer } from "./responseAnswer.js";
+import { toSendMessageResponseJson, toStreamResponseJson } from "./protocolOutput.js";
 import { runExitCode, runOutcomeNotice, type RunOutcome } from "./exitCodes.js";
 import { loadChatSettings } from "./chatSettings.js";
 import {
@@ -472,8 +473,9 @@ function observeOutcome(outcome: RunOutcome, event: StreamEvent | Message | Task
 	return outcome;
 }
 
-function writeRawPayload(stream: WritableStreamLike, payload: unknown): void {
-	writeLine(stream, JSON.stringify(payload));
+/** Writes one A2A JSON object as one compact line, the form of `--response-mode a2a`. */
+function writeProtocolJson(stream: WritableStreamLike, json: unknown): void {
+	writeLine(stream, JSON.stringify(json));
 }
 
 async function sendSingleMessage({
@@ -492,7 +494,7 @@ async function sendSingleMessage({
 	const response = await clientState.client.sendMessage(params);
 	const outcome = observeOutcome({ kind: "none" }, response);
 	if (responseMode === "a2a-protocol") {
-		writeRawPayload(stdout, response);
+		writeProtocolJson(stdout, toSendMessageResponseJson(response));
 		return outcome;
 	}
 
@@ -528,7 +530,7 @@ async function sendStreamingMessage({
 			outcome = observeOutcome(outcome, event);
 		}
 		if (responseMode === "a2a-protocol") {
-			writeRawPayload(stdout, streamResponse);
+			writeProtocolJson(stdout, toStreamResponseJson(streamResponse));
 			continue;
 		}
 		if (!event) {

@@ -4,6 +4,8 @@ A LangGraph agent served by a real ``aion serve`` ends its task by the text it
 gets: ``hello`` completes, ``fail`` raises (``FAILED``) and ``ask`` calls
 ``interrupt()`` (``INPUT_REQUIRED``). The bundled CLI runs on real Node, both
 directly and through the Python launcher, which passes Node's exit code on.
+In ``--response-mode a2a`` every stdout line is A2A JSON that a2a-sdk parses:
+a ``SendMessageResponse`` for a send, a ``StreamResponse`` per stream event.
 
 The server verifies callers against a local key set (``AION_API_HOST``), and the
 CLI presents an anonymous session token signed with that key through
@@ -24,6 +26,8 @@ from pathlib import Path
 
 import httpx
 import pytest
+from a2a.types import SendMessageResponse, StreamResponse, TaskState
+from google.protobuf import json_format
 
 from tests.support.aion_tokens import SigningKey
 
@@ -186,6 +190,30 @@ CASES = [
     pytest.param("ask", 3, "Which account?", None, id="input-required"),
 ]
 
+FINAL_STATES = {
+    "hello": TaskState.TASK_STATE_COMPLETED,
+    "fail": TaskState.TASK_STATE_FAILED,
+    "ask": TaskState.TASK_STATE_INPUT_REQUIRED,
+}
+
+
+def _last_task_state(lines: list[str], request_mode: str) -> int:
+    """The task state of the last A2A response line, each line parsed by a2a-sdk."""
+    state = TaskState.TASK_STATE_UNSPECIFIED
+    for line in lines:
+        if request_mode == "send-message":
+            response = json_format.Parse(line, SendMessageResponse())
+            assert response.WhichOneof("payload") == "task", line
+            state = response.task.status.state
+            continue
+        event = json_format.Parse(line, StreamResponse())
+        kind = event.WhichOneof("payload")
+        if kind == "task":
+            state = event.task.status.state
+        elif kind == "status_update":
+            state = event.status_update.status.state
+    return state
+
 
 @pytest.mark.parametrize("request_mode", ["send-message", "streaming-message"])
 @pytest.mark.parametrize(("text", "code", "reply", "notice"), CASES)
@@ -207,17 +235,25 @@ def test_aio_run_exits_with_the_code_of_the_task_state(served, node, request_mod
         assert result.stderr.startswith("Task ") and result.stderr.rstrip().endswith(notice), result.stderr
 
 
+@pytest.mark.parametrize("request_mode", ["send-message", "streaming-message"])
 @pytest.mark.parametrize(("text", "code", "reply", "notice"), CASES)
-def test_aion_chat_run_passes_the_code_on_in_a2a_mode(served, text, code, reply, notice):
+def test_aion_chat_run_prints_a2a_json_and_passes_the_code_on(
+    served, request_mode, text, code, reply, notice
+):
     url, directory, token = served
     result = _run(
         [
             sys.executable, "-m", "aion.cli", "chat", "run",
-            "--url", url, "--agent-id", AGENT_ID, "--token", token, "--response-mode", "a2a", text,
+            "--url", url, "--agent-id", AGENT_ID, "--token", token,
+            "--request-mode", request_mode, "--response-mode", "a2a", text,
         ],
         directory,
     )
 
     assert result.returncode == code, result.stderr
-    assert reply in result.stdout
     assert "ended" not in result.stderr
+    lines = result.stdout.splitlines()
+    assert lines and (request_mode == "streaming-message" or len(lines) == 1), result.stdout
+    assert _last_task_state(lines, request_mode) == FINAL_STATES[text]
+    assert reply in result.stdout
+    assert "$case" not in result.stdout

@@ -145,7 +145,7 @@ describe("parseArgs", () => {
 
 		expect(output).toContain("Usage:\n  aio run [options] [message]");
 		expect(output).toContain("Agent selection:");
-		expect(output).toContain("Streaming a2a mode writes JSONL events.");
+		expect(output).toContain("a2a mode writes one A2A StreamResponse JSON line per event.");
 	});
 });
 
