@@ -21,6 +21,13 @@ contains the Version bearer and request-local callback attribution and can be
 passed to LangChain's MCP adapter. Build endpoints inside the current invocation;
 do not cache another caller's headers. Explicit selector overrides are rejected.
 
+Direct endpoint headers include the current W3C trace context when available.
+The LangGraph and ADK adapters keep the endpoint's credentials in their
+connection settings and resolve the trace on each HTTP request. This keeps
+startup spans out of subsequent tool calls and per-turn trace IDs out of
+ADK's toolset cache. The gateway gives valid MCP `params._meta.traceparent`
+precedence over the HTTP header.
+
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from aion.api import CapabilityReference, CapabilitySubject

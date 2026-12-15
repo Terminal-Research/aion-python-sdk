@@ -16,9 +16,10 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.exceptions import AionAuthenticationError
-from aion.api.callback_attribution import callback_headers
+from aion.api.callback_attribution import callback_headers, inject_trace_context
 from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
+from aion.core.runtime.context import get_aion_runtime_context
 
 if TYPE_CHECKING:
     from aion.core.runtime.context.models import AionRuntimeContext
@@ -58,6 +59,20 @@ class AionMcpEndpoint:
     url: str
     headers: Mapping[str, str] = field(default_factory=dict)
     transport: str = "http"
+    _trace_at_send: bool = field(default=False, kw_only=True, repr=False)
+
+    def session_headers(self) -> dict[str, str]:
+        """Return connection headers for the SDK's MCP HTTP client.
+
+        The direct headers are a snapshot. A reusable adapter needs the trace
+        of the call, including when discovery ran in a startup span. Preserve
+        custom headers on manually constructed endpoints.
+        """
+        headers = dict(self.headers)
+        if self._trace_at_send:
+            headers.pop("traceparent", None)
+            headers.pop("tracestate", None)
+        return headers
 
     def as_langchain_config(self) -> dict[str, Any]:
         """Return a server config for ``MultiServerMCPClient``.
@@ -72,7 +87,7 @@ class AionMcpEndpoint:
             "httpx_client_factory": aion_mcp_http_client,
         }
         if self.headers:
-            config["headers"] = dict(self.headers)
+            config["headers"] = self.session_headers()
         return config
 
     def as_multi_server_config(self) -> dict[str, dict[str, Any]]:
@@ -84,8 +99,19 @@ class AionMcpEndpoint:
         return {self.name: self.as_langchain_config()}
 
 
+async def _trace_request(request) -> None:
+    # HTTPX carries request extensions across redirects. Keep the trace on
+    # the original gateway origin even when the transport follows redirects.
+    origin = (request.url.scheme, request.url.host, request.url.port)
+    if request.extensions.setdefault("aion.mcp.origin", origin) != origin:
+        request.headers.pop("traceparent", None)
+        request.headers.pop("tracestate", None)
+        return
+    inject_trace_context(request.headers, get_aion_runtime_context())
+
+
 def aion_mcp_http_client(headers=None, timeout=None, auth=None, **_transport_options):
-    """Use MCP transport defaults with callback errors intact.
+    """Use MCP transport defaults with request tracing and callback errors intact.
 
     The client comes from the installed mcp's ``create_mcp_http_client``: an
     ``httpx`` client with mcp 1, an ``httpx2`` client with mcp 2.
@@ -105,6 +131,7 @@ def aion_mcp_http_client(headers=None, timeout=None, auth=None, **_transport_opt
     from mcp.shared._httpx_utils import create_mcp_http_client
 
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    client.event_hooks["request"].append(_trace_request)
     client.event_hooks["response"].append(async_callback_response_hook)
     return client
 
@@ -117,7 +144,7 @@ def aion_mcp_authorization_headers(
 ) -> dict[str, str]:
     """Build authenticated headers for remote Aion MCP requests.
 
-    Forward the current request's signed usage carrier when available. Without
+    Include the active W3C trace and signed usage carrier when available. Without
     one, Aion resolves attribution from the authenticated credentials; deployment
     credentials use the deployment's current daemon identity and workspace.
 
@@ -138,7 +165,7 @@ def aion_mcp_authorization_headers(
 
     return callback_headers(
         {"Authorization": f"Bearer {token}"},
-        usage_attribution=usage_attribution, context=context,
+        usage_attribution=usage_attribution, context=context, include_trace=True,
     )
 
 
@@ -321,6 +348,7 @@ def _runtime_context_endpoints(
                 name=_capability_endpoint_name(reference),
                 url=paths.capability_url(reference),
                 headers=headers,
+                _trace_at_send=True,
             )
         )
     return endpoints
@@ -338,6 +366,7 @@ def _reference_endpoint(
     return AionMcpEndpoint(
         name=name or _capability_endpoint_name(reference),
         url=paths.capability_url(reference),
+        _trace_at_send=True,
         headers=aion_mcp_authorization_headers(
             token,
             usage_attribution=usage_attribution,

@@ -190,3 +190,46 @@ async def test_log_lines_name_the_span_they_were_written_in(spans, log_spans) ->
 
     assert log_spans.spans_of("aion.server.core.middlewares.tracing") == {REQUEST_SPAN_NAME}
     assert log_spans.spans_of("aion.langgraph.server.execution.langgraph_executor") == {TURN_SPAN_NAME}
+
+
+async def test_a_turn_continues_the_platform_trace_on_model_and_mcp_requests(spans, monkeypatch):
+    """Observe both HTTP transports with an actual traced SendMessage running a graph."""
+    import httpx
+    from langgraph.graph import MessagesState, StateGraph, START, END
+    from langchain_core.messages import AIMessage
+
+    from aion.api.model_service_client import AionModelClientConfig
+    from aion.mcp.endpoints import aion_mcp_http_client
+    from tests.support import agent_app as app_module
+
+    observed = {}
+
+    async def handle(_, request):
+        observed[request.url.path] = request.headers.get("traceparent")
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    model = AionModelClientConfig("https://api.test/v1", "token")
+
+    async def answer(state):
+        async with model.async_openai_kwargs()["http_client"] as client:
+            await client.post("https://api.test/v1/chat/completions")
+        async with aion_mcp_http_client(headers={"Authorization": "Bearer test"}) as client:
+            await client.post("https://api.test/mcp/capabilities/mcp.aion.docs")
+        return {"messages": [AIMessage(content="done")]}
+
+    def graph(release):
+        builder = StateGraph(MessagesState)
+        builder.add_node("answer", answer)
+        builder.add_edge(START, "answer")
+        builder.add_edge("answer", END)
+        return builder
+
+    monkeypatch.setattr(app_module, "_graph", graph)
+    async with agent_app() as served:
+        spans.clear()
+        result = await served.rpc("SendMessage", traced_message("hello"))
+        named = await finished(spans, [TURN_SPAN_NAME])
+    assert result["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
+    expected = f"00-{PLATFORM_TRACE_ID}-{named[TURN_SPAN_NAME].context.span_id:016x}-01"
+    assert observed == {"/v1/chat/completions": expected, "/mcp/capabilities/mcp.aion.docs": expected}

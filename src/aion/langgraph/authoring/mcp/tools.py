@@ -383,7 +383,7 @@ async def _load_tools_with_langchain_mcp(
             Client(
                 StreamableHttpTransport(
                     endpoint.url,
-                    headers=dict(endpoint.headers),
+                    headers=endpoint.session_headers(),
                     httpx_client_factory=aion_mcp_http_client,
                 )
             )

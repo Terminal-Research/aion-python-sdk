@@ -307,7 +307,7 @@ def _adk_mcp_toolset_from_endpoint(
     return McpToolset(
         connection_params=StreamableHTTPConnectionParams(
             url=endpoint.url,
-            headers=dict(endpoint.headers),
+            headers=endpoint.session_headers(),
             httpx_client_factory=aion_mcp_http_client,
         ),
         tool_filter=tool_filter,
@@ -321,7 +321,7 @@ def _endpoint_cache_key(endpoint: AionMcpEndpoint) -> tuple[Any, ...]:
         endpoint.name,
         endpoint.url,
         endpoint.transport,
-        tuple(sorted(endpoint.headers.items())),
+        tuple(sorted(endpoint.session_headers().items())),
     )
 
 

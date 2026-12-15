@@ -47,6 +47,8 @@
 
 ### Bug Fixes
 
+* **core:** continue the active trace on model service and MCP gateway requests
+
 * **core:** accept fractional progress in video job status
 
 * **server:** select the configured PostgreSQL schema through Supabase's session pooler

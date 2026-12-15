@@ -272,3 +272,22 @@ def test_an_llm_agent_gets_the_tools_of_aion_adk_mcp_toolset(monkeypatch) -> Non
     tools = asyncio.run(agent.canonical_tools(ReadonlyContext(invocation)))
 
     assert [tool.name for tool in tools] == ["lookup"]
+
+
+async def test_adk_reuses_the_toolset_without_caching_a_turn_trace(monkeypatch):
+    from opentelemetry.sdk.trace import TracerProvider
+
+    install_fake_google_adk(monkeypatch)
+    tracer = TracerProvider().get_tracer(__name__)
+    toolset = aion_adk_mcp_toolset(
+        capability_references=[CapabilityReference.global_mcp()],
+        jwt_manager=FakeAsyncTokenManager(),
+        base_url="https://api.example.test",
+    )
+    for name in ("first", "second"):
+        with tracer.start_as_current_span(name):
+            await toolset.get_tools()
+
+    cached, = toolset._toolsets.values()
+    assert cached.connection_params.headers == {"Authorization": "Bearer jwt-token"}
+    await toolset.close()

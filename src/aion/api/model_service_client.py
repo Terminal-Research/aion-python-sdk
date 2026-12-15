@@ -233,7 +233,7 @@ def aion_model_request_headers(
         *,
         usage_attribution_provider: UsageAttributionProvider | None = None,
 ) -> dict[str, str]:
-    """Build request-local callback headers without an independent selector.
+    """Build model headers with request attribution and the current W3C trace.
 
     Args:
         existing: Existing transport headers; conflicting inputs are refused.
@@ -241,11 +241,12 @@ def aion_model_request_headers(
             agree with the active request rather than overriding its identity.
 
     Returns:
-        Exclusive callback attribution for the Version-authenticated request.
+        Version callback headers. An explicit traceparent takes precedence.
     """
     return callback_headers(
         existing,
         usage_attribution=usage_attribution_provider() if usage_attribution_provider else None,
+        include_trace=True,
     )
 
 
@@ -313,7 +314,7 @@ def _same_origin(url: httpx.URL, base_url: str) -> bool:
 
 
 def aion_model_request_hook(request: httpx.Request, *, base_url: str | None = None) -> None:
-    """Attach the current carrier only to requests to the configured Aion origin.
+    """Scope usage attribution and trace context to the configured Aion origin.
 
     Args:
         request: Prepared HTTPX request, including redirects.
@@ -322,6 +323,8 @@ def aion_model_request_hook(request: httpx.Request, *, base_url: str | None = No
     request.headers.pop("Aion-Caller-Id", None)
     if not _same_origin(request.url, base_url or aion_model_base_url()):
         request.headers.pop(AION_USAGE_ATTRIBUTION_HEADER, None)
+        request.headers.pop("traceparent", None)
+        request.headers.pop("tracestate", None)
         return
     request.headers.update(aion_model_request_headers(request.headers.multi_items()))
 

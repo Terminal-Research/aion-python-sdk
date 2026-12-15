@@ -75,6 +75,15 @@ supplied bytes, checks the configured API origin and File route, and never
 follows redirects. Public File contracts and examples are in the
 [File Service docs](https://docs.aion.to/docs/resources/file-service).
 
+### Model traces
+
+The SDK model clients inject the current OpenTelemetry span's W3C
+`traceparent` and its optional `tracestate` at request time. Without an
+active span, a valid A2A traceability carrier can supply the parent. An
+explicit model request parent takes precedence. The SDK does not copy
+baggage from the inbound request. Model client hooks remove trace context
+on redirects away from the configured origin.
+
 ### Decisions
 
 `create_decision` and `create_decision_async` wrap a caller-owned OpenAI client
