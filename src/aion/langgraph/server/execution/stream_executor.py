@@ -1,6 +1,7 @@
 """Per-call stream executor for LangGraph astream."""
 
 import logging
+import warnings
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -59,6 +60,16 @@ def _internal_call_marker() -> Optional[tuple[str, Any]]:
     ``LLMToolEmulator`` call the model with it, and so may any middleware
     through ``internal_call_metadata()``; its value is a token of the process,
     so the user cannot set it. langchain before 1.3.15 marks no call.
+
+    From langchain 1.7 these middlewares also tag the call with LangGraph's
+    ``TAG_NOSTREAM``, so LangGraph keeps it out of the "messages" stream before
+    the server sees it, and ``internal_call_metadata()`` is deprecated. The
+    marker still recognizes a call that carries only the metadata, from a
+    middleware that uses the deprecated helper. Reading the token through that
+    helper would print langchain's deprecation warning wherever the server is
+    imported, the output of every ``aion`` command included, so the warning is
+    suppressed for this one read. Once langchain drops the module, the import
+    fails and no call is marked.
     """
     try:
         from langchain.agents.middleware.internal_call_transformer import (
@@ -67,7 +78,11 @@ def _internal_call_marker() -> Optional[tuple[str, Any]]:
         )
     except ImportError:
         return None
-    return INTERNAL_CALL_METADATA_KEY, internal_call_metadata()[INTERNAL_CALL_METADATA_KEY]
+    with warnings.catch_warnings():
+        # LangChainDeprecationWarning is a DeprecationWarning.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        metadata = internal_call_metadata()
+    return INTERNAL_CALL_METADATA_KEY, metadata[INTERNAL_CALL_METADATA_KEY]
 
 
 _INTERNAL_CALL = _internal_call_marker()

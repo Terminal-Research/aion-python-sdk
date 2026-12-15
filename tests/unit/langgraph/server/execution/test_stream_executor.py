@@ -1,3 +1,4 @@
+import warnings
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -211,11 +212,34 @@ class TestInternalModelCalls:
 
     @staticmethod
     def _internal_call_metadata():
-        module = pytest.importorskip(
+        """The metadata langchain puts on a middleware's own model call, read without its deprecation warning."""
+        pytest.importorskip(
             "langchain.agents.middleware.internal_call_transformer",
             reason="langchain marks a middleware's own model calls from 1.3.15",
         )
-        return module.internal_call_metadata()
+        from aion.langgraph.server.execution import stream_executor
+
+        key, token = stream_executor._INTERNAL_CALL
+        return {key: token}
+
+    def test_the_marker_is_read_without_langchains_deprecation_warning(self):
+        """langchain 1.7 deprecates the helper the token is read through; reading it warns nobody.
+
+        The server is imported by every ``aion`` command, so a warning here
+        would be printed into the output of each of them.
+        """
+        pytest.importorskip(
+            "langchain.agents.middleware.internal_call_transformer",
+            reason="langchain marks a middleware's own model calls from 1.3.15",
+        )
+        from aion.langgraph.server.execution import stream_executor
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            marker = stream_executor._internal_call_marker()
+
+        assert marker == stream_executor._INTERNAL_CALL
+        assert [str(warning.message) for warning in caught] == []
 
     async def test_a_call_langchain_marks_internal_is_left_out(self):
         """A summary of the history streams before the answer; only the answer is converted."""

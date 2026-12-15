@@ -62,6 +62,7 @@
 
 ### Bug Fixes
 
+* **langgraph:** with langchain 1.7, keep langchain's deprecation warning for `internal_call_metadata()` out of the output of every `aion` command and of the server: the server read the token that marks a middleware's own model call through that helper as it was imported
 * **adk:** run a synchronous function tool in ADK's tool thread pool (four threads) with google-adk 2.11 and later: it ran on the server's event loop and held up every other conversation of the process until it returned, and the messages it sent with `emit_*` reached the client only after it. The synchronous tools of one model response run at the same time, so they must be thread-safe
 * **server:** answer an unexpected server error with a bare `Internal error` (`-32603`) in every A2A method, 1.0 and 0.3, in a plain response and in a stream; the exception's text, with the database's address and user, the SQL statement and its parameters, reached the client. The exception is logged with its traceback
 * **server:** take a conversation that became free while a message was being admitted: a message sent as a turn ended or was cancelled on another server got `context_busy` with no task named
