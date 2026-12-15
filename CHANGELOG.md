@@ -9,6 +9,8 @@
 
 ### Features
 
+* **server:** give clients the agent's address behind the proxy in its agent card when `AION_PUBLIC_URL` names the proxy's public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id percent-encoded, as in every agent path the proxy and the CLI give. Without it the card keeps the address the server listens on
+
 * **core:** open speech and video links as single-pass streams with shared HTTP errors
 
 * **core:** poll a video by receipt or URL with optional bounded waiting

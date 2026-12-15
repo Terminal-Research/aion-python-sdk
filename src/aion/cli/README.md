@@ -126,6 +126,10 @@ The system provides multiple access methods for each agent:
 
 Each configured agent will display both direct and proxy endpoints in the welcome message upon startup.
 
+An agent id that a URL cannot carry as it is, such as `Sales Agent`, is percent-encoded in every proxy address: `/agents/Sales%20Agent`.
+
+The agent card gives clients the address for their requests. With `AION_PUBLIC_URL` set to the proxy's public address, such as `https://agents.example.com`, every agent's card gives `https://agents.example.com/agents/{agent_id}`, so a client that found the agent from outside reaches it through the proxy. The agent ports are assigned anew at every start, so an agent is reachable from outside only through the proxy. Without the variable the card gives the direct address, `http://0.0.0.0:{agent_port}`, which works only on the same machine.
+
 ---
 
 ### `aion chat`

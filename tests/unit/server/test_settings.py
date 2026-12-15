@@ -70,3 +70,54 @@ def test_encryption_key_without_cryptography_names_the_server_extras(
     assert 'pip install "aionto-sdk[langgraph-server]"' in result.stdout
     assert 'pip install "aionto-sdk[adk-server]"' in result.stdout
     assert "[server]" not in result.stdout
+
+
+class TestPublicUrl:
+    """AION_PUBLIC_URL: the public address of the proxy, checked when the settings are read."""
+
+    def test_unset_and_blank_mean_no_public_address(self):
+        """Without it the card keeps the local address."""
+        assert AppSettings().public_url is None
+        assert AppSettings(AION_PUBLIC_URL="  ").public_url is None
+
+    @pytest.mark.parametrize(("value", "expected"), [
+        ("https://agents.example.com", "https://agents.example.com"),
+        ("https://agents.example.com/", "https://agents.example.com"),
+        (" http://localhost:8000// ", "http://localhost:8000"),
+        ("https://example.com/aion/", "https://example.com/aion"),
+    ])
+    def test_a_trailing_slash_and_whitespace_are_dropped(self, value, expected):
+        """The agent path is appended as is, so the base must not end in a slash."""
+        assert AppSettings(AION_PUBLIC_URL=value).public_url == expected
+
+    @pytest.mark.parametrize("value", [
+        "agents.example.com",
+        "/agents",
+        "ftp://agents.example.com",
+        "https://",
+        "https://agents.example.com:port",
+    ])
+    def test_an_address_that_is_not_absolute_http_is_refused(self, value):
+        """A relative or malformed address would reach every card unnoticed."""
+        with pytest.raises(ValidationError, match="absolute http or https address"):
+            AppSettings(AION_PUBLIC_URL=value)
+
+    @pytest.mark.parametrize("value", [
+        "https://agents.example.com?region=eu",
+        "https://agents.example.com#top",
+        "https://agents.example.com/?",
+    ])
+    def test_a_query_or_a_fragment_is_refused(self, value):
+        """The agent path is appended to the address, after which neither would make sense."""
+        with pytest.raises(ValidationError, match="query or a fragment"):
+            AppSettings(AION_PUBLIC_URL=value)
+
+    def test_a_refused_value_names_the_variable_at_startup(self, monkeypatch):
+        """The settings are read from the environment as the server starts."""
+        from aion.core.exceptions import ConfigurationError
+        from aion.core.utils.env_settings import load_env_settings
+
+        monkeypatch.setenv("AION_PUBLIC_URL", "agents.example.com")
+
+        with pytest.raises(ConfigurationError, match="AION_PUBLIC_URL must be an absolute"):
+            load_env_settings(AppSettings)

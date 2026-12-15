@@ -571,6 +571,16 @@ this section says otherwise.
   PostgreSQL store also refuses one issued for different filters.
 - **The agent card** carries a weak `ETag`; a request with a matching
   `If-None-Match` answers `304`.
+- **The address in the agent card**, in both of its interfaces, is the
+  agent's address behind the proxy when `AION_PUBLIC_URL` gives the proxy's
+  public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id
+  percent-encoded by `build_agent_path` (`aion.server.constants`), the
+  builder the proxy's routes and the CLI use too. The variable always names
+  the proxy, also for a server started without one; a value that is not an
+  absolute `http` or `https` address, or that carries a query or a fragment,
+  stops the server at startup. Without it the card gives the address the
+  server listens on, `http://0.0.0.0:<port>`, which reaches the agent only
+  from the same machine.
 - **Push notifications** carry the config's `token` as
   `X-A2A-Notification-Token` and its `authentication` as `Authorization:
   <scheme> <credentials>`; credentials without a scheme are sent as
