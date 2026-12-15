@@ -72,6 +72,16 @@ aio run --agent @team-agent --response-mode a2a "Hello"    # raw A2A JSON
 
 The reply goes to standard output and progress to standard error.
 
+The exit code says how the agent's task ended:
+
+| Code | When |
+| --- | --- |
+| `0` | The task completed, or the agent answered with a message. |
+| `1` | The task failed, was rejected or canceled, or ended before a final state. Also when `aio run` cannot run. |
+| `3` | The task waits for an answer or a sign-in. |
+
+See [exit codes](https://docs.aion.to/sdk/typescript/commands/run#exit-codes) for the message on standard error.
+
 ## Add skills to Codex, Claude Code, Deep Agents or Google Antigravity
 
 ```bash
