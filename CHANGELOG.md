@@ -10,6 +10,8 @@
 
 ### Features
 
+* **server:** give clients the agent's address behind the proxy in its agent card when `AION_PUBLIC_URL` names the proxy's public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id percent-encoded, as in every agent path the proxy and the CLI give. Without it the card keeps the address the server listens on
+
 * **cli:** restart an agent that stops while `aion serve` serves, on the same port, after a pause that doubles from 1 s up to 60 s; requests that reach it meanwhile wait for the new process. `aion serve` no longer exits when every agent has stopped
 
 * **core:** open speech and video links as single-pass streams with shared HTTP errors

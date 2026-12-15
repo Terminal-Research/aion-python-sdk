@@ -179,7 +179,7 @@ def events_of(response: httpx.Response) -> Any:
 
 
 @asynccontextmanager
-async def agent_app(database=None) -> AsyncIterator[ServedApp]:
+async def agent_app(database=None, agent_id: str = AGENT_ID) -> AsyncIterator[ServedApp]:
     """The application ``AppFactory`` builds, on PostgreSQL when ``database`` is an open ``db_manager``.
 
     Without one the server runs on its in-memory stores, whatever the process
@@ -196,7 +196,7 @@ async def agent_app(database=None) -> AsyncIterator[ServedApp]:
 
     with patch("aion.server.tasks.store_manager.db_manager", db):
         agent = await AionAgent.from_adapter(
-            AGENT_ID,
+            agent_id,
             AgentConfig(path="agent.py:graph", name="Protocol agent", description="Answers by the text it gets"),
             adapter,
             _graph(release),
@@ -235,20 +235,21 @@ async def proxied(served: ServedApp) -> AsyncIterator[ServedApp]:
     routes and its ``RequestHandler`` - with the HTTP client it forwards
     through reaching the agent's application in this process.
     """
-    from aion.proxy.constants import build_agent_path
+    from aion.server.constants import build_agent_path
     from aion.proxy.handlers import RequestHandler
     from aion.proxy.routes import ProxyRouter
     from aion.proxy.server import AionAgentProxyServer
 
+    agent_id = served.factory.aion_agent.id
     agent_url = "http://agent"
-    proxy = AionAgentProxyServer({AGENT_ID: agent_url})
+    proxy = AionAgentProxyServer({agent_id: agent_url})
     upstream = httpx.AsyncClient(transport=httpx.ASGITransport(app=served.factory.get_fastapi_app()))
     proxy.request_handler = RequestHandler(proxy.agent_urls, upstream)
     ProxyRouter(agent_proxy_server=proxy, request_handler=proxy.request_handler).register_routes()
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=proxy.app), base_url="http://proxy")
     try:
         yield ServedApp(
-            factory=served.factory, client=client, release=served.release, rpc_path=build_agent_path(AGENT_ID)
+            factory=served.factory, client=client, release=served.release, rpc_path=build_agent_path(agent_id)
         )
     finally:
         await client.aclose()

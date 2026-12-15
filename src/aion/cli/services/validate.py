@@ -209,7 +209,7 @@ def build_registration_documents(config: Any) -> tuple[dict[str, Any], dict[str,
     from a2a.server.request_handlers.response_helpers import agent_card_to_dict
 
     from aion.core.config import AgentConfigurationCollector
-    from aion.proxy.constants import AGENT_PROXY_PREFIX
+    from aion.server.constants import AGENT_PROXY_PREFIX, build_agent_path
     from aion.server.agent.card import AionAgentCard
     from aion.server.types import ConfigurationFileResponse
     from aion.server.utils.deployment import generate_a2a_manifest, get_protocol_version
@@ -224,7 +224,7 @@ def build_registration_documents(config: Any) -> tuple[dict[str, Any], dict[str,
         _register_agent_extensions(agent_config)
         card = AionAgentCard.from_config(
             config=agent_config,
-            base_url=CARD_BASE_URL + AGENT_PROXY_PREFIX.format(agent_id=agent_id),
+            base_url=CARD_BASE_URL + build_agent_path(agent_id),
         )
         configuration = ConfigurationFileResponse(
             protocolVersion=get_protocol_version(),
