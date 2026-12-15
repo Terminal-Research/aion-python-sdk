@@ -1002,3 +1002,219 @@ it.each(["", " \n\t"])("does not restore draft text after a blank answer (%j)", 
 	expect(stdout.output()).toBe("");
 	expect(stderr.output()).toContain("no agent message");
 });
+
+describe("runHeadless exit codes", () => {
+	const streamingCard = {
+		...agentCard,
+		capabilities: { extensions: [], streaming: true }
+	};
+
+	function statusEvent(state: TaskState, text?: string): StreamResponse {
+		return {
+			payload: {
+				$case: "statusUpdate",
+				value: {
+					taskId: "t1",
+					contextId: "context-1",
+					status: {
+						state,
+						message: text ? message("agent-1", "agent", text, "t1") : undefined,
+						timestamp: undefined
+					},
+					metadata: undefined
+				}
+			}
+		};
+	}
+
+	function taskEvent(state: TaskState): StreamResponse {
+		return { payload: { $case: "task", value: taskWithState(state) } };
+	}
+
+	function taskWithState(state: TaskState, text?: string): Task {
+		return task({
+			id: "t1",
+			status: {
+				state,
+				message: text ? message("agent-1", "agent", text, "t1") : undefined,
+				timestamp: undefined
+			}
+		});
+	}
+
+	async function run(
+		requestMode: HeadlessRunOptions["requestMode"],
+		responseMode: HeadlessRunOptions["responseMode"],
+		client: ConnectedClient
+	): Promise<{ code: number; stdout: string; stderr: string }> {
+		const stdout = createStream();
+		const stderr = createStream();
+		const code = await runHeadlessForTest(options({ requestMode, responseMode }), {
+			stdout: stdout.stream,
+			stderr: stderr.stream,
+			loadChatSettingsImpl: () => ({ settings: settings() }),
+			discoverAgentSourcesImpl: async () => discoveryResult(),
+			connectClientImpl: async () => client,
+			buildMessagePartsImpl: async (text) => buildParts(text),
+			getStoredAccessTokenImpl: async () => undefined
+		});
+		return { code, stdout: stdout.output(), stderr: stderr.output() };
+	}
+
+	const cases: Array<{ state: TaskState; code: number; notice?: string }> = [
+		{ state: TaskState.TASK_STATE_COMPLETED, code: 0 },
+		{ state: TaskState.TASK_STATE_FAILED, code: 1, notice: "Task t1 ended failed." },
+		{ state: TaskState.TASK_STATE_REJECTED, code: 1, notice: "Task t1 ended rejected." },
+		{ state: TaskState.TASK_STATE_CANCELED, code: 1, notice: "Task t1 ended canceled." },
+		{ state: TaskState.TASK_STATE_INPUT_REQUIRED, code: 3 },
+		{ state: TaskState.TASK_STATE_AUTH_REQUIRED, code: 3 },
+		{
+			state: TaskState.TASK_STATE_WORKING,
+			code: 1,
+			notice: "Task t1 ended before a final state (working)."
+		},
+		{
+			state: TaskState.TASK_STATE_SUBMITTED,
+			code: 1,
+			notice: "Task t1 ended before a final state (submitted)."
+		}
+	];
+	const responseModes = ["message-output", "a2a-protocol"] as const;
+
+	for (const { state, code, notice } of cases) {
+		for (const responseMode of responseModes) {
+			const label = `${TaskState[state]} in ${responseMode}`;
+			const expectedNotice = responseMode === "a2a-protocol" ? undefined : notice;
+
+			it(`exits ${code} for a sent message whose task is ${label}`, async () => {
+				const result = await run(
+					"send-message",
+					responseMode,
+					connectedClient({
+						sendMessage: vi.fn(async () => taskWithState(state, "agent reply"))
+					})
+				);
+
+				expect(result.code).toBe(code);
+				if (expectedNotice) {
+					expect(result.stderr).toBe(`${expectedNotice}\n`);
+				} else {
+					expect(result.stderr).not.toContain("Task t1 ended");
+				}
+				if (responseMode === "a2a-protocol") {
+					expect(JSON.parse(result.stdout)).toMatchObject({ id: "t1" });
+				}
+			});
+
+			it(`exits ${code} for a stream whose task is ${label}`, async () => {
+				const final = state === TaskState.TASK_STATE_SUBMITTED
+					? [taskEvent(state)]
+					: [taskEvent(TaskState.TASK_STATE_SUBMITTED), statusEvent(state, "agent reply")];
+				const result = await run(
+					"streaming-message",
+					responseMode,
+					connectedClient({ card: streamingCard, streamEvents: final })
+				);
+
+				expect(result.code).toBe(code);
+				if (expectedNotice) {
+					expect(result.stderr).toBe(`${expectedNotice}\n`);
+				} else {
+					expect(result.stderr).not.toContain("Task t1 ended");
+				}
+				if (responseMode === "a2a-protocol") {
+					expect(result.stdout.trim().split("\n")).toHaveLength(final.length);
+				}
+			});
+		}
+	}
+
+	it("prints the agent's reply to stdout before the stderr line of a failed task", async () => {
+		const result = await run(
+			"send-message",
+			"message-output",
+			connectedClient({
+				sendMessage: vi.fn(async () =>
+					taskWithState(TaskState.TASK_STATE_FAILED, "The agent stopped on an unexpected error.")
+				)
+			})
+		);
+
+		expect(result.stdout).toBe("The agent stopped on an unexpected error.\n");
+		expect(result.stderr).toBe("Task t1 ended failed.\n");
+	});
+
+	it("prints the question of a task that waits for input and exits 3", async () => {
+		const result = await run(
+			"streaming-message",
+			"message-output",
+			connectedClient({
+				card: streamingCard,
+				streamEvents: [
+					taskEvent(TaskState.TASK_STATE_SUBMITTED),
+					statusEvent(TaskState.TASK_STATE_INPUT_REQUIRED, "Which account?")
+				]
+			})
+		);
+
+		expect(result).toEqual({ code: 3, stdout: "Which account?\n", stderr: "" });
+	});
+
+	for (const responseMode of responseModes) {
+		it(`exits 0 when the agent answers with a message in ${responseMode}`, async () => {
+			const sent = await run(
+				"send-message",
+				responseMode,
+				connectedClient({
+					sendMessage: vi.fn(async () => message("agent-1", "agent", "answer"))
+				})
+			);
+			const streamed = await run(
+				"streaming-message",
+				responseMode,
+				connectedClient({
+					card: streamingCard,
+					streamEvents: [
+						{ payload: { $case: "message", value: message("agent-1", "agent", "answer") } }
+					]
+				})
+			);
+
+			expect([sent.code, streamed.code]).toEqual([0, 0]);
+			expect(sent.stderr + streamed.stderr).toBe("");
+		});
+	}
+
+	it("exits 1 when a stream ends before any event", async () => {
+		const result = await run(
+			"streaming-message",
+			"message-output",
+			connectedClient({ card: streamingCard, streamEvents: [] })
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stderr).toBe("The response ended before the agent answered.\n");
+	});
+
+	it("keeps exiting 0 for a completed task that a stream updates with artifacts only", async () => {
+		const result = await run(
+			"streaming-message",
+			"message-output",
+			connectedClient({
+				card: streamingCard,
+				streamEvents: [
+					taskEvent(TaskState.TASK_STATE_WORKING),
+					{
+						payload: {
+							$case: "artifactUpdate",
+							value: { ...(streamArtifactUpdate("hi").payload!.value as TaskArtifactUpdateEvent), taskId: "t1" }
+						}
+					},
+					statusEvent(TaskState.TASK_STATE_COMPLETED)
+				]
+			})
+		);
+
+		expect(result).toEqual({ code: 0, stdout: "hi\n", stderr: "" });
+	});
+});

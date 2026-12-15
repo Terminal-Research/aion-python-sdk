@@ -260,6 +260,15 @@ def run(
       streaming-message falls back to send-message if the agent does not support streaming.
 
     \b
+    Exit codes:
+      0  The task completed, or the agent answered with a message
+      1  The task failed, was rejected or canceled, or ended before a final state, as when
+         the connection breaks; message mode names the task and its state on stderr.
+         Also when the command cannot run, as when it cannot reach the agent
+      2  Wrong arguments
+      3  The task waits for an answer or a sign-in (input-required, auth-required)
+
+    \b
     Examples:
       aion chat run --agent @team-agent "Summarize the latest status"
       cat prompt.txt | aion chat run --agent @team-agent -

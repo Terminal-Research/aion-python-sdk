@@ -137,6 +137,14 @@ Output:
   If streaming is requested but unsupported, aio falls back to send-message and
   writes a notice to stderr.
 
+Exit codes:
+  0  The task completed, or the agent answered with a message
+  1  The task failed, was rejected or canceled, or ended before a final state, as when
+     the connection breaks; message mode names the task and its state on stderr.
+     Also when aio cannot run, as when it cannot reach the agent
+  2  Wrong arguments
+  3  The task waits for an answer or a sign-in (input-required, auth-required)
+
 Examples:
   aio run --agent @team-agent "Summarize the latest status"
   aio run --env development http://localhost:8081 --agent @team-agent "Hello"

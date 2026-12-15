@@ -16,6 +16,7 @@
 * exit with an error that names `aio run` when `aio chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
 * attach only a file marked with `#`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason: the chat keeps the draft, `aio run` exits with 1. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text
 * print the error of an `aio run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead
+* exit `aio run` with a code that says how the agent's task ended: 0 completed, 1 failed, rejected, canceled or cut off before a final state, with a stderr line that names the task, 3 waiting for input or a sign-in; it exited with 0 whatever the task did
 
 ### Documentation
 
