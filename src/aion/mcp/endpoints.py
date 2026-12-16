@@ -47,14 +47,23 @@ class _CallbackSource:
     usage: str | None = None
     fallback: AionRuntimeContext | None = None
 
-    async def headers(self) -> dict[str, str]:
+    async def token_headers(self) -> dict[str, str]:
+        """Refresh transport credentials without reading the opener's invocation."""
         if isinstance(self.manager, str):
             token = self.manager
-        elif hasattr(self.manager, "get_token"):
+        elif callable(getattr(self.manager, "get_token", None)):
             token = await self.manager.get_token()
         else:
             token = await asyncio.to_thread(self.manager.get_token_sync)
-        return _authenticated_headers(token, self.usage, get_aion_runtime_context() or self.fallback)
+        if not token:
+            raise AionAuthenticationError("Unable to obtain an Aion API token.")
+        return {"Authorization": f"Bearer {token}"}
+
+    async def headers(self) -> dict[str, str]:
+        return callback_headers(
+            await self.token_headers(), usage_attribution=self.usage,
+            context=get_aion_runtime_context() or self.fallback, include_trace=True,
+        )
 
 
 def _explicit_fallback(context: AionRuntimeContext | None) -> AionRuntimeContext | None:
@@ -236,7 +245,13 @@ def aion_mcp_http_client(
         if request.extensions.get("aion.mcp.prepared"):
             return
         supplied = session.take(request) if session else None
-        resolved = supplied or await source.headers()
+        if supplied:
+            resolved = supplied
+        elif session and (session.bound or request.method in ("GET", "DELETE")):
+            # No sender owns a standalone event stream, reconnect, reply or teardown.
+            resolved = await source.token_headers()
+        else:
+            resolved = await source.headers()
         if "traceparent" in request.headers:
             resolved.pop("traceparent", None)
             resolved.pop("tracestate", None)

@@ -9,10 +9,15 @@ Only W3C trace fields belong in the message. Credentials stay in memory.
 from __future__ import annotations
 
 import json
+from collections import deque
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from typing import Any
+from uuid import uuid4
+
+import httpx
 
 HeaderProvider = Callable[[], Awaitable[dict[str, str]]]
 
@@ -23,7 +28,10 @@ class SessionRequests:
     def __init__(self, factory: Any) -> None:
         self.factory = factory
         self.provider: HeaderProvider | None = None
+        self.bound = False
         self.pending: dict[int | str, dict[str, str]] = {}
+        self.resumptions: dict[str, tuple[str, dict[str, str]]] = {}
+        self.outgoing: deque[tuple[str | None, int | str | None, dict[str, str]]] = deque()
 
     @classmethod
     def claim(cls, factory: Any, provider: HeaderProvider) -> SessionRequests | None:
@@ -32,9 +40,6 @@ class SessionRequests:
         if requests is None or requests.factory is not factory or requests.provider is not None:
             return None
         requests.provider = provider
-        # The writer and receiver inherit context variables when MCP starts them.
-        # Do not let clients created by their callbacks join this session.
-        opening_session.set(None)
         return requests
 
     def bind(self, session: Any) -> None:
@@ -44,14 +49,38 @@ class SessionRequests:
             return
         # MCP 1 exposes no before-send hook. Decorate just this instance's
         # stream, after initialization and before the session reaches callers.
+        self.bound = True
         session._write_stream = _InvocationStream(session._write_stream, self)
+        # The receive loop may already have entered the original stream.
+        if stack := getattr(session, "_exit_stack", None):
+            stack.callback(self.clear)
+
+    def clear(self) -> None:
+        """Discard unconsumed credentials on session exit."""
+        self.pending.clear()
+        self.resumptions.clear()
+        self.outgoing.clear()
 
     def take(self, request: Any) -> dict[str, str] | None:
-        """Consume headers once, before HTTP sends this session's JSON-RPC POST."""
-        if self.pending and request.method == "POST":
+        """Match an HTTP send to its caller. Never borrow another turn's headers."""
+        if request.method == "GET":
+            entry = self.resumptions.pop(request.headers.get("last-event-id"), None)
+            if entry is not None:
+                request.headers["last-event-id"], headers = entry
+                return headers
+        if request.method != "POST" or not (self.pending or self.outgoing):
+            return None
+        try:
             payload = json.loads(request.content)
-            if isinstance(payload, dict) and "method" in payload:
-                return self.pending.pop(payload.get("id"), None)
+        except (ValueError, httpx.RequestNotRead):
+            return None
+        if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+            return None
+        method, identifier = payload.get("method"), payload.get("id")
+        if method is not None and isinstance(identifier, (int, str)):
+            return self.pending.pop(identifier, None)
+        if self.outgoing and self.outgoing[0][:2] == (method, identifier):
+            return self.outgoing.popleft()[2]
         return None
 
 
@@ -69,11 +98,21 @@ class _InvocationStream:
         from mcp.types import JSONRPCRequest
 
         rpc = message.message.root
+        requests = self._requests
+        # Server-initiated replies run in the session receiver. That task has
+        # no invocation of its own, even when the opener had a signed carrier.
+        headers = await requests.provider() if opening_session.get() is not requests else {}
         if not isinstance(rpc, JSONRPCRequest):
-            await self._stream.send(message)
+            # MCP 1 serializes notifications and responses on the writer itself.
+            entry = (getattr(rpc, "method", None), getattr(rpc, "id", None), headers)
+            requests.outgoing.append(entry)
+            try:
+                await self._stream.send(message)
+            except BaseException:
+                requests.outgoing = deque(item for item in requests.outgoing if item is not entry)
+                raise
             return
 
-        headers = await self._requests.provider()
         if rpc.method == "tools/call" and "traceparent" in headers:
             params = rpc.params or {}
             meta = params.get("_meta") or {}
@@ -81,11 +120,22 @@ class _InvocationStream:
                 trace = {k: headers[k] for k in ("traceparent", "tracestate") if k in headers}
                 rpc.params = {**params, "_meta": {**trace, **meta}}
 
-        self._requests.pending[rpc.id] = headers
+        resume = getattr(message.metadata, "resumption_token", None)
+        if resume:
+            # A background reconnect and a caller can have the same event ID.
+            # Use an internal key until the HTTP hook restores the actual ID.
+            key = uuid4().hex
+            message = replace(message, metadata=replace(message.metadata, resumption_token=key))
+            requests.resumptions[key] = (resume, headers)
+        else:
+            requests.pending[rpc.id] = headers
         try:
             await self._stream.send(message)
         except BaseException:
-            self._requests.pending.pop(rpc.id, None)
+            if resume:
+                requests.resumptions.pop(key, None)
+            else:
+                requests.pending.pop(rpc.id, None)
             raise
 
 

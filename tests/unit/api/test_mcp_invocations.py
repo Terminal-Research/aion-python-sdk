@@ -296,3 +296,114 @@ async def test_nested_discovery_cannot_replace_the_outer_credential_provider(gat
                 await session.call_tool("search", {"q": "b"})
     assert any(headers["authorization"] == "Bearer nested" for _, headers in gateway)
     assert_calls(gateway, ["b"], metadata=True)
+
+
+async def test_notification_headers_follow_the_sender(gateway, monkeypatch):
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+    notifications = []
+
+    async def capture(transport, request):
+        if json.loads(request.content)["method"] == "notifications/progress":
+            notifications.append(request.headers)
+            return httpx.Response(202)
+        return await handle(transport, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", capture)
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    async with AsyncExitStack() as stack:
+        with turn("a"):
+            session = await stack.enter_async_context(client.session("aion_metatools"))
+        with turn("b"):
+            await session.send_progress_notification("b", 0.5)
+        await session.send_progress_notification("background", 0.5)
+        await session.send_ping()
+    first, second = notifications
+    assert first[AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+    assert first["traceparent"] == PARENTS["b"]
+    assert "traceparent" not in second and AION_USAGE_ATTRIBUTION_HEADER not in second
+
+
+async def test_explicit_sse_resumption_uses_the_resuming_invocation(gateway, monkeypatch):
+    from mcp import types
+    from mcp.shared.message import ClientMessageMetadata
+
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+    resumes = []
+
+    async def resume(transport, request):
+        if request.method == "GET":
+            resumes.append(request.headers)
+            return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  text='event: message\ndata: {"jsonrpc":"2.0","id":123,"result":{}}\n\n')
+        return await handle(transport, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", resume)
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    with turn("a"):
+        async with client.session("aion_metatools") as session:
+            with turn("b"):
+                await session.send_request(
+                    types.ClientRequest(types.PingRequest()), types.EmptyResult,
+                    metadata=ClientMessageMetadata(resumption_token="evt-1"),
+                )
+            assert not session._write_stream._requests.pending
+            assert not session._write_stream._requests.resumptions
+    headers, = resumes
+    assert headers["last-event-id"] == "evt-1"
+    assert headers["traceparent"] == PARENTS["b"]
+    assert headers[AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+    assert headers["authorization"] == "Bearer token-b"
+
+
+async def test_adk_session_maintenance_has_only_version_authentication(gateway, monkeypatch):
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+    maintenance = {}
+
+    async def stateful(transport, request):
+        if request.method in ("GET", "DELETE"):
+            maintenance[request.method] = request.headers
+            return httpx.Response(405 if request.method == "GET" else 200)
+        response = await handle(transport, request)
+        if json.loads(request.content)["method"] == "initialize":
+            response.headers["mcp-session-id"] = "session"
+        return response
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", stateful)
+    toolset, = aion_adk_mcp_toolsets_sync(**OPTIONS)
+    try:
+        with turn("a"):
+            await toolset.get_tools()
+    finally:
+        await toolset.close()
+    assert maintenance.keys() == {"GET", "DELETE"}
+    for headers in maintenance.values():
+        assert headers["authorization"].startswith("Bearer ")
+        for header in (AION_USAGE_ATTRIBUTION_HEADER, "traceparent", "tracestate"):
+            assert header not in headers
+
+
+async def test_server_ping_response_never_borrows_the_opener(gateway, monkeypatch):
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+    replies = []
+
+    async def ping(transport, request):
+        data = json.loads(request.content)
+        if "method" not in data:
+            replies.append(request.headers)
+            return httpx.Response(202)
+        response = await handle(transport, request)
+        if data["method"] == "tools/list":
+            events = [{"jsonrpc": "2.0", "method": "ping", "id": 42}, response.json()]
+            body = "".join(f"event: message\ndata: {json.dumps(event)}\n\n" for event in events)
+            return httpx.Response(200, text=body, headers={"content-type": "text/event-stream"})
+        return response
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", ping)
+    with turn("a"):
+        async with aion_langgraph_mcp_client(**OPTIONS).session("aion_metatools") as session:
+            with turn("b"):
+                await session.list_tools()
+                await session.send_ping()
+    headers, = replies
+    assert AION_USAGE_ATTRIBUTION_HEADER not in headers
+    assert "traceparent" not in headers

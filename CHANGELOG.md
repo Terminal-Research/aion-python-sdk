@@ -47,6 +47,8 @@
 
 ### Bug Fixes
 
+* **core:** keep MCP notifications and stream resumptions separate from session maintenance
+
 * **core:** isolate MCP session credentials during nested tool discovery
 
 * **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions
