@@ -23,7 +23,12 @@ from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
 from aion.core.runtime.context import AionRuntimeContext, AionRuntimeExtensions, get_aion_runtime_context
-from aion.mcp._session import SessionRequests
+from aion.mcp._session import SessionRequests, mcp_major
+
+
+# The standalone event stream reconnects in its original task. An explicit
+# MCP 2 resumption starts in a different task with the sender's context.
+_background_stream = ContextVar("aion_mcp_background_stream", default=None)
 
 
 class AsyncTokenManager(Protocol):
@@ -143,7 +148,7 @@ class AionMcpEndpoint:
 
     name: str
     url: str
-    headers: Mapping[str, str] = field(default_factory=dict)
+    headers: Mapping[str, str] = field(default_factory=dict, repr=False)
     transport: str = "http"
 
     def session_headers(self) -> dict[str, str]:
@@ -281,6 +286,16 @@ def aion_mcp_http_client(
 
     session = _session
     target = httpx.URL(_url) if _url else None
+    stream_marker = object()
+
+    def maintenance(request):
+        if request.method == "DELETE":
+            return True
+        if request.method != "GET":
+            return False
+        if "last-event-id" not in request.headers:
+            _background_stream.set(stream_marker)
+        return _background_stream.get() is stream_marker or mcp_major() != 2
 
     async def prepare(request):
         # HTTPX copies extensions when following redirects. Do not reissue
@@ -301,9 +316,12 @@ def aion_mcp_http_client(
             resolved = None
         elif supplied:
             resolved = supplied
-        elif session and (session.bound or request.method in ("GET", "DELETE")):
-            # No sender owns a standalone event stream, reconnect, reply or teardown.
+        elif (session and session.bound) or (target and maintenance(request)):
+            # Standalone streams and teardown may outlive their opener on
+            # both transports. Explicit MCP 1 resumptions matched above.
             resolved = await source.token_headers()
+            for name in _INVOCATION_HEADERS:
+                request.headers.pop(name, None)
         else:
             resolved = await source.headers()
         apply_callback_headers(

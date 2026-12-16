@@ -42,6 +42,11 @@ selected parent's trace state. The SDK omits OpenTelemetry baggage.
 A third-party client built from a config alone should open a session
 per invocation, as LangChain's `get_tools()` tools do.
 
+MCP 2 carries the sender's context into its HTTP transport. With MCP 1, if
+the client library cannot associate the writer with its session, the SDK
+logs a warning and opens a fresh session for each operation. Stateful
+operations such as subscriptions need a compatible persistent transport.
+
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from aion.api import CapabilityReference, CapabilitySubject

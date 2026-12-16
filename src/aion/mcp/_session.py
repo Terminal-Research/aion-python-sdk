@@ -8,13 +8,43 @@ Only W3C trace fields belong in the message. Credentials stay in memory.
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
+from functools import cache
+from importlib.metadata import version
 from typing import Any
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
+
+
+@cache
+def mcp_major() -> int:
+    """Identify the transport generation only when an MCP session is requested."""
+    return int(version("mcp").split(".", 1)[0])
+
+
+class InvocationSession:
+    """Use a separate initialized session per operation when MCP 1 cannot be bound."""
+
+    def __init__(self, open_session):
+        self._open_session = open_session
+        logger.warning("Cannot safely reuse this MCP 1 transport. Using invocation-scoped sessions.")
+
+    def __getattr__(self, method):
+        if method.startswith("_"):
+            raise AttributeError(method)
+
+        async def invoke(*args, **kwargs):
+            async with self._open_session(method) as session:
+                return await getattr(session, method)(*args, **kwargs)
+
+        return invoke
+
 
 HeaderProvider = Callable[[], Awaitable[dict[str, str]]]
 
@@ -39,18 +69,26 @@ class SessionRequests:
         requests.provider = provider
         return requests
 
-    def bind(self, session: Any) -> None:
+    def bind(self, session: Any) -> bool:
         # Pooled ADK sessions are returned more than once. Only the first
         # create_session call constructed a client and registered a provider.
-        if self.provider is None or not hasattr(session, "_write_stream"):
-            return
+        stream = getattr(session, "_write_stream", None)
+        if isinstance(stream, _InvocationStream):
+            return stream._requests.factory is self.factory
+        if self.provider is None or not callable(getattr(stream, "send", None)):
+            return False
         # MCP 1 exposes no before-send hook. Decorate just this instance's
         # stream, after initialization and before the session reaches callers.
+        try:
+            session._write_stream = _InvocationStream(stream, self)
+        except (AttributeError, TypeError):
+            return False
         self.bound = True
-        session._write_stream = _InvocationStream(session._write_stream, self)
         # The receive loop may already have entered the original stream.
-        if stack := getattr(session, "_exit_stack", None):
+        stack = getattr(session, "_exit_stack", None)
+        if callable(getattr(stack, "callback", None)):
             stack.callback(self.clear)
+        return True
 
     def clear(self) -> None:
         """Discard unconsumed credentials on session exit."""
@@ -67,7 +105,9 @@ class SessionRequests:
                 return headers
         if request.method != "POST" or not (self.pending or self.outgoing):
             return None
-        method, identifier = request.extensions.get("aion.mcp.rpc", (None, None))
+        if "aion.mcp.rpc" not in request.extensions:
+            return None
+        method, identifier = request.extensions["aion.mcp.rpc"]
         if method is not None and isinstance(identifier, (int, str)):
             return self.pending.pop(identifier, None)
         if self.outgoing and self.outgoing[0][:2] == (method, identifier):

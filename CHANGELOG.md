@@ -47,6 +47,8 @@
 
 ### Bug Fixes
 
+* **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
+
 * **core:** validate usage attribution and caller headers on model and MCP requests
 
 * **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage

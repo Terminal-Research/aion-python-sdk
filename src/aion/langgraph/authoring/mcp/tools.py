@@ -38,7 +38,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
-from aion.mcp._session import session_setup
+from aion.mcp._session import InvocationSession, session_setup
 
 if TYPE_CHECKING:
     from aion.core.runtime.context.models import AionRuntimeContext
@@ -252,7 +252,8 @@ def aion_langgraph_mcp_client(
 
     The default client's ``session()`` can span turns. Each request uses
     the invoking turn's credentials, attribution and W3C trace. A custom
-    client factory manages the sessions it creates.
+    client factory manages the sessions it creates. Without compatible MCP 1
+    session hooks, the default client warns and opens one session per operation.
 
     ``MultiServerMCPClient`` comes from ``langchain-mcp-adapters``, which works
     with mcp below 2. With mcp 2 installed, use :func:`load_aion_mcp_tools`,
@@ -497,7 +498,19 @@ def _default_multi_server_client(config: dict[str, dict[str, Any]]) -> Any:
                 factory = self.connections.get(server_name, {}).get("httpx_client_factory")
                 with session_setup(factory) as requests:
                     session = await stack.enter_async_context(super().session(server_name, *args, **kwargs))
-                    requests.bind(session)
+                    compatible = requests.bind(session)
+                if not compatible:
+                    await stack.aclose()
+                    connect = super().session
+
+                    @asynccontextmanager
+                    async def open_session(method):
+                        options = {**kwargs, "auto_initialize": method != "initialize"}
+                        with session_setup(factory):
+                            async with connect(server_name, *args, **options) as fresh:
+                                yield fresh
+
+                    session = InvocationSession(open_session)
                 try:
                     yield session
                 finally:

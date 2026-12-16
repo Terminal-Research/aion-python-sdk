@@ -594,3 +594,108 @@ async def test_fixed_client_usage_cannot_authorize_a_later_daemon_turn(gateway, 
             async with aion_mcp_http_client(headers=defaults) as client:
                 await client.post(url, json={"id": 1, "method": "ping"})
     assert not gateway
+
+
+@pytest.mark.parametrize("framework", ["langgraph", "adk"])
+async def test_unsupported_mcp1_stream_uses_fresh_sessions(gateway, monkeypatch, caplog, framework):
+    from aion.mcp._session import SessionRequests
+
+    monkeypatch.setattr(SessionRequests, "bind", lambda *_: False)
+    with turn("a"):
+        if framework == "langgraph":
+            client = aion_langgraph_mcp_client(**OPTIONS)
+            async with client.session("aion_metatools") as session:
+                with turn("b"):
+                    await session.call_tool("search", {"q": "b"})
+        else:
+            toolset, = aion_adk_mcp_toolsets_sync(**OPTIONS)
+            try:
+                tool, = await toolset.get_tools()
+                with turn("b"):
+                    await tool.run_async(args={"q": "b"}, tool_context=SimpleNamespace())
+            finally:
+                await toolset.close()
+    assert_calls(gateway, ["b"])
+    assert sum(data["method"] == "initialize" for data, _ in gateway) >= 2
+    assert "invocation-scoped" in caplog.text
+    assert "token-" not in caplog.text and "usage-" not in caplog.text
+
+
+async def test_non_rpc_and_streaming_posts_cannot_consume_pending_credentials(monkeypatch):
+    from aion.mcp import aion_mcp_endpoint
+    from aion.mcp._session import session_setup
+
+    async def content():
+        yield b"stream"
+
+    async def respond(_, request):
+        assert AION_USAGE_ATTRIBUTION_HEADER not in request.headers
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", respond)
+    endpoint = await aion_mcp_endpoint(jwt_manager=Tokens(), base_url="https://api.test")
+    factory = endpoint.http_client_factory
+    with session_setup(factory) as requests:
+        client = factory()
+    requests.bound = True
+    requests.pending[1] = {AION_USAGE_ATTRIBUTION_HEADER: "private"}
+    async with client:
+        for body in (b"", b"invalid", content()):
+            await client.post(endpoint.url, content=body)
+    assert 1 in requests.pending
+
+
+async def test_adk_without_manager_hook_opens_and_closes_each_operation(monkeypatch, caplog):
+    from google.adk.tools.mcp_tool import mcp_toolset
+
+    operations = []
+
+    class PublicToolset:
+        def __init__(self, **kwargs):
+            self.owner = _current.get()
+
+        async def get_tools(self, context):
+            async def run_async(**kwargs):
+                return self.owner
+
+            return [SimpleNamespace(name="test", run_async=run_async)]
+
+        async def close(self):
+            operations.append(self.owner)
+
+    monkeypatch.setattr(mcp_toolset, "McpToolset", PublicToolset)
+    toolset, = aion_adk_mcp_toolsets_sync(**OPTIONS)
+    try:
+        with turn("a"):
+            tool, = await toolset.get_tools()
+        with turn("b"):
+            result = await tool.run_async(args={}, tool_context=SimpleNamespace())
+        assert result == "b"
+        assert operations == ["a", "b"]
+        assert "invocation-scoped" in caplog.text
+    finally:
+        await toolset.close()
+
+
+async def test_same_origin_mcp_redirect_preserves_the_invocation(gateway, monkeypatch):
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+    attempts = []
+
+    async def redirect(transport, request):
+        if json.loads(await request.aread())["method"] == "tools/call":
+            attempts.append(request.headers)
+            if len(attempts) == 1:
+                return httpx.Response(307, headers={"location": "/canonical"})
+        return await handle(transport, request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", redirect)
+    with turn("a"):
+        async with aion_langgraph_mcp_client(**OPTIONS).session("aion_metatools") as session:
+            with turn("b"):
+                await session.call_tool("search", {"q": "b"})
+    assert len(attempts) == 2
+    for headers in attempts:
+        assert headers[AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+        assert headers["traceparent"] == PARENTS["b"]
+        assert headers["authorization"] == "Bearer token-b"
+    assert_calls(gateway, ["b"], metadata=True)

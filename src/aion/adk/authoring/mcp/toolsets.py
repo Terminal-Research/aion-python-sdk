@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from copy import copy
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Callable
 
+from aion.api.callback_errors import reraise_callback_error
 from aion.api.control_plane import (
     CapabilityReference,
     RuntimeCapabilityReference,
 )
+from aion.core.exceptions import AionError
+from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.mcp import (
     AionMcpEndpoint,
     aion_mcp_endpoint,
@@ -19,10 +24,8 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
-from aion.mcp._session import session_setup
+from aion.mcp._session import InvocationSession, mcp_major, session_setup
 from aion.mcp.endpoints import _explicit_fallback
-from aion.api.callback_errors import reraise_callback_error
-from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 
 if TYPE_CHECKING:
     from aion.core.runtime.context.models import AionRuntimeContext
@@ -45,7 +48,8 @@ def aion_adk_mcp_toolset(
     """Create a context-aware ADK ``BaseToolset`` for Aion MCP endpoints.
 
     A pooled session resolves credentials and the turn's attribution and
-    trace for each request.
+    trace for each request. If MCP 1 session hooks are unavailable, the
+    toolset opens a fresh session for each operation and logs a warning.
 
     Args:
         capability_references: Explicit MCP references to load. Use these when
@@ -337,30 +341,82 @@ def _adk_mcp_toolset_from_endpoint(
         raise ImportError("Aion ADK MCP helpers require google-adk.") from exc
 
     factory = endpoint.http_client_factory
-    toolset = McpToolset(
-        connection_params=StreamableHTTPConnectionParams(
-            url=endpoint.url,
-            headers=endpoint.session_headers(),
-            httpx_client_factory=factory,
-        ),
-        tool_filter=tool_filter,
-        tool_name_prefix=tool_name_prefix,
-        require_confirmation=require_confirmation,
-    )
-    # ADK owns the pool and acquires a session for both discovery and tool
-    # calls. Bind the HTTP writer once when ADK opens a session, including
-    # after reconnects. Keep the pool's key independent of the trace ID.
-    manager = getattr(toolset, "_mcp_session_manager", None)
-    if manager is not None:
-        create = manager.create_session
 
-        async def create_session(*args, **kwargs):
-            with session_setup(factory) as requests:
-                session = await create(*args, **kwargs)
-                requests.bind(session)
+    def build():
+        return McpToolset(
+            connection_params=StreamableHTTPConnectionParams(
+                url=endpoint.url,
+                headers=endpoint.session_headers(),
+                httpx_client_factory=factory,
+            ),
+            tool_filter=tool_filter,
+            tool_name_prefix=tool_name_prefix,
+            require_confirmation=require_confirmation,
+        )
+
+    toolset = build()
+    if mcp_major() == 2:
+        return toolset
+    manager = getattr(toolset, "_mcp_session_manager", None)
+    create = getattr(manager, "create_session", None)
+    if not callable(create):
+        return _isolated_toolset(toolset, build)
+
+    async def create_session(*args, **kwargs):
+        with session_setup(factory) as requests:
+            session = await create(*args, **kwargs)
+            if requests.bind(session):
                 return session
 
+        @asynccontextmanager
+        async def open_session(method):
+            fresh = build()
+            try:
+                with session_setup(factory):
+                    yield await fresh._mcp_session_manager.create_session(*args, **kwargs)
+            finally:
+                await fresh.close()
+
+        return InvocationSession(open_session)
+
+    try:
         manager.create_session = create_session
+    except (AttributeError, TypeError):
+        return _isolated_toolset(toolset, build)
+    return toolset
+
+
+def _isolated_toolset(toolset, build):
+    """Use ADK's public discovery and execution methods if its pool cannot be bound."""
+    logging.getLogger(__name__).warning("ADK session hooks unavailable. Using invocation-scoped MCP tools.")
+
+    def scoped_tool(tool):
+        if not callable(getattr(tool, "run_async", None)):
+            return tool
+        bound = copy(tool)
+
+        async def run_async(*args, **kwargs):
+            fresh = build()
+            try:
+                tools = await fresh.get_tools(kwargs.get("tool_context"))
+                current = next((item for item in tools if item.name == tool.name), None)
+                if current is None:
+                    raise AionError("The MCP tool is unavailable in this invocation.")
+                return await current.run_async(*args, **kwargs)
+            finally:
+                await fresh.close()
+
+        bound.run_async = run_async
+        return bound
+
+    async def get_tools(readonly_context=None):
+        fresh = build()
+        try:
+            return [scoped_tool(tool) for tool in await fresh.get_tools(readonly_context)]
+        finally:
+            await fresh.close()
+
+    toolset.get_tools = get_tools
     return toolset
 
 
