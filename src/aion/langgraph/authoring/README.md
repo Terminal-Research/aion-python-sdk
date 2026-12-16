@@ -97,6 +97,9 @@ names each failure and what to install.
 `aion_langgraph_mcp_client` and the server-config helpers produce a
 `MultiServerMCPClient` and its configuration, so they need
 `langchain-mcp-adapters` and `mcp` below 2.
+Use `aion_langgraph_mcp_client` for a persistent session spanning turns.
+Its `session()` keeps HTTP credentials and trace metadata local to each call.
+A custom client factory owns the lifetime of any session it opens.
 Use `capability_references` for the SDK-level subject + kind + key shape, such
 as the subjectless global metatools MCP server. Use
 `runtime_capability_references` when the subject must be resolved from the

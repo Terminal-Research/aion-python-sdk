@@ -15,18 +15,25 @@ commands; importing `aion.mcp` still works.
 
 ## Remote endpoints
 
-The remote endpoint helpers use the configured `AION_CLIENT_ID` and
-`AION_CLIENT_SECRET` through the SDK JWT manager. Each returned endpoint
-contains the Version bearer and request-local callback attribution and can be
-passed to LangChain's MCP adapter. Build endpoints inside the current invocation;
-do not cache another caller's headers. Explicit selector overrides are rejected.
+The SDK uses the configured Version credentials. An endpoint's `headers`
+are a snapshot for direct use in the current invocation. A client that copies
+those headers into its own transport must rebuild them for each invocation.
 
-Direct endpoint headers include the current W3C trace context when available.
-The LangGraph and ADK adapters keep the endpoint's credentials in their
-connection settings and resolve the trace on each HTTP request. This keeps
-startup spans out of subsequent tool calls and per-turn trace IDs out of
-ADK's toolset cache. The gateway gives valid MCP `params._meta.traceparent`
-precedence over the HTTP header.
+For fixed capabilities, SDK-managed clients and tools can be constructed at
+startup. They consult the token manager for a usable bearer and resolve the
+current turn's usage carrier and W3C trace on each request. A direct token
+passed to `aion_mcp_authorization_headers` is static. An explicit context
+supplied outside a server provides a fallback for that invocation. Resolve
+runtime references again whenever the target environment or distribution
+can change.
+
+For a persistent MCP 1 session, use `aion_langgraph_mcp_client().session(...)`
+or the ADK toolset helpers. MCP 1 sends POSTs from the task that opened the
+session. The SDK pairs each outgoing JSON-RPC request with its HTTP headers
+by request ID within that session. Only trace fields go into tool-call
+metadata. The gateway prefers valid `params._meta.traceparent` over the HTTP
+header. A third-party client built from a config alone should open a session
+per invocation, as LangChain's `get_tools()` tools do.
 
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient

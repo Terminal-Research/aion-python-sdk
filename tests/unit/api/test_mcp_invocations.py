@@ -1,0 +1,298 @@
+"""Exercise the MCP 1 transport's background writer, mocking only the HTTP response."""
+
+import asyncio
+import json
+from contextlib import AsyncExitStack, contextmanager
+from contextvars import ContextVar
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from opentelemetry import context
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+from aion.adk.authoring.mcp import aion_adk_mcp_toolsets_sync
+from aion.api import CapabilityReference
+from aion.core.a2a.extensions.traceability import TraceabilityExtensionV1
+from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
+from aion.core.runtime.context import (
+    AionRuntimeContext, AionRuntimeContextRegistry, AionRuntimeExtensions, ForwardedAttribution,
+)
+from aion.langgraph.authoring import aion_langgraph_mcp_client, load_aion_mcp_tools
+from aion.mcp import aion_mcp_authorization_headers
+from aion.mcp.endpoints import aion_mcp_http_client
+
+_current = ContextVar("call", default=None)
+PARENTS = {key: f"00-{i:032x}-{i:016x}-01" for i, key in enumerate(("startup", "a", "b", "daemon"), 1)}
+
+
+def runtime(key):
+    if key is None or key == "startup":
+        return None
+    return AionRuntimeContext(
+        extensions=AionRuntimeExtensions({
+            TRACEABILITY_EXTENSION_URI_V1: TraceabilityExtensionV1(traceparent=PARENTS[key]),
+        }),
+        callback_attribution=ForwardedAttribution(f"usage-{key}") if key != "daemon" else None,
+    )
+
+
+@contextmanager
+def turn(key):
+    token = _current.set(key)
+    parent = TraceContextTextMapPropagator().extract({
+        "traceparent": PARENTS[key], "tracestate": f"vendor={key}",
+    })
+    span = context.attach(parent)
+    try:
+        yield
+    finally:
+        context.detach(span)
+        _current.reset(token)
+
+
+class Tokens:
+    def get_token_sync(self):
+        return f"token-{_current.get()}"
+
+    async def get_token(self):
+        await asyncio.sleep(0)
+        return self.get_token_sync()
+
+
+OPTIONS = dict(
+    capability_references=[CapabilityReference.global_mcp()],
+    base_url="https://api.test",
+    jwt_manager=Tokens(),
+)
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    calls = []
+    monkeypatch.setattr(AionRuntimeContextRegistry, "get_current_context", lambda: runtime(_current.get()))
+
+    async def handle(_, request):
+        data = json.loads(request.content)
+        calls.append((data, request.headers))
+        method = data["method"]
+        if method == "initialize":
+            result = {"protocolVersion": data["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "docs", "version": "1"}}
+        elif method == "notifications/initialized":
+            return httpx.Response(202)
+        elif method == "tools/list":
+            result = {"tools": [{"name": "search", "description": "Search docs",
+                                 "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}}]}
+        elif method == "tools/call":
+            await asyncio.sleep(0)
+            result = {"content": [{"type": "text", "text": "ok"}]}
+        else:
+            assert method == "ping"
+            result = {}
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": data["id"], "result": result})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    return calls
+
+
+def assert_calls(calls, keys, *, metadata=False):
+    found = []
+    for data, headers in calls:
+        if data["method"] != "tools/call":
+            continue
+        params = data["params"]
+        key = params["arguments"]["q"]
+        found.append(key)
+        assert headers.get_list("traceparent") == [PARENTS[key]]
+        assert headers.get("tracestate") == f"vendor={key}"
+        assert headers["Authorization"] == f"Bearer token-{key}"
+        assert headers.get(AION_USAGE_ATTRIBUTION_HEADER) == (None if key == "daemon" else f"usage-{key}")
+        assert "token-" not in json.dumps(data) and "usage-" not in json.dumps(data)
+        if metadata:
+            assert params["_meta"]["traceparent"] == PARENTS[key]
+            assert params["_meta"]["tracestate"] == f"vendor={key}"
+    assert sorted(found) == sorted(keys)
+
+
+@pytest.mark.parametrize("initial", ["startup", "a"])
+async def test_langgraph_tools_use_the_invoking_turn(gateway, initial):
+    with turn(initial):
+        tool, = await load_aion_mcp_tools(**OPTIONS)
+
+    async def invoke(key):
+        with turn(key):
+            await tool.ainvoke({"q": key})
+
+    await asyncio.gather(*(invoke(key) for key in ("a", "b", "daemon")))
+    assert_calls(gateway, ["a", "b", "daemon"])
+
+
+async def test_explicit_runtime_works_outside_server(gateway):
+    tool, = await load_aion_mcp_tools(runtime("b"), **OPTIONS)
+    await tool.ainvoke({"q": "b"})
+    data, headers = next(pair for pair in gateway if pair[0]["method"] == "tools/call")
+    assert headers.get("traceparent") == PARENTS["b"]
+    assert headers.get(AION_USAGE_ATTRIBUTION_HEADER) == "usage-b"
+
+
+async def test_reuse_one_real_mcp_session_across_concurrent_turns(gateway):
+    with turn("startup"):
+        client = aion_langgraph_mcp_client(**OPTIONS)
+        async with client.session("aion_metatools") as session:
+            await session.list_tools()
+
+            async def invoke(key):
+                with turn(key):
+                    await session.call_tool("search", {"q": key}, meta={"custom": key})
+
+            await asyncio.gather(*(invoke(key) for key in ("a", "b", "daemon")))
+            with turn("b"):
+                await session.list_tools()
+    assert sum(data["method"] == "initialize" for data, _ in gateway) == 1
+    assert_calls(gateway, ["a", "b", "daemon"], metadata=True)
+    assert gateway[-1][1]["traceparent"] == PARENTS["b"]
+    for data, _ in gateway:
+        if data["method"] == "tools/call":
+            assert data["params"]["_meta"]["custom"] == data["params"]["arguments"]["q"]
+
+
+async def test_a_toolset_built_before_the_turn_reuses_its_adk_session(gateway):
+    with turn("startup"):
+        toolset, = aion_adk_mcp_toolsets_sync(**OPTIONS)
+        tool, = await toolset.get_tools()
+    try:
+        for key in ("a", "b", "daemon"):
+            with turn(key):
+                await tool.run_async(args={"q": key}, tool_context=SimpleNamespace())
+                await toolset.get_tools()
+                assert gateway[-1][1]["traceparent"] == PARENTS[key]
+    finally:
+        await toolset.close()
+    assert sum(data["method"] == "initialize" for data, _ in gateway) == 1
+    assert_calls(gateway, ["a", "b", "daemon"], metadata=True)
+
+
+async def test_generated_direct_headers_are_refreshed_by_the_sdk_client(gateway):
+    with turn("a"):
+        client = aion_mcp_http_client(headers=aion_mcp_authorization_headers("static"))
+    async with client:
+        with turn("daemon"):
+            await client.post("https://api.test/mcp", json={"method": "ping", "id": 1})
+    _, headers = gateway[0]
+    assert headers["traceparent"] == PARENTS["daemon"]
+    assert headers["authorization"] == "Bearer static"
+    assert AION_USAGE_ATTRIBUTION_HEADER not in headers
+
+
+async def test_token_refresh_failure_never_uses_the_startup_bearer(gateway, monkeypatch):
+    from aion.core.exceptions import AionAuthenticationError
+
+    tokens = Tokens()
+    with turn("startup"):
+        client = aion_langgraph_mcp_client(**{**OPTIONS, "jwt_manager": tokens})
+        async with client.session("aion_metatools") as session:
+            with monkeypatch.context() as refresh:
+                async def unavailable():
+                    return None
+
+                refresh.setattr(tokens, "get_token", unavailable)
+                with turn("a"), pytest.raises(AionAuthenticationError):
+                    await session.call_tool("search", {"q": "a"})
+            with turn("b"):
+                await session.call_tool("search", {"q": "b"})
+    assert_calls(gateway, ["b"], metadata=True)
+
+
+async def test_unscoped_call_does_not_inherit_a_previous_turn(gateway):
+    async with AsyncExitStack() as stack:
+        with turn("a"):
+            client = aion_langgraph_mcp_client(**OPTIONS)
+            session = await stack.enter_async_context(client.session("aion_metatools"))
+        await session.call_tool("search", {"q": "background"})
+    data, headers = next(pair for pair in gateway if pair[0]["method"] == "tools/call")
+    assert "traceparent" not in headers and "tracestate" not in headers
+    assert "traceparent" not in data["params"].get("_meta", {})
+    assert AION_USAGE_ATTRIBUTION_HEADER not in headers
+    assert headers["authorization"] == "Bearer token-None"
+
+
+async def test_explicit_trace_metadata_survives_a_persistent_call(gateway):
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    async with client.session("aion_metatools") as session:
+        with turn("b"):
+            await session.call_tool("search", {"q": "b"}, meta={"traceparent": PARENTS["a"]})
+    data, _ = next(pair for pair in gateway if pair[0]["method"] == "tools/call")
+    assert data["params"]["_meta"] == {"traceparent": PARENTS["a"]}
+
+
+async def test_managed_client_keeps_an_explicit_parent_and_drops_sensitive_headers_on_redirect(monkeypatch):
+    from aion.mcp import aion_mcp_endpoint
+
+    seen = []
+
+    async def redirect(_, request):
+        seen.append(request.headers)
+        if len(seen) == 1:
+            return httpx.Response(307, headers={"location": "https://other.test/mcp"})
+        return httpx.Response(200)
+
+    monkeypatch.setattr(AionRuntimeContextRegistry, "get_current_context", lambda: runtime(_current.get()))
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", redirect)
+    endpoint = await aion_mcp_endpoint(base_url="https://api.test", jwt_manager=Tokens())
+    async with endpoint.http_client_factory(headers=endpoint.session_headers()) as client:
+        with turn("b"):
+            await client.post(endpoint.url, headers={"TraceParent": PARENTS["a"]}, follow_redirects=True)
+    assert seen[0]["traceparent"] == PARENTS["a"]
+    assert "tracestate" not in seen[0]
+    assert seen[0][AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+    for name in ("traceparent", "tracestate", "authorization", AION_USAGE_ATTRIBUTION_HEADER):
+        assert name not in seen[1]
+
+
+async def test_adk_explicit_contexts_are_isolated_without_a_server(gateway):
+    from aion.adk.authoring.mcp import aion_adk_mcp_toolset
+
+    toolset = aion_adk_mcp_toolset(**OPTIONS, context_provider=runtime)
+    try:
+        for key in ("a", "b", "daemon"):
+            tool, = await toolset.get_tools(key)
+            await tool.run_async(args={"q": key}, tool_context=SimpleNamespace())
+    finally:
+        await toolset.close()
+
+    for data, headers in gateway:
+        if data["method"] == "tools/call":
+            key = data["params"]["arguments"]["q"]
+            assert headers["traceparent"] == PARENTS[key]
+            assert headers.get(AION_USAGE_ATTRIBUTION_HEADER) == (None if key == "daemon" else f"usage-{key}")
+
+
+async def test_nested_discovery_cannot_replace_the_outer_credential_provider(gateway, monkeypatch):
+    class NestedTokens:
+        async def get_token(self):
+            return "nested"
+
+    handle = httpx.AsyncHTTPTransport.handle_async_request
+
+    async def send_log(transport, request):
+        response = await handle(transport, request)
+        if request.url.host == "api.test" and json.loads(request.content)["method"] == "tools/list":
+            log = {"jsonrpc": "2.0", "method": "notifications/message", "params": {"level": "info", "data": "log"}}
+            events = "".join(f"event: message\ndata: {json.dumps(event)}\n\n" for event in (log, response.json()))
+            return httpx.Response(200, text=events, headers={"content-type": "text/event-stream"})
+        return response
+
+    async def on_log(*args):
+        await load_aion_mcp_tools(**{**OPTIONS, "jwt_manager": NestedTokens(), "base_url": "https://nested.test"})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send_log)
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    client.callbacks.on_logging_message = on_log
+    with turn("a"):
+        async with client.session("aion_metatools") as session:
+            await session.list_tools()
+            with turn("b"):
+                await session.call_tool("search", {"q": "b"})
+    assert any(headers["authorization"] == "Bearer nested" for _, headers in gateway)
+    assert_calls(gateway, ["b"], metadata=True)

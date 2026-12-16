@@ -47,6 +47,10 @@
 
 ### Bug Fixes
 
+* **core:** isolate MCP session credentials during nested tool discovery
+
+* **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions
+
 * **core:** continue the active trace on model service and MCP gateway requests
 
 * **core:** accept fractional progress in video job status

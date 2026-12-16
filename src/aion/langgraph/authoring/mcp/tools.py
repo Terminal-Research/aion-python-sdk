@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -37,7 +38,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
-from aion.mcp.endpoints import aion_mcp_http_client
+from aion.mcp._session import session_setup
 
 if TYPE_CHECKING:
     from aion.core.runtime.context.models import AionRuntimeContext
@@ -249,6 +250,10 @@ def aion_langgraph_mcp_client(
 ) -> Any:
     """Create a LangChain ``MultiServerMCPClient`` for Aion endpoints.
 
+    The default client's ``session()`` can span turns. Each request uses
+    the invoking turn's credentials, attribution and W3C trace. A custom
+    client factory manages the sessions it creates.
+
     ``MultiServerMCPClient`` comes from ``langchain-mcp-adapters``, which works
     with mcp below 2. With mcp 2 installed, use :func:`load_aion_mcp_tools`,
     which loads the tools through ``langchain.mcp``.
@@ -384,7 +389,7 @@ async def _load_tools_with_langchain_mcp(
                 StreamableHttpTransport(
                     endpoint.url,
                     headers=endpoint.session_headers(),
-                    httpx_client_factory=aion_mcp_http_client,
+                    httpx_client_factory=endpoint.http_client_factory,
                 )
             )
         )
@@ -483,7 +488,21 @@ def _default_multi_server_client(config: dict[str, dict[str, Any]]) -> Any:
             "(langchain 1.4 or later).",
             name=exc.name,
         ) from exc
-    return MultiServerMCPClient(config)
+
+    class AionMultiServerMCPClient(MultiServerMCPClient):
+        @asynccontextmanager
+        async def session(self, server_name, *, auto_initialize=True):
+            """Keep one stream open while resolving each call in its own turn."""
+            async with AsyncExitStack() as stack:
+                factory = self.connections.get(server_name, {}).get("httpx_client_factory")
+                with session_setup(factory) as requests:
+                    session = await stack.enter_async_context(
+                        super().session(server_name, auto_initialize=auto_initialize)
+                    )
+                    requests.bind(session)
+                yield session
+
+    return AionMultiServerMCPClient(config)
 
 
 def _not_installed(adapters_error: ImportError) -> bool:

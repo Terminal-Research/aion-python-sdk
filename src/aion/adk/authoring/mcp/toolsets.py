@@ -17,7 +17,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
-from aion.mcp.endpoints import aion_mcp_http_client
+from aion.mcp._session import session_setup
 from aion.api.callback_errors import reraise_callback_error
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 
@@ -40,6 +40,9 @@ def aion_adk_mcp_toolset(
     require_confirmation: bool | Callable[..., bool] = False,
 ) -> Any:
     """Create a context-aware ADK ``BaseToolset`` for Aion MCP endpoints.
+
+    A pooled session resolves credentials and the turn's attribution and
+    trace for each request.
 
     Args:
         capability_references: Explicit MCP references to load. Use these when
@@ -304,16 +307,32 @@ def _adk_mcp_toolset_from_endpoint(
     except ImportError as exc:
         raise ImportError("Aion ADK MCP helpers require google-adk.") from exc
 
-    return McpToolset(
+    factory = endpoint.http_client_factory
+    toolset = McpToolset(
         connection_params=StreamableHTTPConnectionParams(
             url=endpoint.url,
             headers=endpoint.session_headers(),
-            httpx_client_factory=aion_mcp_http_client,
+            httpx_client_factory=factory,
         ),
         tool_filter=tool_filter,
         tool_name_prefix=tool_name_prefix,
         require_confirmation=require_confirmation,
     )
+    # ADK owns the pool and acquires a session for both discovery and tool
+    # calls. Bind the HTTP writer once when ADK opens a session, including
+    # after reconnects. Keep the pool's key independent of the trace ID.
+    manager = getattr(toolset, "_mcp_session_manager", None)
+    if manager is not None:
+        create = manager.create_session
+
+        async def create_session(*args, **kwargs):
+            with session_setup(factory) as requests:
+                session = await create(*args, **kwargs)
+                requests.bind(session)
+                return session
+
+        manager.create_session = create_session
+    return toolset
 
 
 def _endpoint_cache_key(endpoint: AionMcpEndpoint) -> tuple[Any, ...]:
@@ -321,7 +340,7 @@ def _endpoint_cache_key(endpoint: AionMcpEndpoint) -> tuple[Any, ...]:
         endpoint.name,
         endpoint.url,
         endpoint.transport,
-        tuple(sorted(endpoint.session_headers().items())),
+        endpoint._session_cache_key(),
     )
 
 
