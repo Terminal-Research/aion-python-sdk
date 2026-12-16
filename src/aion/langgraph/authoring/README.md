@@ -99,6 +99,8 @@ names each failure and what to install.
 `langchain-mcp-adapters` and `mcp` below 2.
 Use `aion_langgraph_mcp_client` for a persistent session spanning turns.
 Its `session()` keeps HTTP credentials and trace metadata local to each call.
+With `auto_initialize=False`, call `await session.initialize()` before using tools.
+Exiting the session releases the transport and any queued credentials.
 A custom client factory owns the lifetime of any session it opens.
 Use `capability_references` for the SDK-level subject + kind + key shape, such
 as the subjectless global metatools MCP server. Use

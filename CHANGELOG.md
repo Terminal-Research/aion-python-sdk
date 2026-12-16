@@ -47,6 +47,8 @@
 
 ### Bug Fixes
 
+* **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions
+
 * **adk:** reuse MCP sessions across token refreshes and explicit trace changes
 
 * **core:** keep MCP notifications and stream resumptions separate from session maintenance

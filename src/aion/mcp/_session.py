@@ -94,6 +94,20 @@ class _InvocationStream:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)
 
+    async def __aenter__(self) -> _InvocationStream:
+        await self._stream.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc):
+        try:
+            return await self._stream.__aexit__(*exc)
+        finally:
+            self._requests.clear()
+
+    async def aclose(self) -> None:
+        self._requests.clear()
+        await self._stream.aclose()
+
     async def send(self, message: Any) -> None:
         from mcp.types import JSONRPCRequest
 

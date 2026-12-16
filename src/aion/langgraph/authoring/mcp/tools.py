@@ -491,16 +491,17 @@ def _default_multi_server_client(config: dict[str, dict[str, Any]]) -> Any:
 
     class AionMultiServerMCPClient(MultiServerMCPClient):
         @asynccontextmanager
-        async def session(self, server_name, *, auto_initialize=True):
+        async def session(self, server_name, *args, **kwargs):
             """Keep one stream open while resolving each call in its own turn."""
             async with AsyncExitStack() as stack:
                 factory = self.connections.get(server_name, {}).get("httpx_client_factory")
                 with session_setup(factory) as requests:
-                    session = await stack.enter_async_context(
-                        super().session(server_name, auto_initialize=auto_initialize)
-                    )
+                    session = await stack.enter_async_context(super().session(server_name, *args, **kwargs))
                     requests.bind(session)
-                yield session
+                try:
+                    yield session
+                finally:
+                    requests.clear()
 
     return AionMultiServerMCPClient(config)
 

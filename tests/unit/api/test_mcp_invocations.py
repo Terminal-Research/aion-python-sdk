@@ -443,3 +443,40 @@ async def test_adk_concurrent_manual_contexts_share_one_pool(gateway):
                 assert headers.get(AION_USAGE_ATTRIBUTION_HEADER) == (None if key == "daemon" else f"usage-{key}")
     finally:
         await toolset.close()
+
+
+async def test_manual_initialization_preserves_stream_lifetime(gateway):
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    async with AsyncExitStack() as stack:
+        with turn("a"):
+            session = await stack.enter_async_context(client.session("aion_metatools", auto_initialize=False))
+        assert not gateway
+        with turn("b"):
+            await session.initialize()
+            await session.call_tool("search", {"q": "b"})
+    assert gateway[0][1][AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+    assert_calls(gateway, ["b"], metadata=True)
+    assert session._write_stream.statistics().open_send_streams == 0
+
+
+async def test_cancelled_queued_send_drops_credentials(gateway, monkeypatch):
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    async with client.session("aion_metatools") as session:
+        waiting = asyncio.Event()
+
+        async def block(message):
+            waiting.set()
+            await asyncio.Event().wait()
+
+        with monkeypatch.context() as paused:
+            paused.setattr(session._write_stream._stream, "send", block)
+            with turn("a"):
+                task = asyncio.create_task(session.send_ping())
+                await asyncio.wait_for(waiting.wait(), 2)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+        assert not session._write_stream._requests.pending
+        with turn("b"):
+            await session.call_tool("search", {"q": "b"})
+    assert_calls(gateway, ["b"])
