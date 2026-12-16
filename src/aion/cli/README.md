@@ -6,6 +6,26 @@ Always installed: it is part of the base `pip install aionto-sdk`, so `aion`
 and `aion chat` work without any extra. `aion serve` needs the server behind
 it and names the agent server extras when it is missing.
 
+Every command prints its usage with `--help` or `-h`: `aion -h`, `aion serve -h`,
+`aion chat run -h`. `aion files` and `aion skills` pass the option to the Node
+client, which prints the usage of its own command.
+
+`aion chat`, `aion chat run`, `aion chat login`, `aion workspace`, `aion files`
+and `aion skills` run the Node client bundled in the package (`aion.cli.bin`),
+which needs Node.js 22 or newer on `PATH`. The launcher asks `node` for its
+version before it starts the client, and a machine that cannot run it gets one
+error line that names the command and the cause, with exit code 1:
+
+```text
+Error: aion chat needs Node.js 22 or newer on PATH; none was found.
+Error: aion chat needs Node.js 22 or newer; node on PATH is v20.17.0.
+```
+
+A packaged binary of the client, when the package holds one for the platform,
+runs without Node.js. In a source checkout whose bundle was never built, the
+error names the command that builds it, `npm run prepare:python` in
+`libs/aion-chat-ui`.
+
 ## Commands
 
 ### `aion workspace`
@@ -197,7 +217,9 @@ signed-in Skills requests use it; `aion serve`, `aion validate` and `aion logs` 
 * `0` - the task completed, or the agent answered with a message
 * `1` - the task failed, was rejected or canceled, or the response ended before a final state (the connection
   broke); in message mode stderr names it, as in `Task <id> ended failed.`. Also when the command cannot run
-* `2` - wrong arguments
+* `2` - the command line is wrong: an unknown option, an option without its value, a value an option does not
+  take, no message. stdout stays empty, and stderr says what is wrong and names the command that prints the
+  usage
 * `3` - the task waits for an answer or a sign-in (`INPUT_REQUIRED`, `AUTH_REQUIRED`)
 
 `--response-mode a2a` exits with the same codes and writes no stderr line. Its stdout is the A2A JSON the protocol
@@ -209,6 +231,20 @@ and `"ROLE_AGENT"`; a2a-sdk reads each line with `json_format.Parse`:
 ```text
 {"statusUpdate":{"taskId":"t1","contextId":"c1","status":{"state":"TASK_STATE_INPUT_REQUIRED","message":{"messageId":"m2","role":"ROLE_AGENT","parts":[{"text":"Which account?"}]}}}}
 ```
+
+A wrong command line is answered before anything is sent. Click checks the options of `aion chat run` first
+and refuses an unknown option or a value outside an option's choices with its own `Usage:` and `Error:` lines
+on stderr. What only the Node client can tell, it answers with the same code:
+
+```text
+$ aion chat run --agent @team-agent
+Missing message for run command. See the usage with:
+
+  aion chat run --help
+```
+
+`aion files` and `aion skills` pass their arguments to the Node client as they are, so every wrong command
+line of theirs is answered this way, with exit code `2`: `aion skills bogus` names `aion skills --help`.
 
 `aion chat run --help` lists the options.
 
@@ -269,6 +305,25 @@ poetry run aion validate --local
 Tails logs for the deployment version authenticated by the configured Aion
 client credentials. The backend derives the version from the JWT, so this
 command does not require a version ID or organization ID.
+
+It needs `AION_CLIENT_ID` and `AION_CLIENT_SECRET`, the credentials of the
+deployment whose logs it reads. Without both it asks nothing of the platform
+and ends with one error line and exit code 1:
+
+```text
+Error: aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, the credentials of the deployment whose logs it reads.
+```
+
+The command is a tail: it prints an event when the platform delivers one and
+runs until it is interrupted. Before it subscribes, it says on stderr since
+when it waits:
+
+```text
+Waiting for logs since 2026-12-16T10:15:00Z. Press Ctrl+C to stop.
+```
+
+stdout carries log lines only, so `aion logs > version.log` and a pipe get
+nothing else.
 
 **Usage:**
 
