@@ -6,7 +6,28 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from aion.cli.services.chat import launcher
+
+_read_node_version = launcher._node_version
+
+
+@pytest.fixture(autouse=True)
+def node_version(monkeypatch):
+    """What ``node --version`` answers in a test, and how often it was asked.
+
+    No test here starts a real ``node``: the version is the one a test sets,
+    Node.js 22 unless it says otherwise.
+    """
+    state = {"version": "v22.3.0", "calls": 0}
+
+    def read(_node_binary: str):
+        state["calls"] += 1
+        return state["version"]
+
+    monkeypatch.setattr(launcher, "_node_version", read)
+    return state
 
 
 def test_chat_launch_options_to_args() -> None:
@@ -149,6 +170,159 @@ def test_resolve_chat_command_prefers_checkout_bundle_over_packaged_artifacts(
     ]
 
 
+def _packaged_bundle_only(monkeypatch, tmp_path: Path, node: str | None) -> Path:
+    """An installed wheel: the packaged bundle, no binary, no checkout."""
+    bundle = tmp_path / "cli.mjs"
+    bundle.write_text("console.log('chat');\n")
+    monkeypatch.setattr(launcher, "_packaged_resource_root", lambda: tmp_path)
+    monkeypatch.setattr(launcher, "_platform_binary_name", lambda: "aion-chat-ui-darwin-arm64")
+    monkeypatch.setattr(launcher.shutil, "which", lambda _name: node)
+    monkeypatch.setattr(launcher, "_repo_root_from_checkout", lambda: None)
+    return bundle
+
+
+def test_resolve_chat_command_names_a_missing_node(monkeypatch, tmp_path: Path, node_version) -> None:
+    """Without ``node`` on PATH the error says so, in one line, for the command that ran."""
+    _packaged_bundle_only(monkeypatch, tmp_path, node=None)
+
+    with pytest.raises(launcher.BinaryResolutionError) as error:
+        launcher.resolve_chat_command("aion skills")
+
+    assert str(error.value) == "aion skills needs Node.js 22 or newer on PATH; none was found."
+    assert node_version["calls"] == 0
+
+
+@pytest.mark.parametrize("version", ["v16.14.0", "v20.17.0", "v21.7.3"])
+def test_resolve_chat_command_names_a_node_that_is_too_old(
+    monkeypatch, tmp_path: Path, node_version, version
+) -> None:
+    """A ``node`` below 22 does not start the bundle; the error carries its version."""
+    _packaged_bundle_only(monkeypatch, tmp_path, node="/usr/bin/node")
+    node_version["version"] = version
+
+    with pytest.raises(launcher.BinaryResolutionError) as error:
+        launcher.resolve_chat_command("aion files")
+
+    assert str(error.value) == f"aion files needs Node.js 22 or newer; node on PATH is {version}."
+    assert node_version["calls"] == 1
+
+
+@pytest.mark.parametrize("version", ["v22.0.0", "v22.3.0", "v26.12.1"])
+def test_resolve_chat_command_runs_the_bundle_on_node_22_or_newer(
+    monkeypatch, tmp_path: Path, node_version, version
+) -> None:
+    bundle = _packaged_bundle_only(monkeypatch, tmp_path, node="/usr/bin/node")
+    node_version["version"] = version
+
+    assert launcher.resolve_chat_command() == ["/usr/bin/node", str(bundle)]
+    assert node_version["calls"] == 1
+
+
+def test_resolve_chat_command_runs_the_bundle_when_the_version_cannot_be_read(
+    monkeypatch, tmp_path: Path, node_version
+) -> None:
+    """Only a version known to be too old stops the launch."""
+    bundle = _packaged_bundle_only(monkeypatch, tmp_path, node="/usr/bin/node")
+    node_version["version"] = None
+
+    assert launcher.resolve_chat_command() == ["/usr/bin/node", str(bundle)]
+
+
+def test_resolve_chat_command_asks_for_a_build_when_no_bundle_exists(
+    monkeypatch, tmp_path: Path
+) -> None:
+    """A checkout whose bundle was never built gets the command that builds it."""
+    repo_root = tmp_path / "repo"
+    (repo_root / "libs" / "aion-chat-ui").mkdir(parents=True)
+    packaged = tmp_path / "packaged"
+    packaged.mkdir()
+    monkeypatch.setattr(launcher, "_packaged_resource_root", lambda: packaged)
+    monkeypatch.setattr(launcher, "_platform_binary_name", lambda: "aion-chat-ui-darwin-arm64")
+    monkeypatch.setattr(launcher.shutil, "which", lambda _name: "/usr/bin/node")
+    monkeypatch.setattr(launcher, "_repo_root_from_checkout", lambda: repo_root)
+
+    with pytest.raises(launcher.BinaryResolutionError) as error:
+        launcher.resolve_chat_command("aion chat")
+
+    assert str(error.value) == (
+        "aion chat has no built chat bundle to run. "
+        "Build and stage it from libs/aion-chat-ui with:\n\n  npm run prepare:python"
+    )
+
+
+@pytest.mark.parametrize("node, version", [(None, None), ("/usr/bin/node", "v16.14.0")])
+def test_resolve_chat_command_runs_a_packaged_binary_without_a_usable_node(
+    monkeypatch, tmp_path: Path, node_version, node, version
+) -> None:
+    """The packaged binary carries its own runtime, whatever ``node`` is on PATH."""
+    repo_root = tmp_path / "repo"
+    checkout_bundle = repo_root / "libs" / "aion-chat-ui" / "dist" / "cli.mjs"
+    checkout_bundle.parent.mkdir(parents=True)
+    checkout_bundle.write_text("console.log('checkout');\n")
+    binary = tmp_path / "aion-chat-ui-darwin-arm64"
+    binary.write_text("#!/bin/sh\n")
+    binary.chmod(0o755)
+    monkeypatch.setattr(launcher, "_packaged_resource_root", lambda: tmp_path)
+    monkeypatch.setattr(launcher, "_platform_binary_name", lambda: binary.name)
+    monkeypatch.setattr(launcher.shutil, "which", lambda _name: node)
+    monkeypatch.setattr(launcher, "_repo_root_from_checkout", lambda: repo_root)
+    node_version["version"] = version
+
+    assert launcher.resolve_chat_command() == [str(binary)]
+
+
+def test_node_version_reads_what_node_prints(monkeypatch) -> None:
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(stdout="v20.17.0\n", returncode=0)
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+
+    assert _read_node_version("/usr/bin/node") == "v20.17.0"
+    assert calls[0][0] == ["/usr/bin/node", "--version"]
+    assert launcher._node_major("v20.17.0") == 20
+    assert launcher._node_major("not a version") is None
+
+
+def test_node_version_is_unknown_when_node_cannot_be_run(monkeypatch) -> None:
+
+    def run(_command, **_kwargs):
+        raise OSError("exec format error")
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+
+    assert _read_node_version("/usr/bin/node") is None
+
+
+@pytest.mark.parametrize(
+    "arguments, command",
+    [
+        (["chat"], "aion chat"),
+        (["run", "--", "hello"], "aion chat run"),
+        (["login"], "aion chat login"),
+        (["env", "staging"], "aion chat login"),
+        (["workspace"], "aion workspace"),
+        (["skills", "install", "x"], "aion skills"),
+        (["files", "upload", "x"], "aion files"),
+    ],
+)
+def test_launch_names_the_aion_command_to_the_resolver(monkeypatch, arguments, command) -> None:
+    """A resolution error names the command the user ran, not the bundle's."""
+    named = []
+
+    def resolve(aion_command):
+        named.append(aion_command)
+        return ["node", "/tmp/cli.mjs"]
+
+    monkeypatch.setattr(launcher, "resolve_chat_command", resolve)
+
+    launcher.launch_chat_command(arguments, runner=lambda *_a, **_k: SimpleNamespace(returncode=0))
+
+    assert named == [command]
+
+
 def test_launch_chat_returns_process_exit_code(monkeypatch) -> None:
     """Ensure the launcher returns the child process exit status."""
     options = launcher.ChatLaunchOptions(
@@ -167,7 +341,7 @@ def test_launch_chat_returns_process_exit_code(monkeypatch) -> None:
         recorded["env"] = env
         return SimpleNamespace(returncode=7)
 
-    monkeypatch.setattr(launcher, "resolve_chat_command", lambda: ["node", "/tmp/cli.mjs"])
+    monkeypatch.setattr(launcher, "resolve_chat_command", lambda _command: ["node", "/tmp/cli.mjs"])
 
     exit_code = launcher.launch_chat(options, runner=fake_runner)
 
@@ -207,7 +381,7 @@ def test_launch_chat_run_returns_process_exit_code(monkeypatch) -> None:
         recorded["env"] = env
         return SimpleNamespace(returncode=5)
 
-    monkeypatch.setattr(launcher, "resolve_chat_command", lambda: ["node", "/tmp/cli.mjs"])
+    monkeypatch.setattr(launcher, "resolve_chat_command", lambda _command: ["node", "/tmp/cli.mjs"])
 
     exit_code = launcher.launch_chat_run(options, runner=fake_runner)
 

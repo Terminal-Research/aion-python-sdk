@@ -98,6 +98,23 @@ async def test_forwarding_commands_pass_the_short_help_option_on(monkeypatch, co
     assert calls == [[command, "-h"]]
 
 
+@pytest.mark.parametrize("command", [["skills", "install", "x"], ["files", "upload", "x"], ["workspace"]])
+async def test_commands_of_the_bundled_client_report_a_missing_node_in_one_line(monkeypatch, command) -> None:
+    """A machine that cannot run the bundle gets the reason as the error line, not a traceback."""
+    module = importlib.import_module(f"aion.cli.commands.{command[0]}")
+
+    def launch(_arguments):
+        raise BinaryResolutionError(f"aion {command[0]} needs Node.js 22 or newer on PATH; none was found.")
+
+    monkeypatch.setattr(module, "launch_chat_command", launch)
+
+    result = await CliRunner().invoke(cli, command)
+
+    assert result.exit_code == 1
+    assert result.output == f"Error: aion {command[0]} needs Node.js 22 or newer on PATH; none was found.\n"
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
 @pytest.mark.parametrize(
     "selector", [[], ["Terminal Research"], ["019ea602-925f-7d7d-b319-2f257e59b0fb"]]
 )
