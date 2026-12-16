@@ -6,6 +6,10 @@
 
 * **cli:** `aion serve` serves only when every agent of `aion.yaml` started: an agent that does not start ends the command with its reason, where the other agents used to serve without it
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
+* **authoring:** use `aion_runtime_context_mcp_endpoints` outside the server to forward an explicit context. MCP connection configs omit the endpoint snapshot’s usage attribution and trace ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
+* **core:** supply usage attribution per request. Model and MCP clients reject a fixed carrier that the current request does not confirm ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
+* **core:** pass `base_url` to model request hooks for a custom service origin. Requests to other origins lose authorization, attribution and trace headers ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
+* **core:** use `async_openai_kwargs()` for `AsyncOpenAI` and `openai_kwargs()` for `OpenAI`. Pass a custom `http_client` to the matching helper ([f586b92a](https://github.com/Terminal-Research/aion-python-sdk/commit/f586b92a9180b70a2fe3107e48e9361b89ba0acc))
 * **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request.
 
 ### Features
