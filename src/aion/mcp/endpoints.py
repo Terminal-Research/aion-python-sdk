@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 import httpx
@@ -46,6 +47,7 @@ class _CallbackSource:
     manager: AsyncTokenManager | SyncTokenManager | str
     usage: str | None = None
     fallback: AionRuntimeContext | None = None
+    invocation: ContextVar[AionRuntimeContext | None] | None = None
 
     async def token_headers(self) -> dict[str, str]:
         """Refresh transport credentials without reading the opener's invocation."""
@@ -62,7 +64,8 @@ class _CallbackSource:
     async def headers(self) -> dict[str, str]:
         return callback_headers(
             await self.token_headers(), usage_attribution=self.usage,
-            context=get_aion_runtime_context() or self.fallback, include_trace=True,
+            context=get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback),
+            include_trace=True,
         )
 
 
@@ -141,17 +144,24 @@ class AionMcpEndpoint:
             return self.headers.defaults()
         return dict(self.headers)
 
+    def _for_pool(self, invocation: ContextVar) -> AionMcpEndpoint:
+        """Keep a renewing credential provider and stable defaults on a pooled connection."""
+        if not isinstance(self.headers, _GeneratedHeaders):
+            return self
+        source = self.headers.source
+        defaults = self.headers.defaults()
+        if not isinstance(source.manager, str):
+            defaults.pop("Authorization", None)
+        headers = _GeneratedHeaders(defaults)
+        headers.source = replace(source, fallback=None, invocation=invocation)
+        return replace(self, headers=headers)
+
     def _session_cache_key(self) -> tuple:
-        # A manual context outside a server is a fixed fallback. Sessions
-        # bound to different fallbacks cannot share a credential provider.
-        fallback = self.headers.source.fallback if isinstance(self.headers, _GeneratedHeaders) else None
-        trace = fallback.get_traceability() if fallback else None
-        return (
-            tuple(sorted(self.session_headers().items())),
-            fallback.get_callback_attribution() if fallback else None,
-            trace.traceparent if trace else None,
-            trace.tracestate_header if trace else None,
-        )
+        defaults = tuple(sorted(self.session_headers().items()))
+        if isinstance(self.headers, _GeneratedHeaders):
+            source = self.headers.source
+            return defaults, id(source.manager) if not isinstance(source.manager, str) else None, source.usage
+        return (defaults,)
 
     @property
     def http_client_factory(self):

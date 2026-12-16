@@ -407,3 +407,39 @@ async def test_server_ping_response_never_borrows_the_opener(gateway, monkeypatc
     headers, = replies
     assert AION_USAGE_ATTRIBUTION_HEADER not in headers
     assert "traceparent" not in headers
+
+
+async def test_adk_rotates_the_version_jwt_without_reopening_the_session(gateway):
+    from aion.adk.authoring.mcp import aion_adk_mcp_toolset
+
+    toolset = aion_adk_mcp_toolset(**OPTIONS)
+    try:
+        for key in ("a", "b", "daemon"):
+            with turn(key):
+                tool, = await toolset.get_tools()
+                await tool.run_async(args={"q": key}, tool_context=SimpleNamespace())
+        assert sum(data["method"] == "initialize" for data, _ in gateway) == 1
+        assert_calls(gateway, ["a", "b", "daemon"])
+        assert len(toolset._toolsets) == 1
+    finally:
+        await toolset.close()
+    assert not toolset._toolsets
+
+
+async def test_adk_concurrent_manual_contexts_share_one_pool(gateway):
+    from aion.adk.authoring.mcp import aion_adk_mcp_toolset
+
+    toolset = aion_adk_mcp_toolset(**OPTIONS, context_provider=runtime)
+    try:
+        tools = [await toolset.get_tools(key) for key in ("a", "b", "daemon")]
+        await asyncio.gather(*(tool.run_async(args={"q": key}, tool_context=SimpleNamespace())
+                               for (tool,), key in zip(tools, ("a", "b", "daemon"))))
+        assert sum(data["method"] == "initialize" for data, _ in gateway) == 1
+        assert len(toolset._toolsets) == 1
+        for data, headers in gateway:
+            if data["method"] == "tools/call":
+                key = data["params"]["arguments"]["q"]
+                assert headers["traceparent"] == PARENTS[key]
+                assert headers.get(AION_USAGE_ATTRIBUTION_HEADER) == (None if key == "daemon" else f"usage-{key}")
+    finally:
+        await toolset.close()

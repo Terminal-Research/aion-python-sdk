@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextvars import ContextVar
+from copy import copy
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -18,6 +20,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints_sync,
 )
 from aion.mcp._session import session_setup
+from aion.mcp.endpoints import _explicit_fallback
 from aion.api.callback_errors import reraise_callback_error
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 
@@ -86,6 +89,7 @@ def aion_adk_mcp_toolset(
             # endpoint's McpToolset instead, so they stay unset here.
             super().__init__()
             self._toolsets: dict[tuple[Any, ...], Any] = {}
+            self._invocation = ContextVar("adk_mcp_invocation", default=None)
 
         async def get_tools(self, readonly_context: Any | None = None) -> list[Any]:
             """Return ADK tools available to the current Aion runtime context."""
@@ -97,9 +101,11 @@ def aion_adk_mcp_toolset(
                 jwt_manager=jwt_manager,
                 base_url=base_url,
             )
+            fallback = _explicit_fallback(context)
             tools: list[Any] = []
             for endpoint in endpoints:
-                toolset = self._toolset_for(endpoint)
+                toolset = self._toolset_for(endpoint._for_pool(self._invocation))
+                token = self._invocation.set(fallback)
                 try:
                     result = toolset.get_tools(readonly_context)
                     if isawaitable(result):
@@ -107,12 +113,18 @@ def aion_adk_mcp_toolset(
                 except Exception as error:
                     reraise_callback_error(error)
                     raise
-                tools.extend(result)
+                finally:
+                    self._invocation.reset(token)
+                for tool in result:
+                    if fallback is not None and callable(getattr(tool, "run_async", None)):
+                        tool = _invocation_tool(tool, self._invocation, fallback)
+                    tools.append(tool)
             return tools
 
         async def close(self) -> None:
             """Close cached ADK MCP toolsets when they expose a close method."""
-            for toolset in self._toolsets.values():
+            cached, self._toolsets = self._toolsets, {}
+            for toolset in cached.values():
                 close = getattr(toolset, "close", None)
                 if close is None:
                     continue
@@ -134,6 +146,23 @@ def aion_adk_mcp_toolset(
             return toolset
 
     return AionAdkMcpToolset()
+
+
+def _invocation_tool(tool: Any, invocation: ContextVar, fallback: AionRuntimeContext) -> Any:
+    """Bind a manual context to one returned tool without mutating ADK's shared tools."""
+    bound = copy(tool)
+    run = bound.run_async
+
+    async def run_async(*args, **kwargs):
+        current = default_adk_runtime_context(kwargs.get("tool_context"))
+        token = invocation.set(current or fallback)
+        try:
+            return await run(*args, **kwargs)
+        finally:
+            invocation.reset(token)
+
+    bound.run_async = run_async
+    return bound
 
 
 def aion_adk_mcp_toolsets_sync(

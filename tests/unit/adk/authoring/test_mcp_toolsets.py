@@ -289,5 +289,5 @@ async def test_adk_reuses_the_toolset_without_caching_a_turn_trace(monkeypatch):
             await toolset.get_tools()
 
     cached, = toolset._toolsets.values()
-    assert cached.connection_params.headers == {"Authorization": "Bearer jwt-token"}
+    assert cached.connection_params.headers == {}
     await toolset.close()
