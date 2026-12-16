@@ -1,5 +1,6 @@
 """The ADK framework executor: runs an agent through ADK's Runner on the server's own services."""
 
+import hashlib
 import logging
 import time
 import uuid
@@ -14,6 +15,7 @@ from aion.server.agent.adapters import (
     StateScope,
     memory_owner,
 )
+from aion.server.agent.adapters.interfaces.executor import GATEWAY_STATE_OWNER_PREFIX
 from aion.server.agent.exceptions import ExecutionError
 from aion.core.config.models import AgentConfig
 from google.adk.agents import BaseAgent
@@ -68,6 +70,18 @@ AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 logger = logging.getLogger(__name__)
 
 
+ADK_USER_ID_MAX_LENGTH = 128
+"""The longest ``user_id`` google-adk's session tables keep (its ``DEFAULT_MAX_KEY_LENGTH``).
+
+Part of how ``adk_user_id`` names a gateway conversation, so it does not
+follow google-adk: a conversation keyed under one limit would not be found
+under another.
+"""
+
+HASHED_USER_ID_PREFIX = f"{GATEWAY_STATE_OWNER_PREFIX}:sha256="
+"""What the ``user_id`` of a gateway conversation starts with when its memory owner does not fit."""
+
+
 def adk_user_id(scope: StateScope, context_id: str) -> str:
     """ADK's ``user_id`` for a turn of ``context_id``: whose ``user:`` state, ``user:`` artifacts and memory these are.
 
@@ -82,10 +96,31 @@ def adk_user_id(scope: StateScope, context_id: str) -> str:
     conversation keeps its ``user:`` data and memory to itself, and all of its
     participants share its one session.
 
+    google-adk's session tables keep ``user_id`` in
+    ``ADK_USER_ID_MAX_LENGTH`` characters. A gateway conversation's memory
+    owner holds two UUIDs and the context ID, which the client chooses, so
+    one that does not fit is replaced by ``aion.gateway:sha256=`` and the
+    SHA-256 of the whole memory owner in hex, 84 characters: every gateway
+    conversation has a key, whatever its context ID, and the key of one that
+    fits - a context ID of up to 41 characters with the gateway's UUIDs - is
+    its memory owner itself. The rule is the same with every session service.
+    A private caller's owner is given as it is, whatever its length.
+
+    Two memory owners share a hashed key only where SHA-256 collides, and a
+    hashed key equals no key of another form. It has one ``:``. A gateway state
+    owner (``aion.gateway:<identity>:<edge>``) has two and a gateway
+    conversation's memory owner three, since each part is percent-encoded
+    and holds none; a private caller's key either does not start with
+    ``aion.gateway:`` or has a second ``:``, before its context. And no
+    percent-encoded part holds the ``=``.
+
     Raises:
         ValueError: A gateway conversation is named with no context.
     """
-    return memory_owner(scope.state_owner, context_id)
+    owner = memory_owner(scope.state_owner, context_id)
+    if scope.gateway is None or len(owner) <= ADK_USER_ID_MAX_LENGTH:
+        return owner
+    return HASHED_USER_ID_PREFIX + hashlib.sha256(owner.encode("utf-8")).hexdigest()
 
 
 class ADKExecutor(AgentFrameworkExecutor):
@@ -391,7 +426,8 @@ class ADKExecutor(AgentFrameworkExecutor):
         Keyed as every execution of the context is: the agent as the app,
         ``adk_user_id`` as the user, the context as the session. A gateway
         conversation's session kept under the gateway's state owner alone,
-        which no turn reads, is deleted with it. Artifacts kept in the task
+        which no turn reads, is deleted with it; a private conversation has
+        the one session. Artifacts kept in the task
         tables go with the context's tasks; this removes the ones the
         artifact service still holds in memory, and the version numbers it
         gave in the context, so a context reused afterwards numbers from 0.
@@ -411,7 +447,7 @@ class ADKExecutor(AgentFrameworkExecutor):
             )
         if isinstance(self._artifact_service, A2AArtifactService):
             await self._artifact_service.forget_context_versions(app_name=scope.agent_id, session_id=session_id)
-        for owner in dict.fromkeys((user_id, scope.state_owner)):
+        for owner in (user_id, scope.state_owner) if scope.gateway is not None else (user_id,):
             session = await self._session_service.get_session(
                 app_name=scope.agent_id, user_id=owner, session_id=session_id
             )
@@ -498,7 +534,8 @@ class ADKExecutor(AgentFrameworkExecutor):
 
         Keyed by ``app_name`` = the Aion agent id and ``user_id`` =
         ``adk_user_id`` (the caller's ``owner_scope``, or the gateway
-        conversation's state owner with its context), with the A2A
+        conversation's state owner with its context, hashed when it does not
+        fit ADK's key), with the A2A
         ``context_id`` as ``session_id``: two users - or two agents on one
         database - that present the same ``context_id`` get two sessions,
         while the participants of one gateway conversation share one.

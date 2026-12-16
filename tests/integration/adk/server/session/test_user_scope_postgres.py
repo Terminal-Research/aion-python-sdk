@@ -6,6 +6,10 @@ here run through the executor on the server's session service, as callers
 whose scope the server builds from a verified invocation: two participants
 in two conversations of one agent identity at one edge environment, the
 gateway's coordinates and the contexts UUIDs as the platform gives them.
+
+The tables keep ``user_id`` in 128 characters. A gateway conversation's key
+with a UUID context takes 123; one whose context ID makes it longer is keyed
+by a hash (``adk_user_id``), and runs the same.
 """
 
 from __future__ import annotations
@@ -79,6 +83,28 @@ async def test_two_gateway_conversations_of_one_agent_keep_their_user_data_apart
 
     assert await say(executor, alice, alices, "recall") == recalled("alice-secret", "alice-secret", turns=2)
     assert await say(executor, bob, bobs, "recall") == recalled("bob-secret", "bob-secret", turns=3)
+
+
+@pytest.mark.parametrize("length", [42, 64, 128])
+async def test_gateway_conversations_whose_key_does_not_fit_keep_their_user_data_apart(
+        executor, sessions, length: int,
+) -> None:
+    alice, bob = _scope(participant("alice")), _scope(participant("bob"))
+    alices, bobs = "a" * length, "a" * (length - 1) + "b"
+    assert len(f"{alice.state_owner}:{alices}") > 128
+
+    assert await say(executor, alice, alices, "remember alice-secret") == "kept"
+
+    assert await say(executor, bob, bobs, "recall") == recalled(None, None, turns=1)
+    assert await say(executor, bob, bobs, "remember bob-secret") == "kept"
+
+    assert await say(executor, alice, alices, "recall") == recalled("alice-secret", "alice-secret", turns=2)
+    assert await say(executor, bob, bobs, "recall") == recalled("bob-secret", "bob-secret", turns=3)
+
+    await executor.delete_state(ExecutionConfig(context_id=alices, state_scope=alice))
+
+    assert await sessions.get_session(app_name=AGENT, user_id=adk_user_id(alice, alices), session_id=alices) is None
+    assert await sessions.get_session(app_name=AGENT, user_id=adk_user_id(bob, bobs), session_id=bobs) is not None
 
 
 async def test_the_participants_of_one_gateway_conversation_share_its_session_and_user_data(executor) -> None:

@@ -4,7 +4,7 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **adk:** a conversation through Aion's gateway that an ADK agent keeps in PostgreSQL starts a new session after the upgrade: the agent does not see the turns before it, a reply to a task of it that waits for input runs as a new turn, and `user:` state no longer reaches the agent's other gateway conversations. Conversations outside the gateway keep their sessions and their `user:` data
+* **adk:** a conversation through Aion's gateway that an ADK agent keeps in PostgreSQL starts a new session after the upgrade: the agent does not see the turns before it, a reply to a task of it that waits for input runs as a new turn, `user:` state no longer reaches the agent's other gateway conversations, and the memory kept for a conversation whose context ID is longer than 41 characters is not found. Conversations outside the gateway keep their sessions, their `user:` data and their memory
 * **cli:** `aion serve` serves only when every agent of `aion.yaml` started: an agent that does not start ends the command with its reason, where the other agents used to serve without it
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
 * **authoring:** use `aion_runtime_context_mcp_endpoints` outside the server to forward an explicit context. MCP connection configs omit the endpoint snapshot’s usage attribution and trace ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
