@@ -59,6 +59,46 @@ async def test_help_lists_chat_command() -> None:
 
 
 @pytest.mark.parametrize(
+    "command",
+    [
+        [],
+        ["serve"],
+        ["validate"],
+        ["logs"],
+        ["db"],
+        ["db", "migrate"],
+        ["db", "check"],
+        ["chat"],
+        ["chat", "run"],
+        ["chat", "login"],
+        ["workspace"],
+    ],
+    ids=lambda command: " ".join(["aion", *command]),
+)
+async def test_short_help_option_shows_the_commands_help(command) -> None:
+    """``-h`` is ``--help`` in the root command and in every command Click parses."""
+    short = await CliRunner().invoke(cli, [*command, "-h"])
+    long = await CliRunner().invoke(cli, [*command, "--help"])
+
+    assert short.exit_code == 0, short.output
+    assert short.output.startswith("Usage: ")
+    assert short.output == long.output
+
+
+@pytest.mark.parametrize("command", ["skills", "files"])
+async def test_forwarding_commands_pass_the_short_help_option_on(monkeypatch, command) -> None:
+    """``aion skills`` and ``aion files`` leave ``-h`` to the client they forward to."""
+    module = importlib.import_module(f"aion.cli.commands.{command}")
+    calls = []
+    monkeypatch.setattr(module, "launch_chat_command", lambda arguments: calls.append(arguments) or 0)
+
+    result = await CliRunner().invoke(cli, [command, "-h"])
+
+    assert result.exit_code == 0
+    assert calls == [[command, "-h"]]
+
+
+@pytest.mark.parametrize(
     "selector", [[], ["Terminal Research"], ["019ea602-925f-7d7d-b319-2f257e59b0fb"]]
 )
 async def test_workspace_forwards_selector_and_exit_status(monkeypatch, selector) -> None:
