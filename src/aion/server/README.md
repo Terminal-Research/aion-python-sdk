@@ -65,7 +65,7 @@ built with another, so the tasks table's `owner_scope` and the task's push
 notification configs always name the same owner.
 
 The framework state behind the tasks - LangGraph's checkpoint `thread_id`,
-ADK's session `user_id` - belongs to the conversation (`StateScope`). A
+ADK's session - belongs to the conversation (`StateScope`). A
 private conversation is its caller's, and its state owner is that same owner.
 A conversation Aion routes through its gateway, named by a verified
 invocation token, is shared: its state is keyed by the receiving agent
@@ -73,11 +73,12 @@ identity and the edge environment (`aion.gateway:<identity>:<edge>`) and the
 context, so every participant's turn sees the same conversation, while each
 task - reading, continuing, cancelling it, its push configs - stays its
 initiator's. What an agent keeps across conversations - a LangGraph store,
-an ADK memory service - is its caller's for a private conversation, in all
-of their conversations, and the conversation's own for a gateway one
-(`memory_owner`): every conversation of the receiving agent in its
-environment, with any user, shares that state owner. Context
-admission keeps a context private or shared, never both (see below).
+an ADK memory service, ADK's `user:` state and `user:` artifacts - is its
+caller's for a private conversation, in all of their conversations, and the
+conversation's own for a gateway one (`memory_owner`): every conversation of
+the receiving agent in its environment, with any user, shares that state
+owner. Context admission keeps a context private or shared, never both (see
+below).
 A custom resolver is passed to the agent:
 `AionAgent.from_adapter(..., owner_resolver=...)`; it receives the request's
 `ServerCallContext`, whose user is the caller described below.
@@ -454,9 +455,11 @@ context holder's state scope, and the tasks, their messages, artifacts,
 versions, journal events (`task_events`), push configurations and the bindings
 are removed in one storage step. The reservation becomes `deleted`, and the next
 message with that context ID reserves it afresh: a new conversation, with
-nothing of the old one. What a framework keeps for the user rather than the
-conversation - a LangGraph graph's store, an ADK agent's memory and its
-`user:` state - stays.
+nothing of the old one. What a framework keeps under the memory owner
+(`memory_owner`) - a LangGraph graph's store, an ADK agent's memory and its
+`user:` state - stays. A gateway conversation's memory owner names its
+context, so a new conversation with that context ID finds what the deleted
+one kept there.
 
 **Retention.** A context keeps its whole history for as long as it lives:
 every task, with its messages, artifacts, versions and journal events, and

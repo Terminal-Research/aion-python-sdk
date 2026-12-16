@@ -1,5 +1,6 @@
 """The ADK framework executor: runs an agent through ADK's Runner on the server's own services."""
 
+import hashlib
 import logging
 import time
 import uuid
@@ -11,7 +12,10 @@ from aion.server.agent.adapters import (
     LegacyStateError,
     ExecutionConfig,
     AgentFrameworkExecutor,
+    StateScope,
+    memory_owner,
 )
+from aion.server.agent.adapters.interfaces.executor import GATEWAY_STATE_OWNER_PREFIX
 from aion.server.agent.exceptions import ExecutionError
 from aion.core.config.models import AgentConfig
 from google.adk.agents import BaseAgent
@@ -64,6 +68,59 @@ if TYPE_CHECKING:
 AgentEvent = TaskStatusUpdateEvent | TaskArtifactUpdateEvent | StateMessage
 
 logger = logging.getLogger(__name__)
+
+
+ADK_USER_ID_MAX_LENGTH = 128
+"""The longest ``user_id`` google-adk's session tables keep (its ``DEFAULT_MAX_KEY_LENGTH``).
+
+Part of how ``adk_user_id`` names a gateway conversation, so it does not
+follow google-adk: a conversation keyed under one limit would not be found
+under another.
+"""
+
+HASHED_USER_ID_PREFIX = f"{GATEWAY_STATE_OWNER_PREFIX}:sha256="
+"""What the ``user_id`` of a gateway conversation starts with when its memory owner does not fit."""
+
+
+def adk_user_id(scope: StateScope, context_id: str) -> str:
+    """ADK's ``user_id`` for a turn of ``context_id``: whose ``user:`` state, ``user:`` artifacts and memory these are.
+
+    ADK keeps ``user:`` state, ``user:`` artifacts and memory under
+    ``(app_name, user_id)``, apart from any one session, and finds the
+    session itself under ``(app_name, user_id, session_id)``. The
+    ``user_id`` is the conversation's ``memory_owner``: a private caller's
+    owner scope, the same in all of that caller's conversations, and for a
+    conversation through Aion's gateway its state owner together with its
+    context. A gateway state owner is the receiving agent in its environment,
+    shared by every conversation it has with any user, so each gateway
+    conversation keeps its ``user:`` data and memory to itself, and all of its
+    participants share its one session.
+
+    google-adk's session tables keep ``user_id`` in
+    ``ADK_USER_ID_MAX_LENGTH`` characters. A gateway conversation's memory
+    owner holds two UUIDs and the context ID, which the client chooses, so
+    one that does not fit is replaced by ``aion.gateway:sha256=`` and the
+    SHA-256 of the whole memory owner in hex, 84 characters: every gateway
+    conversation has a key, whatever its context ID, and the key of one that
+    fits - a context ID of up to 41 characters with the gateway's UUIDs - is
+    its memory owner itself. The rule is the same with every session service.
+    A private caller's owner is given as it is, whatever its length.
+
+    Two memory owners share a hashed key only where SHA-256 collides, and a
+    hashed key equals no key of another form. It has one ``:``. A gateway state
+    owner (``aion.gateway:<identity>:<edge>``) has two and a gateway
+    conversation's memory owner three, since each part is percent-encoded
+    and holds none; a private caller's key either does not start with
+    ``aion.gateway:`` or has a second ``:``, before its context. And no
+    percent-encoded part holds the ``=``.
+
+    Raises:
+        ValueError: A gateway conversation is named with no context.
+    """
+    owner = memory_owner(scope.state_owner, context_id)
+    if scope.gateway is None or len(owner) <= ADK_USER_ID_MAX_LENGTH:
+        return owner
+    return HASHED_USER_ID_PREFIX + hashlib.sha256(owner.encode("utf-8")).hexdigest()
 
 
 class ADKExecutor(AgentFrameworkExecutor):
@@ -229,7 +286,7 @@ class ADKExecutor(AgentFrameworkExecutor):
                 run_config(streaming=self.config.capabilities.streaming),
             )
             async for a2a_event in stream_exec.execute(
-                    user_id=scope.state_owner,
+                    user_id=adk_user_id(scope, context_id),
                     session_id=session.id,
                     new_message=new_message,
                     invocation_id=invocation_id,
@@ -310,7 +367,7 @@ class ADKExecutor(AgentFrameworkExecutor):
             return
         service.forget_turn(
             app_name=config.state_scope.agent_id,
-            user_id=config.state_scope.state_owner,
+            user_id=adk_user_id(config.state_scope, session_id),
             session_id=session_id,
             task_id=config.task_id,
         )
@@ -366,34 +423,38 @@ class ADKExecutor(AgentFrameworkExecutor):
     async def delete_state(self, config: ExecutionConfig) -> None:
         """Delete the context's ADK session, the artifacts saved under it and their version numbers.
 
-        Keyed as every execution of the context was: the agent as the app,
-        the scope's state owner as the user, the context as the session.
-        Artifacts kept in the task tables go with the context's tasks; this
-        removes the ones the artifact service still holds in memory, and the
-        version numbers it gave in the context, so a context reused
-        afterwards numbers from 0.
+        Keyed as every execution of the context is: the agent as the app,
+        ``adk_user_id`` as the user, the context as the session. A gateway
+        conversation's session kept under the gateway's state owner alone,
+        which no turn reads, is deleted with it; a private conversation has
+        the one session. Artifacts kept in the task
+        tables go with the context's tasks; this removes the ones the
+        artifact service still holds in memory, and the version numbers it
+        gave in the context, so a context reused afterwards numbers from 0.
         """
         scope = config.require_state_scope()
         session_id = ADKTransformer.to_session_id(config)
+        user_id = adk_user_id(scope, session_id)
         keys = await self._artifact_service.list_artifact_keys(
-            app_name=scope.agent_id, user_id=scope.state_owner, session_id=session_id
+            app_name=scope.agent_id, user_id=user_id, session_id=session_id
         )
         for filename in keys:
             await self._artifact_service.delete_artifact(
                 app_name=scope.agent_id,
-                user_id=scope.state_owner,
+                user_id=user_id,
                 filename=filename,
                 session_id=session_id,
             )
         if isinstance(self._artifact_service, A2AArtifactService):
             await self._artifact_service.forget_context_versions(app_name=scope.agent_id, session_id=session_id)
-        session = await self._session_service.get_session(
-            app_name=scope.agent_id, user_id=scope.state_owner, session_id=session_id
-        )
-        if session is not None:
-            await self._session_service.delete_session(
-                app_name=scope.agent_id, user_id=scope.state_owner, session_id=session_id
+        for owner in (user_id, scope.state_owner) if scope.gateway is not None else (user_id,):
+            session = await self._session_service.get_session(
+                app_name=scope.agent_id, user_id=owner, session_id=session_id
             )
+            if session is not None:
+                await self._session_service.delete_session(
+                    app_name=scope.agent_id, user_id=owner, session_id=session_id
+                )
 
     async def discard_undelivered(
             self,
@@ -419,11 +480,12 @@ class ADKExecutor(AgentFrameworkExecutor):
         if not isinstance(event, TaskArtifactUpdateEvent) or not event.artifact.name:
             return
         scope = config.require_state_scope()
+        session_id = ADKTransformer.to_session_id(config)
         await self._artifact_service.delete_artifact(
             app_name=scope.agent_id,
-            user_id=scope.state_owner,
+            user_id=adk_user_id(scope, session_id),
             filename=event.artifact.name,
-            session_id=ADKTransformer.to_session_id(config),
+            session_id=session_id,
         )
         logger.info(
             "Removed artifact %r from the artifact service: it never reached the task",
@@ -470,9 +532,10 @@ class ADKExecutor(AgentFrameworkExecutor):
     async def _get_or_create_session(self, config: ExecutionConfig, session_id: str) -> Session:
         """Get the caller's session for this context, or create it.
 
-        Keyed by ``app_name`` = the Aion agent id and ``user_id`` = the
-        conversation's state owner (``StateScope.state_owner``: the caller's
-        ``owner_scope``, or the gateway conversation's), with the A2A
+        Keyed by ``app_name`` = the Aion agent id and ``user_id`` =
+        ``adk_user_id`` (the caller's ``owner_scope``, or the gateway
+        conversation's state owner with its context, hashed when it does not
+        fit ADK's key), with the A2A
         ``context_id`` as ``session_id``: two users - or two agents on one
         database - that present the same ``context_id`` get two sessions,
         while the participants of one gateway conversation share one.
@@ -482,9 +545,10 @@ class ADKExecutor(AgentFrameworkExecutor):
                 sessions were keyed by agent and owner does.
         """
         scope = config.require_state_scope()
+        user_id = adk_user_id(scope, session_id)
         session = await self._session_service.get_session(
             app_name=scope.agent_id,
-            user_id=scope.state_owner,
+            user_id=user_id,
             session_id=session_id,
         )
         if session:
@@ -495,7 +559,7 @@ class ADKExecutor(AgentFrameworkExecutor):
         logger.info(f"Session created: {session_id}")
         return await self._session_service.create_session(
             app_name=scope.agent_id,
-            user_id=scope.state_owner,
+            user_id=user_id,
             session_id=session_id,
         )
 

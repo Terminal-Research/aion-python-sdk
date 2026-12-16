@@ -20,6 +20,7 @@ from a2a.types import Artifact, Part, Task, TaskState, TaskStatus
 from tests.integration.server.tasks.postgres_support import stores
 from tests.support.conversation import install
 
+from aion.adk.server.execution.adk_executor import adk_user_id
 from aion.core.principal import Principal
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.db.postgres.manager import db_manager
@@ -119,4 +120,4 @@ class PostgresAgent:
     def turn(self, context_id: str, caller: ServerCallContext) -> str:
         """Install the history of a new turn of ``caller`` in the context; the ADK ``user_id`` the turn runs as."""
         install(self.conversations.for_turn(caller, Task(id=str(uuid.uuid4()), context_id=context_id)))
-        return StateScope.for_call(self.id, caller, resolve_user_scope).state_owner
+        return adk_user_id(StateScope.for_call(self.id, caller, resolve_user_scope), context_id)

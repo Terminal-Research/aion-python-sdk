@@ -65,10 +65,11 @@ class StateScope:
     or the other, so the two kinds never meet in one key.
 
     What an agent keeps across conversations - a LangGraph store, an ADK
-    memory service - belongs to ``memory_owner``: a private conversation's
-    owner, in all of that owner's conversations, but a gateway conversation
-    alone, since its state owner is the receiving agent in its environment,
-    whose every conversation, with any user, shares that state owner.
+    memory service, ADK's ``user:`` state and ``user:`` artifacts - belongs
+    to ``memory_owner``: a private conversation's owner, in all of that
+    owner's conversations, but a gateway conversation alone, since its state
+    owner is the receiving agent in its environment, whose every
+    conversation, with any user, shares that state owner.
 
     Built per call from the request, never kept on a shared executor.
 
