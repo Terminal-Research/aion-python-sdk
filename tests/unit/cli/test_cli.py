@@ -361,6 +361,15 @@ def credentials(monkeypatch):
     monkeypatch.setattr(api_settings, "client_secret", "test-secret", raising=False)
 
 
+def _runner_with_separate_streams() -> CliRunner:
+    """A runner whose result keeps stdout and stderr apart, on any supported Click."""
+    try:
+        return CliRunner(mix_stderr=False)
+    except TypeError:
+        # Click 8.2 and later always separate the two streams.
+        return CliRunner()
+
+
 @pytest.mark.parametrize(
     "client_id, client_secret", [(None, None), ("test-client", None), (None, "test-secret")]
 )
@@ -383,6 +392,76 @@ async def test_logs_without_credentials_is_one_error_line(monkeypatch, client_id
         "the credentials of the deployment whose logs it reads.\n"
     )
     assert isinstance(result.exception, SystemExit)
+
+
+async def test_logs_says_on_stderr_since_when_it_waits(monkeypatch, credentials) -> None:
+    """The waiting line goes to stderr; stdout carries log lines only."""
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    order: list[str] = []
+
+    class FakeClient:
+        async def version_logs(self, *, start_time: str):
+            order.append("subscribed")
+            yield {
+                "versionLogs": {
+                    "timestamp": "2026-05-14T15:00:01Z",
+                    "level": "INFO",
+                    "message": "version ready",
+                    "properties": [],
+                }
+            }
+
+    class FakeContextClient:
+        async def __aenter__(self):
+            return FakeClient()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            return None
+
+    logs_command = importlib.import_module("aion.cli.commands.logs")
+    echo = logs_command.click.echo
+
+    def recording_echo(message=None, **kwargs):
+        order.append("waiting line" if kwargs.get("err") else "other")
+        return echo(message, **kwargs)
+
+    monkeypatch.setattr(logs_service, "AionGqlContextClient", FakeContextClient)
+    monkeypatch.setattr(logs_command.click, "echo", recording_echo)
+
+    result = await _runner_with_separate_streams().invoke(
+        cli, ["logs", "--since", "2026-05-14T15:00:00Z"]
+    )
+
+    assert result.exit_code == 0
+    assert result.stderr == "Waiting for logs since 2026-05-14T15:00:00Z. Press Ctrl+C to stop.\n"
+    assert result.stdout == "[2026-05-14T15:00:01Z] INFO version ready\n"
+    assert order == ["waiting line", "subscribed"]
+
+
+async def test_logs_waits_from_now_when_since_is_not_given(monkeypatch, credentials) -> None:
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    logs_command = importlib.import_module("aion.cli.commands.logs")
+
+    class FakeClient:
+        async def version_logs(self, *, start_time: str):
+            return
+            yield
+
+    class FakeContextClient:
+        async def __aenter__(self):
+            return FakeClient()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            return None
+
+    monkeypatch.setattr(logs_service, "AionGqlContextClient", FakeContextClient)
+    monkeypatch.setattr(logs_command, "parse_since", lambda _since: "2026-12-16T10:15:00Z")
+
+    result = await _runner_with_separate_streams().invoke(cli, ["logs"])
+
+    assert result.exit_code == 0
+    assert result.stderr == "Waiting for logs since 2026-12-16T10:15:00Z. Press Ctrl+C to stop.\n"
+    assert result.stdout == ""
 
 
 async def test_logs_tails_authenticated_version_logs(monkeypatch, credentials) -> None:

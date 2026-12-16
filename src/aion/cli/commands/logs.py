@@ -104,7 +104,8 @@ def logs(since: Optional[str], include_properties: bool) -> None:
     """Tail logs for the authenticated deployment version.
 
     Authenticates with AION_CLIENT_ID and AION_CLIENT_SECRET and waits for log
-    events until interrupted.
+    events until interrupted. Log lines go to stdout; the line that says since
+    when the command waits goes to stderr.
     """
     from aion.core.settings import api_settings
 
@@ -122,6 +123,10 @@ def logs(since: Optional[str], include_properties: bool) -> None:
             "aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, "
             "the credentials of the deployment whose logs it reads."
         )
+
+    # A tail prints nothing until an event arrives. This line says the command
+    # is working, on stderr so that stdout carries log lines only.
+    click.echo(f"Waiting for logs since {start_time}. Press Ctrl+C to stop.", err=True)
 
     try:
         _run_async(
