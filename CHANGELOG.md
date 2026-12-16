@@ -55,6 +55,8 @@
 
 ### Bug Fixes
 
+* **cli:** report pending runtime health checks at startup and warn if registration takes a minute
+
 * **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
 
 * **core:** validate usage attribution and caller headers on model and MCP requests

@@ -17,29 +17,8 @@ from aion.server.services import BaseExecuteService
 
 REGISTRATION_BASE_DELAY_SECONDS = 4.0
 REGISTRATION_MAX_DELAY_SECONDS = 120.0
-REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE = 3
+REGISTRATION_WARNING_SECONDS = 60
 MAX_BACKOFF_EXPONENT = 16
-"""Backoff for version registration: 4s doubling to a ceiling of two minutes.
-
-Transient failures are retried for as long as the deployment runs. A budget was
-the worst of both worlds: registering is the platform reading back the endpoint we
-serve, so it fails until the tunnel or ingress in front of us starts routing - and
-if waiting can fix that, there is no hour at which it stops being able to. Giving
-up only made a restart the price of a slow tunnel, which is the whole reason an
-agent could sit unregistered until somebody noticed.
-
-Nothing is gained by staying quiet in the meantime, so the warning does not wait
-for the retries to run out: every failure is a warning until the
-REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE-th, which says the deployment is now
-serving locally, and the retrying goes to debug from there. A refusal - a
-rejection on the merits rather than a transient code - still ends the attempt at
-once, at error.
-
-Warning three is the last one on purpose. What follows it cannot change without
-somebody acting on it, so repeating it would only teach the reader that these
-warnings are worth skipping - which costs more than the silence does, because the
-line that ends the silence is a successful registration and that is good news.
-"""
 
 RETRYABLE_GRAPHQL_ERROR_CODES = frozenset({
     "SERVICE_UNAVAILABLE",
@@ -99,27 +78,42 @@ class AionDeploymentRegisterVersionService(BaseExecuteService):
             if identity else {}
         )
         attempt = 0
+        warning: asyncio.TimerHandle | None = None
+        waiting_for_health: bool | None = None
+        try:
+            while True:
+                attempt += 1
+                try:
+                    async with AionGqlContextClient() as client:
+                        await client.register_version(
+                            version_id=version_id, **identity_arguments)
+                except Exception as ex:
+                    if not self._is_retryable(ex):
+                        self._report_refusal(self._describe_failure(ex), ex)
+                        return False
 
-        while True:
-            attempt += 1
-            try:
-                async with AionGqlContextClient() as client:
-                    await client.register_version(
-                        version_id=version_id, **identity_arguments)
-            except Exception as ex:
-                failure = self._describe_failure(ex)
+                    # The next backoff can extend past the warning deadline.
+                    if warning is None:
+                        warning = asyncio.get_running_loop().call_later(
+                            REGISTRATION_WARNING_SECONDS, self.logger.warning,
+                            "Version registration is still pending after %d seconds. "
+                            "Registration will retry automatically.",
+                            REGISTRATION_WARNING_SECONDS)
 
-                if not self._is_retryable(ex):
-                    self._report_refusal(failure, ex)
-                    return False
+                    delay = self._delay_before_retry(attempt)
+                    health = self._awaiting_health(ex)
+                    self._log_retry(ex, attempt, delay, health, waiting_for_health)
+                    waiting_for_health = health
+                    await asyncio.sleep(delay)
+                    continue
 
-                delay = self._delay_before_retry(attempt)
-                self._log_retry(attempt, delay, failure)
-                await asyncio.sleep(delay)
-                continue
-
-            self._log_success(attempt)
-            return True
+                self.logger.info(
+                    "Version registration completed successfully on attempt %d.",
+                    attempt)
+                return True
+        finally:
+            if warning is not None:
+                warning.cancel()
 
     @staticmethod
     def _delay_before_retry(attempt: int) -> float:
@@ -153,63 +147,32 @@ class AionDeploymentRegisterVersionService(BaseExecuteService):
 
         return describe_exception(ex)
 
-    def _log_success(self, attempt: int) -> None:
-        """Announce a successful registration, saying what it ends.
+    @staticmethod
+    def _awaiting_health(ex: Exception) -> bool:
+        """Only quiet the specific health deferral. Other outages share its code."""
+        if not isinstance(ex, GraphQLClientGraphQLMultiError) or len(ex.errors) != 1:
+            return False
 
-        A run that reached local mode announced that state and then stopped
-        mentioning it, so this line is the only thing that revokes it and has to
-        say so rather than reading as a bare success.
-        """
-        if attempt == 1:
-            self.logger.info("Version registration completed successfully")
-        elif attempt < REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE:
+        error = ex.errors[0]
+        return (
+            (error.extensions or {}).get("code") == "SERVICE_UNAVAILABLE"
+            and error.message == "Registration awaits runtime health confirmation."
+        )
+
+    def _log_retry(
+        self, ex: Exception, attempt: int, delay: float, health: bool,
+        previous_health: bool | None,
+    ) -> None:
+        """Announce a change of cause so an outage during startup stays visible."""
+        if health and not previous_health:
             self.logger.info(
-                "Version registration succeeded on attempt %d", attempt)
-        else:
-            self.logger.info(
-                "Version registration succeeded on attempt %d: the deployment is "
-                "no longer serving locally and is connecting to the platform",
-                attempt)
-
-    def _log_retry(self, attempt: int, delay: float, failure: str) -> None:
-        """Report a failed attempt that will be tried again.
-
-        Every failure is a warning: a deployment the platform cannot reach is not
-        ordinary, and the first attempts are the ones an operator can still act on
-        cheaply. The REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE-th says what the
-        failures have added up to - agents that serve but receive nothing - and is
-        deliberately the last of them.
-
-        Everything after it drops to debug. It cannot say anything the local-mode
-        line has not: the endpoint that is not up yet fails identically every time,
-        and repeating that hourly would teach the reader to skip exactly the level
-        this service uses to reach them. The state is left standing until the
-        success line revokes it.
-
-        That line promises to report again rather than naming the level it will
-        report at. Which level is this module's business, and saying it out loud
-        both spends a reader's attention on our plumbing and dates the message the
-        next time these levels move.
-        """
-        if attempt < REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE:
-            self.logger.warning(
-                "Version registration attempt %d failed, retrying in %.0fs: %s",
-                attempt, delay, failure)
+                "Waiting for runtime health confirmation. "
+                "Registration will retry automatically.")
             return
 
-        if attempt > REGISTRATION_ATTEMPTS_BEFORE_LOCAL_MODE:
-            self.logger.debug(
-                "Version registration attempt %d failed, retrying in %.0fs: %s",
-                attempt, delay, failure)
-            return
-
-        self.logger.warning(
-            "Version registration has not succeeded after %d attempt(s) "
-            "(%s, VERSION_ID: %s): %s. The agents now serve locally: they answer "
-            "on their own endpoints but receive no platform traffic. Registration "
-            "keeps retrying in the background and reports again once it succeeds.",
-            attempt, api_settings.http_url, app_settings.version_id, failure)
-
+        log = self.logger.debug if health == previous_health else self.logger.warning
+        log("Version registration attempt %d deferred, retrying in %.0fs: %s",
+            attempt, delay, self._describe_failure(ex))
 
     @classmethod
     def _is_retryable(cls, ex: Exception) -> bool:

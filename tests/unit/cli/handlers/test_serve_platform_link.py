@@ -99,7 +99,7 @@ async def test_shutdown_closes_the_connection(platform):
 
 
 async def test_shutdown_drops_a_registration_still_retrying(platform):
-    """Registration retries for about a minute; Ctrl-C must not wait it out."""
+    """Shutdown must interrupt registration even when retries would continue."""
     import asyncio
 
     async def never_finishes(agent_ids):
