@@ -18,6 +18,9 @@ commands; importing `aion.mcp` still works.
 The SDK uses the configured Version credentials. An endpoint's `headers`
 are a snapshot for direct use in the current invocation. A client that copies
 those headers into its own transport must rebuild them for each invocation.
+The optional `usage_attribution` argument populates that snapshot. Send an
+explicit carrier on an individual request if the runtime cannot supply it.
+A carrier in fixed HTTP defaults must match the current invocation.
 
 For fixed capabilities, SDK-managed clients and tools can be constructed at
 startup. They consult the token manager for a usable bearer and resolve the

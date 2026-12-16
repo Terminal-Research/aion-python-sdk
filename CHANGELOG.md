@@ -47,6 +47,8 @@
 
 ### Bug Fixes
 
+* **core:** validate usage attribution and caller headers on model and MCP requests
+
 * **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
 
 * **server:** preserve the A2A parent sampling decision and trace state on agent turns

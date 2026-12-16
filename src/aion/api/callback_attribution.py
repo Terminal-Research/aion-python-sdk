@@ -80,6 +80,46 @@ def callback_headers(
     return headers
 
 
+def apply_callback_headers(
+    headers, *, same_origin: bool, resolved: Mapping[str, str] | None = None,
+    default_usage: str | None = None,
+) -> None:
+    """Validate callback fields on the outgoing request, preserving unrelated HTTP fields.
+
+    Args:
+        headers: Case-insensitive HTTP headers with duplicate values available.
+        same_origin: Whether the destination belongs to the configured service.
+        resolved: Credentials and invocation headers captured in the sender's task.
+        default_usage: A carrier from fixed client defaults, valid only when confirmed by this turn.
+    """
+    headers.pop(_RETIRED_CALLER, None)
+    if not same_origin:
+        for key in ("Authorization", _SELECTOR, AION_USAGE_ATTRIBUTION_HEADER, "traceparent", "tracestate", "baggage"):
+            headers.pop(key, None)
+        return
+    reject_callback_selector(headers.get(_SELECTOR))
+    carriers = headers.get_list(AION_USAGE_ATTRIBUTION_HEADER)
+    if resolved is None:
+        resolved = callback_headers(include_trace=True)
+    usage = resolved.get(AION_USAGE_ATTRIBUTION_HEADER)
+    if carriers:
+        # Never consult ambient state from a transport worker. Only the
+        # supplied invocation and genuinely per-request overrides count.
+        if default_usage is not None and default_usage in carriers and usage != default_usage:
+            raise AionAuthenticationError("Callback attribution conflicts with the current request.")
+        callback_headers(
+            [(AION_USAGE_ATTRIBUTION_HEADER, value) for value in carriers],
+            context=AionRuntimeContext(callback_attribution=ForwardedAttribution(usage) if usage else None),
+        )
+    explicit = valid_trace_context(headers)
+    headers.pop("traceparent", None)
+    headers.pop("tracestate", None)
+    headers.update(resolved)
+    if explicit:
+        headers.pop("tracestate", None)
+        headers.update(explicit)
+
+
 def valid_trace_context(fields: Mapping) -> dict[str, str]:
     """Return a validated W3C parent and only its associated trace state.
 

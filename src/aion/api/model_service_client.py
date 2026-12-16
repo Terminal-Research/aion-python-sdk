@@ -15,7 +15,7 @@ from aion.api.control_plane import (
     PrincipalSelectorKind,
 )
 from aion.api.exceptions import AionAuthenticationError, AionDaemonIdentityRequired, AionModelPrincipalError
-from aion.api.callback_attribution import callback_headers
+from aion.api.callback_attribution import apply_callback_headers, callback_headers
 from aion.api.callback_errors import callback_response_hook, async_callback_response_hook
 from aion.api.http.jwt_manager import (
     AionJWTManager,
@@ -101,6 +101,10 @@ class AionModelClientConfig:
 
     async_api_key: str | Callable[[], Awaitable[str]] | None = None
 
+    @property
+    def _default_usage(self) -> str | None:
+        return httpx.Headers(self.default_headers).get(AION_USAGE_ATTRIBUTION_HEADER)
+
     def _client_kwargs(self) -> dict[str, object]:
         """Model URL, credentials and caller-supplied headers."""
         kwargs: dict[str, object] = {
@@ -128,7 +132,7 @@ class AionModelClientConfig:
         """
         kwargs = self._client_kwargs()
         kwargs["http_client"] = http_client if http_client is not None else _aion_model_http_client(
-            None, self.base_url, ModelHttpClient
+            None, self.base_url, ModelHttpClient, self._default_usage
         )
         return kwargs
 
@@ -142,7 +146,7 @@ class AionModelClientConfig:
         kwargs = self._client_kwargs()
         kwargs["api_key"] = self._async_key
         kwargs["http_client"] = http_client if http_client is not None else _aion_model_async_http_client(
-            None, self.base_url, AsyncModelHttpClient
+            None, self.base_url, AsyncModelHttpClient, self._default_usage
         )
         return kwargs
 
@@ -168,9 +172,12 @@ class AionModelClientConfig:
             # placeholder only satisfies construction; the request hook below
             # replaces Authorization with a fresh bearer token before send.
             kwargs["api_key"] = _AION_OPENAI_API_KEY_PLACEHOLDER
-        kwargs["http_client"] = _aion_model_http_client(api_key_provider, self.base_url, ModelHttpClient)
+        kwargs["http_client"] = _aion_model_http_client(
+            api_key_provider, self.base_url, ModelHttpClient, self._default_usage,
+        )
         kwargs["http_async_client"] = _aion_model_async_http_client(
-            self._async_key if api_key_provider or self.async_api_key else None, self.base_url, AsyncModelHttpClient
+            self._async_key if api_key_provider or self.async_api_key else None, self.base_url, AsyncModelHttpClient,
+            self._default_usage,
         )
         kwargs["max_retries"] = 0
         return kwargs
@@ -320,16 +327,13 @@ def aion_model_request_hook(request: httpx.Request, *, base_url: str | None = No
         request: Prepared HTTPX request, including redirects.
         base_url: Explicit model service URL for a custom configuration.
     """
-    request.headers.pop("Aion-Caller-Id", None)
-    if not _same_origin(request.url, base_url or aion_model_base_url()):
-        request.headers.pop(AION_USAGE_ATTRIBUTION_HEADER, None)
-        request.headers.pop("traceparent", None)
-        request.headers.pop("tracestate", None)
-        return
-    prepared = aion_model_request_headers(request.headers.multi_items())
-    request.headers.pop("traceparent", None)
-    request.headers.pop("tracestate", None)
-    request.headers.update(prepared)
+    _prepare_request(request, base_url or aion_model_base_url(), None)
+
+
+def _prepare_request(request: httpx.Request, base_url: str, default_usage: str | None) -> None:
+    apply_callback_headers(
+        request.headers, same_origin=_same_origin(request.url, base_url), default_usage=default_usage,
+    )
 
 
 async def aion_model_async_request_hook(request: httpx.Request, *, base_url: str | None = None) -> None:
@@ -348,11 +352,12 @@ def aion_openai_config() -> AionModelClientConfig:
 
 def _aion_model_http_client(
     api_key_provider: ModelApiKeyProvider | None, base_url: str, client_type: type[httpx.Client] = httpx.Client,
+    default_usage: str | None = None,
 ) -> httpx.Client:
     return client_type(
         limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
         follow_redirects=True,
-        event_hooks={"request": [_model_request_hook(api_key_provider, base_url)],
+        event_hooks={"request": [_model_request_hook(api_key_provider, base_url, default_usage)],
                      "response": [callback_response_hook]},
     )
 
@@ -360,29 +365,30 @@ def _aion_model_http_client(
 def _aion_model_async_http_client(
     api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str,
     client_type: type[httpx.AsyncClient] = httpx.AsyncClient,
+    default_usage: str | None = None,
 ) -> httpx.AsyncClient:
     return client_type(
         limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
         follow_redirects=True,
-        event_hooks={"request": [_async_model_request_hook(api_key_provider, base_url)],
+        event_hooks={"request": [_async_model_request_hook(api_key_provider, base_url, default_usage)],
                      "response": [async_callback_response_hook]},
     )
 
 
-def _model_request_hook(api_key_provider: ModelApiKeyProvider | None, base_url: str):
+def _model_request_hook(api_key_provider: ModelApiKeyProvider | None, base_url: str, default_usage: str | None = None):
     def hook(request: httpx.Request) -> None:
         if api_key_provider is not None and _same_origin(request.url, base_url):
             request.headers["Authorization"] = f"Bearer {api_key_provider()}"
-        aion_model_request_hook(request, base_url=base_url)
+        _prepare_request(request, base_url, default_usage)
 
     return hook
 
 
-def _async_model_request_hook(api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str):
+def _async_model_request_hook(api_key_provider: Callable[[], Awaitable[str]] | None, base_url: str, default_usage: str | None = None):
     async def hook(request: httpx.Request) -> None:
         if api_key_provider is not None and _same_origin(request.url, base_url):
             request.headers["Authorization"] = f"Bearer {await api_key_provider()}"
-        await aion_model_async_request_hook(request, base_url=base_url)
+        _prepare_request(request, base_url, default_usage)
 
     return hook
 

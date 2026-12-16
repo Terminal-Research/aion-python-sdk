@@ -18,7 +18,7 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.exceptions import AionAuthenticationError
-from aion.api.callback_attribution import callback_headers, inject_trace_context, valid_trace_context
+from aion.api.callback_attribution import apply_callback_headers, callback_headers, valid_trace_context
 from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
@@ -45,7 +45,6 @@ class _CallbackSource:
     """The reusable part of an endpoint. Never close over the discovery turn."""
 
     manager: AsyncTokenManager | SyncTokenManager | str
-    usage: str | None = None
     fallback: AionRuntimeContext | None = None
     invocation: ContextVar[AionRuntimeContext | None] | None = None
 
@@ -63,7 +62,7 @@ class _CallbackSource:
 
     async def headers(self) -> dict[str, str]:
         return callback_headers(
-            await self.token_headers(), usage_attribution=self.usage,
+            await self.token_headers(),
             context=get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback),
             include_trace=True,
         )
@@ -120,7 +119,7 @@ def _snapshot(
     usage: str | None = None,
 ) -> _GeneratedHeaders:
     headers = _GeneratedHeaders(_authenticated_headers(token, usage, context))
-    headers.source = _CallbackSource(manager or token, usage, _explicit_fallback(context))
+    headers.source = _CallbackSource(manager or token, _explicit_fallback(context))
     return headers
 
 
@@ -169,7 +168,7 @@ class AionMcpEndpoint:
         defaults = tuple(sorted(self.session_headers().items()))
         if isinstance(self.headers, _GeneratedHeaders):
             source = self.headers.source
-            return defaults, id(source.manager) if not isinstance(source.manager, str) else None, source.usage
+            return defaults, id(source.manager) if not isinstance(source.manager, str) else None
         return (defaults,)
 
     @property
@@ -290,35 +289,27 @@ def aion_mcp_http_client(
         expected = ((target.scheme, target.host, target.port) if target
                     else request.extensions.setdefault("aion.mcp.origin", origin))
         if expected != origin:
-            for name in ("Authorization", *_INVOCATION_HEADERS):
-                request.headers.pop(name, None)
+            apply_callback_headers(request.headers, same_origin=False)
             return
 
-        if source is None:
-            inject_trace_context(request.headers, get_aion_runtime_context())
-            return
         # Same-origin redirects carry the already resolved headers. In a
         # persistent session the writer has no caller context to re-resolve.
         if request.extensions.get("aion.mcp.prepared"):
             return
         supplied = session.take(request) if session else None
-        if supplied:
+        if source is None:
+            resolved = None
+        elif supplied:
             resolved = supplied
         elif session and (session.bound or request.method in ("GET", "DELETE")):
             # No sender owns a standalone event stream, reconnect, reply or teardown.
             resolved = await source.token_headers()
         else:
             resolved = await source.headers()
-        explicit = valid_trace_context(request.headers)
-        request.headers.pop("traceparent", None)
-        request.headers.pop("tracestate", None)
-        if explicit:
-            resolved.pop("tracestate", None)
-            resolved.update(explicit)
-        if AION_USAGE_ATTRIBUTION_HEADER in request.headers:
-            if request.headers.get_list(AION_USAGE_ATTRIBUTION_HEADER) != [resolved.get(AION_USAGE_ATTRIBUTION_HEADER)]:
-                raise AionAuthenticationError("Conflicting MCP usage attribution.")
-        request.headers.update(resolved)
+        apply_callback_headers(
+            request.headers, same_origin=True, resolved=resolved,
+            default_usage=client.headers.get(AION_USAGE_ATTRIBUTION_HEADER),
+        )
         request.extensions["aion.mcp.prepared"] = True
 
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
@@ -370,8 +361,8 @@ async def aion_mcp_endpoint(
             global Aion metatools MCP server.
         jwt_manager: Optional async token manager. Defaults to the SDK's
             global refreshing JWT manager.
-        usage_attribution: Optional opaque usage-attribution carrier. When
-            omitted, the current runtime request supplies it when available.
+        usage_attribution: Opaque carrier for this endpoint's header snapshot.
+            Reusable clients resolve attribution on each call.
         base_url: Optional API base URL. Defaults to ``AION_API_HOST``.
         name: Optional server name used in multi-server MCP client maps.
 
@@ -409,8 +400,8 @@ def aion_mcp_endpoint_sync(
             global Aion metatools MCP server.
         jwt_manager: Optional synchronous token manager. Defaults to the SDK's
             global refreshing JWT manager.
-        usage_attribution: Optional opaque usage-attribution carrier. When
-            omitted, the current runtime request supplies it when available.
+        usage_attribution: Opaque carrier for this endpoint's header snapshot.
+            Reusable clients resolve attribution on each call.
         base_url: Optional API base URL. Defaults to ``AION_API_HOST``.
         name: Optional server name used in multi-server MCP client maps.
 

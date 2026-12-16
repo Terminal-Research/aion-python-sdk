@@ -177,3 +177,14 @@ def test_malformed_http_parent_cannot_keep_its_state():
         assert aion_model_request_headers({"TraceParent": "bad", "tracestate": "stale=yes"}) == {
             "traceparent": FIRST, "tracestate": "vendor=test",
         }
+
+
+def test_model_callback_preserves_unrelated_repeated_headers():
+    from aion.api.model_service_client import aion_model_request_hook
+
+    request = httpx.Request("POST", "https://api.test/v1", headers=[
+        ("X-Tag", "one"), ("X-Tag", "two"), ("Aion-Caller-Id", "retired"),
+    ])
+    aion_model_request_hook(request, base_url="https://api.test")
+    assert request.headers.get_list("X-Tag") == ["one", "two"]
+    assert "Aion-Caller-Id" not in request.headers

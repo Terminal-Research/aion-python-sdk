@@ -525,3 +525,72 @@ async def test_adk_omits_ambient_baggage_from_rpc_metadata(gateway):
     for data, headers in gateway:
         assert "baggage" not in data.get("params", {}).get("_meta", {})
         assert "baggage" not in headers
+
+
+@pytest.mark.parametrize("managed", [False, True])
+async def test_mcp_validates_attribution_on_the_actual_request(gateway, managed):
+    from aion.core.exceptions import AionAuthenticationError
+
+    headers = aion_mcp_authorization_headers("token") if managed else {"Authorization": "Bearer static"}
+    message = {"method": "ping", "id": 1}
+    url = "https://api.test/mcp"
+    async with aion_mcp_http_client(headers=headers) as client:
+        with turn("daemon"):
+            await client.post(url, json=message, headers={
+                "Aion-Caller-Id": "retired", AION_USAGE_ATTRIBUTION_HEADER: "explicit",
+            })
+            assert "Aion-Caller-Id" not in gateway[-1][1]
+            assert gateway[-1][1][AION_USAGE_ATTRIBUTION_HEADER] == "explicit"
+            await client.post(url, json=message)
+            assert AION_USAGE_ATTRIBUTION_HEADER not in gateway[-1][1]
+        with turn("a"):
+            for pairs in (
+                [("Aion-Principal-Selector", "invalid")],
+                [(AION_USAGE_ATTRIBUTION_HEADER, "usage-b")],
+                [(AION_USAGE_ATTRIBUTION_HEADER, "")],
+                [(AION_USAGE_ATTRIBUTION_HEADER, "usage-a")] * 2,
+            ):
+                with pytest.raises(AionAuthenticationError):
+                    await client.post(url, json=message, headers=pairs)
+            await client.post(url, json=message)
+            assert gateway[-1][1].get_list(AION_USAGE_ATTRIBUTION_HEADER) == ["usage-a"]
+    assert len(gateway) == 3
+
+
+async def test_explicit_snapshot_attribution_does_not_become_a_client_default(gateway):
+    from aion.mcp import aion_mcp_endpoint
+
+    with turn("a"):
+        endpoint = await aion_mcp_endpoint(
+            usage_attribution="usage-a", jwt_manager=Tokens(), base_url="https://api.test",
+        )
+        assert endpoint.headers[AION_USAGE_ATTRIBUTION_HEADER] == "usage-a"
+        client = endpoint.http_client_factory(headers=endpoint.session_headers())
+    async with client:
+        with turn("daemon"):
+            await client.post(endpoint.url, json={"method": "ping", "id": 1})
+        await client.post(endpoint.url, json={"method": "ping", "id": 2})
+        with turn("b"):
+            await client.post(endpoint.url, json={"method": "ping", "id": 3})
+    assert [headers.get(AION_USAGE_ATTRIBUTION_HEADER) for _, headers in gateway] == [None, None, "usage-b"]
+
+
+@pytest.mark.parametrize("service", ["model", "mcp"])
+async def test_fixed_client_usage_cannot_authorize_a_later_daemon_turn(gateway, service):
+    from aion.api.model_service_client import AionModelClientConfig
+    from aion.core.exceptions import AionAuthenticationError
+
+    defaults = {AION_USAGE_ATTRIBUTION_HEADER: "usage-a"}
+    url = "https://api.test/v1"
+    if service == "model":
+        from openai import AsyncOpenAI
+
+        config = AionModelClientConfig(url, "token", default_headers=defaults)
+        with turn("daemon"), pytest.raises(AionAuthenticationError):
+            async with AsyncOpenAI(**config.async_openai_kwargs()) as client:
+                await client.models.list()
+    else:
+        with turn("daemon"), pytest.raises(AionAuthenticationError):
+            async with aion_mcp_http_client(headers=defaults) as client:
+                await client.post(url, json={"id": 1, "method": "ping"})
+    assert not gateway

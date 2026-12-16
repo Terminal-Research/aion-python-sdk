@@ -75,6 +75,14 @@ supplied bytes, checks the configured API origin and File route, and never
 follows redirects. Public File contracts and examples are in the
 [File Service docs](https://docs.aion.to/docs/resources/file-service).
 
+### Callback headers
+
+Model and MCP clients use the current request's signed carrier. A per-request
+carrier must match any carrier supplied by the runtime. A fixed client default
+cannot select attribution for a later invocation. Duplicate and empty carriers
+and principal selectors raise `AionAuthenticationError`. The retired caller ID
+is discarded.
+
 ### Model traces
 
 The SDK model clients inject the current OpenTelemetry span's W3C
