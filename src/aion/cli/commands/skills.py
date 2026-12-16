@@ -2,7 +2,7 @@
 
 import asyncclick as click
 
-from ..services.chat.launcher import launch_chat_command
+from ..services.chat.launcher import BinaryResolutionError, launch_chat_command
 
 
 @click.command(
@@ -16,6 +16,9 @@ def skills(arguments: tuple[str, ...]) -> None:
     Args:
         arguments: Installer command and options in their original order.
     """
-    code = launch_chat_command(["skills", *arguments])
+    try:
+        code = launch_chat_command(["skills", *arguments])
+    except BinaryResolutionError as exc:
+        raise click.ClickException(str(exc)) from exc
     if code:
         raise click.exceptions.Exit(code)

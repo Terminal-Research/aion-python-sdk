@@ -10,7 +10,9 @@ import { taskStateLabel } from "./a2aProtocol.js";
  * - 0: the task ended completed, or the agent answered with a message and no task.
  * - 1: the task ended failed, rejected or canceled; the response ended before the task
  *   reached a final or waiting state (a broken connection); or the CLI could not run.
- * - 2: kept for a wrong command line; `cli.tsx` still exits 1 on an argument error.
+ * - 2: the command line is wrong (`CliUsageError`): an unknown argument, a missing or
+ *   malformed option value. The CLI exits with it before it sends anything, in `aio run`
+ *   and in every other command.
  * - 3: the task waits for the caller: for an answer (input required) or a sign-in
  *   (auth required).
  */

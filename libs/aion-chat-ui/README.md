@@ -81,6 +81,7 @@ The exit code says how the agent's task ended:
 | --- | --- |
 | `0` | The task completed, or the agent answered with a message. |
 | `1` | The task failed, was rejected or canceled, or ended before a final state. Also when `aio run` cannot run. |
+| `2` | The command line is wrong, such as an unknown option. Standard error says what is wrong. |
 | `3` | The task waits for an answer or a sign-in. |
 
 See [exit codes](https://docs.aion.to/sdk/typescript/commands/run#exit-codes) for the message on standard error.
