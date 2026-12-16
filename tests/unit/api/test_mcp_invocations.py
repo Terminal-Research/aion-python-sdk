@@ -288,7 +288,9 @@ async def test_nested_discovery_cannot_replace_the_outer_credential_provider(gat
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send_log)
     client = aion_langgraph_mcp_client(**OPTIONS)
-    client.callbacks.on_logging_message = on_log
+    # A session argument reaches the MCP session in every adapter release;
+    # ``MultiServerMCPClient.callbacks`` exists from langchain-mcp-adapters 0.1.12.
+    client.connections["aion_metatools"]["session_kwargs"] = {"logging_callback": on_log}
     with turn("a"):
         async with client.session("aion_metatools") as session:
             await session.list_tools()

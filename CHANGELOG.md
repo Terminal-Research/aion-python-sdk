@@ -89,6 +89,7 @@
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part
 * **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error
 * **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
+* **mcp:** connect to Aion MCP servers with `langchain-mcp-adapters` 0.1.11 to 0.1.14: `load_aion_mcp_tools`, `aion_langgraph_mcp_client` and a `MultiServerMCPClient` built from `as_langchain_config()` failed on every connection with `Unsupported transport: http`. For those releases the config names the transport `streamable_http`; from 0.2.0 on it stays `http`
 * **core:** validate usage attribution and caller headers on model and MCP requests
 * **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
 * **server:** preserve the A2A parent sampling decision and trace state on agent turns
