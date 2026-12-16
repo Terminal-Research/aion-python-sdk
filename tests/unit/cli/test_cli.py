@@ -352,7 +352,40 @@ async def test_chat_run_help_describes_headless_usage() -> None:
     assert "Write #<path> to attach that file" in result.output
 
 
-async def test_logs_tails_authenticated_version_logs(monkeypatch) -> None:
+@pytest.fixture
+def credentials(monkeypatch):
+    """The deployment credentials ``aion logs`` requires before it subscribes."""
+    from aion.core.settings import api_settings
+
+    monkeypatch.setattr(api_settings, "client_id", "test-client", raising=False)
+    monkeypatch.setattr(api_settings, "client_secret", "test-secret", raising=False)
+
+
+@pytest.mark.parametrize(
+    "client_id, client_secret", [(None, None), ("test-client", None), (None, "test-secret")]
+)
+async def test_logs_without_credentials_is_one_error_line(monkeypatch, client_id, client_secret) -> None:
+    """Missing credentials end ``aion logs`` before any request, with what to set."""
+    from aion.core.settings import api_settings
+
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    monkeypatch.setattr(api_settings, "client_id", client_id, raising=False)
+    monkeypatch.setattr(api_settings, "client_secret", client_secret, raising=False)
+    monkeypatch.setattr(
+        logs_service, "AionGqlContextClient", lambda: pytest.fail("the platform was asked")
+    )
+
+    result = await CliRunner().invoke(cli, ["logs"])
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, "
+        "the credentials of the deployment whose logs it reads.\n"
+    )
+    assert isinstance(result.exception, SystemExit)
+
+
+async def test_logs_tails_authenticated_version_logs(monkeypatch, credentials) -> None:
     """Ensure ``aion logs`` streams formatted version log events."""
     runner = CliRunner()
     logs_service = importlib.import_module("aion.cli.services.logs")
@@ -401,7 +434,7 @@ async def test_logs_tails_authenticated_version_logs(monkeypatch) -> None:
     assert "requestId=req-1" not in result.output
 
 
-async def test_logs_can_include_properties(monkeypatch) -> None:
+async def test_logs_can_include_properties(monkeypatch, credentials) -> None:
     """Ensure structured properties are opt-in for log output."""
     runner = CliRunner()
     logs_service = importlib.import_module("aion.cli.services.logs")

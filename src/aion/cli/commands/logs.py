@@ -101,13 +101,27 @@ def _run_async(coro) -> None:
     help="Append structured log properties as key=value pairs.",
 )
 def logs(since: Optional[str], include_properties: bool) -> None:
-    """Tail logs for the authenticated deployment version."""
+    """Tail logs for the authenticated deployment version.
+
+    Authenticates with AION_CLIENT_ID and AION_CLIENT_SECRET and waits for log
+    events until interrupted.
+    """
+    from aion.core.settings import api_settings
+
     try:
         start_time = parse_since(since)
     except ValueError as exc:
         raise click.ClickException(
             "--since must be an RFC 3339/ISO-8601 datetime."
         ) from exc
+
+    # Checked before any request: without credentials the subscription cannot
+    # authenticate, and the client's own error for that is a traceback.
+    if not api_settings.has_credentials:
+        raise click.ClickException(
+            "aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, "
+            "the credentials of the deployment whose logs it reads."
+        )
 
     try:
         _run_async(
