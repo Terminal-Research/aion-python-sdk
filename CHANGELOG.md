@@ -4,6 +4,7 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **adk:** a conversation through Aion's gateway that an ADK agent keeps in PostgreSQL starts a new session after the upgrade: the agent does not see the turns before it, a reply to a task of it that waits for input runs as a new turn, and `user:` state no longer reaches the agent's other gateway conversations. Conversations outside the gateway keep their sessions and their `user:` data
 * **cli:** `aion serve` serves only when every agent of `aion.yaml` started: an agent that does not start ends the command with its reason, where the other agents used to serve without it
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
 * **authoring:** use `aion_runtime_context_mcp_endpoints` outside the server to forward an explicit context. MCP connection configs omit the endpoint snapshot’s usage attribution and trace ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
@@ -69,7 +70,7 @@
 
 ### Bug Fixes
 
-* **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, private and group alike, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. An ADK conversation through the gateway starts a new session: its earlier history is not read, and `DeleteContext` deletes it
+* **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, with one user or a group, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. A gateway conversation that began on an earlier release starts a new ADK session: its earlier session and the shared `user:` state are not read
 * **proxy:** cancel the request to an agent when its client disconnects before the agent answers: an abandoned request to a hung or dead agent held its connection to the agent, and 100 of them made every other agent behind the proxy answer `504` after 30 s
 * **proxy:** do not limit the number of connections to the agents: 100 open streams to one agent made a request to any other agent wait 30 s and answer `504`
 * **langgraph:** with langchain 1.7, keep langchain's deprecation warning for `internal_call_metadata()` out of the output of every `aion` command and of the server: the server read the token that marks a middleware's own model call through that helper as it was imported

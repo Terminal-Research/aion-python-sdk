@@ -77,8 +77,8 @@ an ADK memory service, ADK's `user:` state and `user:` artifacts - is its
 caller's for a private conversation, in all of their conversations, and the
 conversation's own for a gateway one (`memory_owner`): every conversation of
 the receiving agent in its environment, with any user, shares that state
-owner. Context
-admission keeps a context private or shared, never both (see below).
+owner. Context admission keeps a context private or shared, never both (see
+below).
 A custom resolver is passed to the agent:
 `AionAgent.from_adapter(..., owner_resolver=...)`; it receives the request's
 `ServerCallContext`, whose user is the caller described below.
@@ -457,7 +457,9 @@ are removed in one storage step. The reservation becomes `deleted`, and the next
 message with that context ID reserves it afresh: a new conversation, with
 nothing of the old one. What a framework keeps under the memory owner
 (`memory_owner`) - a LangGraph graph's store, an ADK agent's memory and its
-`user:` state - stays.
+`user:` state - stays. A gateway conversation's memory owner names its
+context, so a new conversation with that context ID finds what the deleted
+one kept there.
 
 **Retention.** A context keeps its whole history for as long as it lives:
 every task, with its messages, artifacts, versions and journal events, and

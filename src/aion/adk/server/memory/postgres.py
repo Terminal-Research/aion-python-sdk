@@ -52,9 +52,10 @@ class AionADKMemoryService(BaseMemoryService):
     ADK's ``app_name`` and ``user_id`` are the Aion agent id and the
     conversation's memory owner (``adk_user_id``), so an agent finds only
     what it put in memory for that owner: a private conversation's caller in
-    any of their conversations, a gateway conversation in itself alone. Nothing is written
-    unless the agent writes it - ``add_session_to_memory`` from a callback,
-    as ADK has it - and adding a session again adds only its new events.
+    any of their conversations, a gateway conversation in itself alone.
+    Nothing is written unless the agent writes it - ``add_session_to_memory``
+    from a callback, as ADK has it - and adding a session again adds only its
+    new events.
     Only text is kept (``text_only``); a search matches the words of the
     query, in any language, and answers with the best ``MAX_SEARCH_RESULTS``.
     A memory the agent deletes (``delete_memory``) is not kept again when
