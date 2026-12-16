@@ -149,3 +149,31 @@ async def test_explicit_mcp_trace_wins_over_the_current_span(monkeypatch):
     async with config["httpx_client_factory"](headers=config["headers"]) as client:
         with active(FIRST):
             await client.post(endpoint.url)
+
+
+def test_orphaned_explicit_state_does_not_override_active_trace_state():
+    with active(FIRST):
+        assert aion_model_request_headers({"TraceState": "orphan=value"}) == {
+            "traceparent": FIRST, "tracestate": "vendor=test",
+        }
+
+
+async def test_change_to_generated_parent_is_an_explicit_override(monkeypatch):
+    async def capture(_, request):
+        assert request.headers["traceparent"] == SECOND
+        assert "tracestate" not in request.headers
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", capture)
+    with active(FIRST):
+        headers = aion_mcp_authorization_headers("token")
+        headers["traceparent"] = SECOND
+        async with aion_mcp_http_client(headers=headers) as client:
+            await client.post("https://api.test/mcp")
+
+
+def test_malformed_http_parent_cannot_keep_its_state():
+    with active(FIRST):
+        assert aion_model_request_headers({"TraceParent": "bad", "tracestate": "stale=yes"}) == {
+            "traceparent": FIRST, "tracestate": "vendor=test",
+        }

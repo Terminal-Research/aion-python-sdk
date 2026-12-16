@@ -192,7 +192,8 @@ async def test_log_lines_name_the_span_they_were_written_in(spans, log_spans) ->
     assert log_spans.spans_of("aion.langgraph.server.execution.langgraph_executor") == {TURN_SPAN_NAME}
 
 
-async def test_a_turn_continues_the_platform_trace_on_model_and_mcp_requests(spans, monkeypatch):
+@pytest.mark.parametrize("flags", ["00", "01"])
+async def test_a_turn_continues_the_platform_trace_on_model_and_mcp_requests(spans, monkeypatch, flags):
     """Observe both HTTP transports with an actual traced SendMessage running a graph."""
     import httpx
     from langgraph.graph import MessagesState, StateGraph, START, END
@@ -205,13 +206,14 @@ async def test_a_turn_continues_the_platform_trace_on_model_and_mcp_requests(spa
     observed = {}
 
     async def handle(_, request):
-        observed[request.url.path] = request.headers.get("traceparent")
+        observed[request.url.path] = (request.headers.get("traceparent"), request.headers.get("tracestate"))
         return httpx.Response(200)
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
     model = AionModelClientConfig("https://api.test/v1", "token")
 
     async def answer(state):
+        observed["turn"] = trace.get_current_span().get_span_context().span_id
         async with model.async_openai_kwargs()["http_client"] as client:
             await client.post("https://api.test/v1/chat/completions")
         async with aion_mcp_http_client(headers={"Authorization": "Bearer test"}) as client:
@@ -228,8 +230,15 @@ async def test_a_turn_continues_the_platform_trace_on_model_and_mcp_requests(spa
     monkeypatch.setattr(app_module, "_graph", graph)
     async with agent_app() as served:
         spans.clear()
-        result = await served.rpc("SendMessage", traced_message("hello"))
-        named = await finished(spans, [TURN_SPAN_NAME])
+        params = traced_message("hello")
+        params["metadata"][TRACEABILITY_EXTENSION_URI_V1].update(
+            traceparent=f"00-{PLATFORM_TRACE_ID}-{PLATFORM_SPAN_ID}-{flags}",
+            tracestate=[{"key": "one", "value": "first"}, {"key": "two", "value": "second"}],
+        )
+        result = await served.rpc("SendMessage", params)
     assert result["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
-    expected = f"00-{PLATFORM_TRACE_ID}-{named[TURN_SPAN_NAME].context.span_id:016x}-01"
+    # Unsampled spans still have valid IDs but do not reach the exporter.
+    turn = observed.pop("turn")
+    assert turn and turn != int(PLATFORM_SPAN_ID, 16)
+    expected = (f"00-{PLATFORM_TRACE_ID}-{turn:016x}-{flags}", "one=first,two=second")
     assert observed == {"/v1/chat/completions": expected, "/mcp/capabilities/mcp.aion.docs": expected}

@@ -47,6 +47,10 @@
 
 ### Bug Fixes
 
+* **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
+
+* **server:** preserve the A2A parent sampling decision and trace state on agent turns
+
 * **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions
 
 * **adk:** reuse MCP sessions across token refreshes and explicit trace changes

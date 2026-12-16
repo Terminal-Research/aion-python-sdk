@@ -326,7 +326,10 @@ def aion_model_request_hook(request: httpx.Request, *, base_url: str | None = No
         request.headers.pop("traceparent", None)
         request.headers.pop("tracestate", None)
         return
-    request.headers.update(aion_model_request_headers(request.headers.multi_items()))
+    prepared = aion_model_request_headers(request.headers.multi_items())
+    request.headers.pop("traceparent", None)
+    request.headers.pop("tracestate", None)
+    request.headers.update(prepared)
 
 
 async def aion_model_async_request_hook(request: httpx.Request, *, base_url: str | None = None) -> None:

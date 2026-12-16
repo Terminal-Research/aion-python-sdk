@@ -8,7 +8,6 @@ Only W3C trace fields belong in the message. Credentials stay in memory.
 
 from __future__ import annotations
 
-import json
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
@@ -16,8 +15,6 @@ from contextvars import ContextVar
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
-
-import httpx
 
 HeaderProvider = Callable[[], Awaitable[dict[str, str]]]
 
@@ -70,13 +67,7 @@ class SessionRequests:
                 return headers
         if request.method != "POST" or not (self.pending or self.outgoing):
             return None
-        try:
-            payload = json.loads(request.content)
-        except (ValueError, httpx.RequestNotRead):
-            return None
-        if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
-            return None
-        method, identifier = payload.get("method"), payload.get("id")
+        method, identifier = request.extensions.get("aion.mcp.rpc", (None, None))
         if method is not None and isinstance(identifier, (int, str)):
             return self.pending.pop(identifier, None)
         if self.outgoing and self.outgoing[0][:2] == (method, identifier):
@@ -126,13 +117,6 @@ class _InvocationStream:
                 requests.outgoing = deque(item for item in requests.outgoing if item is not entry)
                 raise
             return
-
-        if rpc.method == "tools/call" and "traceparent" in headers:
-            params = rpc.params or {}
-            meta = params.get("_meta") or {}
-            if "traceparent" not in meta:
-                trace = {k: headers[k] for k in ("traceparent", "tracestate") if k in headers}
-                rpc.params = {**params, "_meta": {**trace, **meta}}
 
         resume = getattr(message.metadata, "resumption_token", None)
         if resume:

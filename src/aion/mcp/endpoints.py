@@ -18,7 +18,7 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.exceptions import AionAuthenticationError
-from aion.api.callback_attribution import callback_headers, inject_trace_context
+from aion.api.callback_attribution import callback_headers, inject_trace_context, valid_trace_context
 from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
@@ -96,8 +96,17 @@ class _GeneratedHeaders(dict[str, str]):
 
     source: _CallbackSource
 
+    def __init__(self, values):
+        super().__init__(values)
+        self._trace = {k: v for k, v in self.items() if k in ("traceparent", "tracestate")}
+
     def defaults(self) -> dict[str, str]:
-        return {k: v for k, v in self.items() if k.lower() not in _INVOCATION_HEADERS}
+        defaults = {k: v for k, v in self.items() if k.lower() not in _INVOCATION_HEADERS}
+        for key, value in self.items():
+            name = key.lower()
+            if name in ("traceparent", "tracestate") and value != self._trace.get(name):
+                defaults[name] = value
+        return defaults
 
 
 _INVOCATION_HEADERS = ("traceparent", "tracestate", AION_USAGE_ATTRIBUTION_HEADER.lower())
@@ -203,6 +212,44 @@ class AionMcpEndpoint:
         return {self.name: self.as_langchain_config()}
 
 
+def _message_builder(client, session: SessionRequests | None):
+    """Resolve MCP metadata before HTTP serialization and keep secrets out of the payload."""
+    build = client.build_request
+
+    def build_request(method, url, **kwargs):
+        payload = kwargs.get("json")
+        if method.upper() != "POST" or not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+            return build(method, url, **kwargs)
+        rpc, identifier = payload.get("method"), payload.get("id")
+        params = payload.get("params")
+        params = params if isinstance(params, dict) else {}
+        meta = params.get("_meta") or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        selected = valid_trace_context(meta)
+        if rpc == "tools/call" or meta:
+            # ADK and MCP may inject the global propagator's baggage into _meta.
+            # Preserve application metadata and select one parent for both carriers.
+            if not selected:
+                explicit = httpx.Headers(kwargs.get("headers"))
+                selected = valid_trace_context(explicit if "traceparent" in explicit else client.headers)
+            if not selected and session and rpc and isinstance(identifier, (str, int)):
+                selected = valid_trace_context(session.pending.get(identifier, {}))
+            clean = {k: v for k, v in meta.items() if k.lower() not in ("baggage", "traceparent", "tracestate")}
+            if meta or selected:
+                kwargs["json"] = {**payload, "params": {**params, "_meta": {**clean, **selected}}}
+
+        request = build(method, url, **kwargs)
+        if session:
+            request.extensions["aion.mcp.rpc"] = (rpc, identifier)
+        if selected:
+            request.headers.pop("tracestate", None)
+            request.headers.update(selected)
+        return request
+
+    return build_request
+
+
 def aion_mcp_http_client(
     headers=None, timeout=None, auth=None, *, _source=None, _url=None, _session=None, **_transport_options,
 ):
@@ -262,9 +309,12 @@ def aion_mcp_http_client(
             resolved = await source.token_headers()
         else:
             resolved = await source.headers()
-        if "traceparent" in request.headers:
-            resolved.pop("traceparent", None)
+        explicit = valid_trace_context(request.headers)
+        request.headers.pop("traceparent", None)
+        request.headers.pop("tracestate", None)
+        if explicit:
             resolved.pop("tracestate", None)
+            resolved.update(explicit)
         if AION_USAGE_ATTRIBUTION_HEADER in request.headers:
             if request.headers.get_list(AION_USAGE_ATTRIBUTION_HEADER) != [resolved.get(AION_USAGE_ATTRIBUTION_HEADER)]:
                 raise AionAuthenticationError("Conflicting MCP usage attribution.")
@@ -272,6 +322,7 @@ def aion_mcp_http_client(
         request.extensions["aion.mcp.prepared"] = True
 
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    client.build_request = _message_builder(client, session)
     client.event_hooks["request"].append(prepare)
     client.event_hooks["response"].append(async_callback_response_hook)
     return client

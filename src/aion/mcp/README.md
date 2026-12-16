@@ -32,9 +32,11 @@ or the ADK toolset helpers. MCP 1 sends POSTs from the task that opened the
 session. The SDK pairs each outgoing JSON-RPC request with its HTTP headers
 within that session. Notifications and explicit stream resumptions use the
 sender's context. Background streams, replies with no associated invocation
-and session shutdown use Version credentials alone. Only trace fields go into tool-call
-metadata. The gateway prefers valid `params._meta.traceparent` over the HTTP
-header. A third-party client built from a config alone should open a session
+and session shutdown use Version credentials alone. A valid trace parent in
+`params._meta` takes precedence over an explicit HTTP parent, followed by
+the active span and the A2A traceability extension. Both carriers use the
+selected parent's trace state. The SDK omits OpenTelemetry baggage.
+A third-party client built from a config alone should open a session
 per invocation, as LangChain's `get_tools()` tools do.
 
 ```python

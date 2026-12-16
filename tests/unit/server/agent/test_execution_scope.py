@@ -108,26 +108,26 @@ class TestSetRequest:
         assert scope.inbound.aion.environment_id == "env-1"
 
     def test_set_traceability_fields(self):
-        """set_traceability copies traceparent and baggage."""
+        """set_traceability keeps the ordered trace state separate from baggage."""
+        from aion.core.a2a.extensions.traceability import TraceabilityExtensionV1
+
         init_execution_scope()
-
-        class FakeTraceability:
-            traceparent = "00-abc-def-01"
-            baggage = {"key": "value"}
-
-        scope = set_traceability(FakeTraceability())
+        scope = set_traceability(TraceabilityExtensionV1(
+            traceparent="00-abc-def-01",
+            tracestate=[{"key": "vendor", "value": "one"}],
+            baggage={"key": "value"},
+        ))
+        assert scope.inbound.trace.tracestate == "vendor=one"
         assert scope.inbound.trace.traceparent == "00-abc-def-01"
         assert scope.inbound.trace.baggage == {"key": "value"}
 
     def test_set_traceability_none_baggage(self):
         """set_traceability converts None baggage to an empty dict."""
+        from aion.core.a2a.extensions.traceability import TraceabilityExtensionV1
+
         init_execution_scope()
-
-        class FakeTraceability:
-            traceparent = None
-            baggage = None
-
-        scope = set_traceability(FakeTraceability())
+        scope = set_traceability(TraceabilityExtensionV1())
+        assert scope.inbound.trace.tracestate is None
         assert scope.inbound.trace.baggage == {}
 
 

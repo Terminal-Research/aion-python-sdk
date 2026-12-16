@@ -80,6 +80,29 @@ def callback_headers(
     return headers
 
 
+def valid_trace_context(fields: Mapping) -> dict[str, str]:
+    """Return a validated W3C parent and only its associated trace state.
+
+    Args:
+        fields: Lowercase HTTP fields or MCP metadata.
+    """
+    parent = fields.get("traceparent")
+    if not isinstance(parent, str) or not parent:
+        return {}
+    try:
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+    except ImportError:
+        return {}
+    data = {"traceparent": parent}
+    state = fields.get("tracestate")
+    if isinstance(state, str) and state:
+        data["tracestate"] = state
+    propagator = TraceContextTextMapPropagator()
+    trace = {}
+    propagator.inject(trace, context=propagator.extract(data))
+    return trace
+
+
 def inject_trace_context(headers: MutableMapping[str, str], runtime: AionRuntimeContext | None) -> None:
     """Add W3C trace context without forwarding arbitrary baggage.
 
@@ -87,15 +110,22 @@ def inject_trace_context(headers: MutableMapping[str, str], runtime: AionRuntime
         headers: Outbound headers. An explicit parent owns its own trace state.
         runtime: Fallback source for callbacks outside an active span.
     """
-    existing = {name.casefold() for name in headers}
-    if "traceparent" in existing:
-        return
+    names = {name.casefold(): name for name in headers}
     try:
         # The base API and MCP endpoint packages work without the server extra.
         from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
     except ImportError:
         return
 
+    if "traceparent" in names:
+        supplied = valid_trace_context({k: headers[names[k]] for k in ("traceparent", "tracestate") if k in names})
+        if supplied:
+            if "tracestate" in names and "tracestate" not in supplied:
+                del headers[names["tracestate"]]
+            return
+        del headers[names["traceparent"]]
+    if "tracestate" in names:
+        del headers[names["tracestate"]]
     propagator = TraceContextTextMapPropagator()
     carrier: dict[str, str] = {}
     propagator.inject(carrier)
@@ -104,10 +134,7 @@ def inject_trace_context(headers: MutableMapping[str, str], runtime: AionRuntime
         if inbound and inbound.traceparent:
             # Parse the extension through the W3C propagator so malformed IDs
             # cannot become HTTP headers. Prefer the local span when available.
-            parent = {"traceparent": inbound.traceparent}
-            if inbound.tracestate:
-                parent["tracestate"] = ",".join(f"{item.key}={item.value}" for item in inbound.tracestate)
-            propagator.inject(carrier, context=propagator.extract(parent))
-    for key, value in carrier.items():
-        if key not in existing:
-            headers[key] = value
+            carrier = valid_trace_context({
+                "traceparent": inbound.traceparent, "tracestate": inbound.tracestate_header,
+            })
+    headers.update(carrier)

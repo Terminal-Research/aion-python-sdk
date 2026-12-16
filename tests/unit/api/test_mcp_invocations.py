@@ -480,3 +480,48 @@ async def test_cancelled_queued_send_drops_credentials(gateway, monkeypatch):
         with turn("b"):
             await session.call_tool("search", {"q": "b"})
     assert_calls(gateway, ["b"])
+
+
+@pytest.mark.parametrize("mode", ["metadata", "http", "both", "malformed"])
+async def test_tool_trace_override_reaches_both_gateway_carriers(gateway, mode):
+    client = aion_langgraph_mcp_client(**OPTIONS)
+    if mode in ("http", "both"):
+        client.connections["aion_metatools"]["headers"]["TraceParent"] = PARENTS["a"]
+    meta = {"custom": "keep", "tracestate": "orphan=value"}
+    if mode in ("metadata", "both"):
+        meta.update(traceparent=PARENTS["daemon"], tracestate="explicit=yes")
+    if mode == "malformed":
+        meta["traceparent"] = "invalid"
+    async with client.session("aion_metatools") as session:
+        with turn("b"):
+            await session.call_tool("search", {"q": "b"}, meta=meta)
+    data, headers = next(pair for pair in gateway if pair[0]["method"] == "tools/call")
+    sent = data["params"]["_meta"]
+    expected = {"http": "a", "malformed": "b"}.get(mode, "daemon")
+    state = {"http": None, "malformed": "vendor=b"}.get(mode, "explicit=yes")
+    assert headers.get_list("traceparent") == [PARENTS[expected]]
+    assert headers.get("tracestate") == state
+    assert sent["traceparent"] == PARENTS[expected]
+    assert sent.get("tracestate") == state
+    assert sent["custom"] == "keep"
+    assert headers[AION_USAGE_ATTRIBUTION_HEADER] == "usage-b"
+
+
+async def test_adk_omits_ambient_baggage_from_rpc_metadata(gateway):
+    from opentelemetry import baggage
+
+    toolset, = aion_adk_mcp_toolsets_sync(**OPTIONS)
+    try:
+        with turn("a"):
+            token = context.attach(baggage.set_baggage("private", "sensitive"))
+            try:
+                tool, = await toolset.get_tools()
+                await tool.run_async(args={"q": "a"}, tool_context=SimpleNamespace())
+            finally:
+                context.detach(token)
+    finally:
+        await toolset.close()
+    assert_calls(gateway, ["a"], metadata=True)
+    for data, headers in gateway:
+        assert "baggage" not in data.get("params", {}).get("_meta", {})
+        assert "baggage" not in headers
