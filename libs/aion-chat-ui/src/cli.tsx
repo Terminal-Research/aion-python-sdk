@@ -3,7 +3,7 @@
 import React from "react";
 import { render } from "ink";
 
-import { parseCliArgs, printHelp } from "./args.js";
+import { parseCliArgs, printHelp, printRunHelp, printVersion } from "./args.js";
 import { ChatApp } from "./app.js";
 import { openUrlInDefaultBrowser } from "./lib/browser.js";
 import {
@@ -152,7 +152,12 @@ async function main(): Promise<void> {
 			return;
 		}
 		if (command.kind === "help") {
-			printHelp();
+			if (command.command === "run") printRunHelp();
+			else printHelp();
+			return;
+		}
+		if (command.kind === "version") {
+			printVersion();
 			return;
 		}
 		if (command.kind === "login") {

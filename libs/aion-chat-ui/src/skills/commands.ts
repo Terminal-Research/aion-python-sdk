@@ -75,7 +75,7 @@ async function chooseHosts(local: Installations, yes: boolean): Promise<Host[]> 
 
 export async function runSkills(argv: string[]): Promise<void> {
 	const [action, ...rest] = argv;
-	if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+	if (!action || [action, ...rest].some(arg => arg === "--help" || arg === "-h")) {
 		console.log(help); return;
 	}
 	if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");

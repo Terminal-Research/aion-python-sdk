@@ -50376,7 +50376,7 @@ Options:
       --header <key=value>       Repeatable custom HTTP header for the explicit --url endpoint
       --push-notifications       Enable the local push notification receiver
       --push-receiver <url>      Push notification receiver URL
-      --help                     Show this help text
+  -h, --help                     Show this help text
       --version                  Print the package version
 
 Composer controls:
@@ -50429,6 +50429,9 @@ Modes:
 Push notifications:
       --push-notifications       Include local push notification configuration
       --push-receiver <url>      Push notification receiver URL
+
+Help:
+  -h, --help                     Show this help text
 
 Output:
   message mode writes rendered agent output to stdout and diagnostics to stderr.
@@ -50541,6 +50544,33 @@ function readEnvironmentFlag(argv, index) {
     ...hasOrigin ? { controlPlaneOrigin: getControlPlaneApiBaseUrl(environmentId, candidate) } : {}
   };
 }
+var VALUE_OPTIONS = [
+  "--url",
+  "--host",
+  "-u",
+  "--agent-id",
+  "--agent",
+  "--token",
+  "--header",
+  "--push-receiver",
+  "--request-mode",
+  "--response-mode",
+  "--file",
+  "--env"
+];
+function isHelpFlag(arg) {
+  return arg === "--help" || arg === "-h";
+}
+function requestedInfo(argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--") return void 0;
+    if (isHelpFlag(arg)) return "help";
+    if (arg === "--version") return "version";
+    if (VALUE_OPTIONS.includes(arg)) index += 1;
+  }
+  return void 0;
+}
 function parseArgs(argv) {
   let environment = {};
   let url;
@@ -50589,12 +50619,6 @@ function parseArgs(argv) {
         pushReceiver = requireValue(argv, index, arg);
         index += 1;
         break;
-      case "--help":
-        printHelp();
-        process.exit(0);
-      case "--version":
-        printVersion();
-        process.exit(0);
       default:
         throw new Error(`Unknown argument '${arg}'`);
     }
@@ -50683,12 +50707,6 @@ function parseRunArgs(argv) {
         files.push(requireValue(argv, index, arg));
         index += 1;
         break;
-      case "--help":
-        printRunHelp();
-        process.exit(0);
-      case "--version":
-        printVersion();
-        process.exit(0);
       case "--":
         messageArgs.push(...argv.slice(index + 1));
         index = argv.length;
@@ -50723,18 +50741,18 @@ function parseRunArgs(argv) {
 function parseCliArgs(argv) {
   if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
   if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+  if (argv.length === 0 || argv[0] === "help") {
+    return { kind: "help" };
+  }
   if (argv[0] === "workspace") {
     if (argv.length === 1) return { kind: "workspace" };
-    if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
+    if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     const selector = argv[1].trim();
     if (argv.length !== 2 || !selector || selector.startsWith("-")) {
       const workspace = shellCommand("aio workspace", "aion workspace");
       throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
     }
     return { kind: "workspace", selector };
-  }
-  if (argv.length === 0 || argv[0] === "--help") {
-    return { kind: "help" };
   }
   const normalized = [];
   for (let index = 0; index < argv.length; index++) {
@@ -50746,31 +50764,42 @@ function parseCliArgs(argv) {
     if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
     else {
       normalized.push(arg);
-      if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--file", "--env"].includes(arg) && index + 1 < argv.length) {
+      if (VALUE_OPTIONS.includes(arg) && index + 1 < argv.length) {
         normalized.push(argv[++index]);
       }
     }
   }
   argv = normalized;
   if (argv[0] === "run") {
+    const runArgs = argv.slice(1);
+    const info2 = requestedInfo(runArgs);
+    if (info2 === "help") return { kind: "help", command: "run" };
+    if (info2 === "version") return { kind: "version" };
     return {
       kind: "run",
-      options: parseRunArgs(argv.slice(1))
+      options: parseRunArgs(runArgs)
     };
   }
   if (argv[0] === "login") {
+    if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     if (argv.length > 1) {
       throw new Error("The login command does not accept arguments.");
     }
     return { kind: "login" };
   }
+  if ((argv[0] === "environment" || argv[0] === "env") && argv.slice(1).some(isHelpFlag)) {
+    return { kind: "help" };
+  }
   const environmentCommand = parseEnvironmentCommand(argv);
   if (environmentCommand) {
     return environmentCommand;
   }
+  const chatArgs = argv[0] === "chat" ? argv.slice(1) : argv;
+  const info = requestedInfo(chatArgs);
+  if (info) return { kind: info };
   return {
     kind: "chat",
-    options: parseArgs(argv[0] === "chat" ? argv.slice(1) : argv)
+    options: parseArgs(chatArgs)
   };
 }
 
@@ -65784,7 +65813,7 @@ async function chooseHosts(local, yes) {
 }
 async function runSkills(argv) {
   const [action, ...rest] = argv;
-  if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+  if (!action || [action, ...rest].some((arg) => arg === "--help" || arg === "-h")) {
     console.log(help);
     return;
   }
@@ -67501,7 +67530,12 @@ async function main() {
       return;
     }
     if (command.kind === "help") {
-      printHelp();
+      if (command.command === "run") printRunHelp();
+      else printHelp();
+      return;
+    }
+    if (command.kind === "version") {
+      printVersion();
       return;
     }
     if (command.kind === "login") {

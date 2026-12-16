@@ -6,6 +6,8 @@ import {
 	parseRunArgs,
 	printRunHelp
 } from "../src/args.js";
+import { runFiles } from "../src/files.js";
+import { runSkills } from "../src/skills/commands.js";
 
 describe("parseArgs", () => {
 	it("collects repeated --file paths of the run command in order", () => {
@@ -55,6 +57,48 @@ describe("parseArgs", () => {
 	it("selects help for the root command", () => {
 		expect(parseCliArgs([])).toEqual({ kind: "help" });
 		expect(parseCliArgs(["--help"])).toEqual({ kind: "help" });
+		expect(parseCliArgs(["-h"])).toEqual({ kind: "help" });
+		expect(parseCliArgs(["help"])).toEqual({ kind: "help" });
+	});
+
+	it.each(["-h", "--help"])("selects help with %s in every command", (flag) => {
+		for (const command of ["chat", "login", "workspace", "env"]) {
+			expect(parseCliArgs([command, flag])).toEqual({ kind: "help" });
+		}
+		expect(parseCliArgs(["run", flag])).toEqual({ kind: "help", command: "run" });
+		expect(parseCliArgs(["run", "--agent", "@team-agent", flag, "hello"])).toEqual({ kind: "help", command: "run" });
+		expect(parseCliArgs(["chat", "--url", "http://localhost:8000", flag])).toEqual({ kind: "help" });
+		// `files` and `skills` take their arguments as they are and answer the flag themselves.
+		expect(parseCliArgs(["files", flag])).toEqual({ kind: "files", args: [flag] });
+		expect(parseCliArgs(["skills", flag])).toEqual({ kind: "skills", args: [flag] });
+		expect(parseCliArgs(["skills", "install", flag])).toEqual({ kind: "skills", args: ["install", flag] });
+	});
+
+	it("sends the word help and anything after -- to the agent as the run message", () => {
+		expect(parseCliArgs(["run", "help"])).toMatchObject({ kind: "run", options: { message: "help" } });
+		expect(parseCliArgs(["run", "--", "-h"])).toMatchObject({ kind: "run", options: { message: "-h" } });
+		expect(parseCliArgs(["run", "--", "--help"])).toMatchObject({ kind: "run", options: { message: "--help" } });
+	});
+
+	it("selects the version for the root, chat and run commands", () => {
+		for (const argv of [["--version"], ["chat", "--version"], ["run", "--version"]]) {
+			expect(parseCliArgs(argv)).toEqual({ kind: "version" });
+		}
+	});
+
+	it("parses without writing or exiting", () => {
+		const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+		const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+		try {
+			for (const argv of [["-h"], ["run", "--help"], ["--version"], ["login", "-h"]]) {
+				parseCliArgs(argv);
+			}
+			expect(write).not.toHaveBeenCalled();
+			expect(exit).not.toHaveBeenCalled();
+		} finally {
+			write.mockRestore();
+			exit.mockRestore();
+		}
 	});
 
 	it("opens chat with default or explicit options", () => {
@@ -166,5 +210,22 @@ describe("workspace CLI arguments", () => {
 	it.each(["chat", "run"])("rejects per-command workspace overrides on %s", (command) => {
 		expect(() => parseCliArgs([command, "--workspace", "Team"])).toThrow("Unknown argument");
 		expect(() => parseCliArgs([command, "--workspace=Team"])).toThrow("Unknown argument");
+	});
+});
+
+describe("help of the commands that parse their own arguments", () => {
+	it.each([["-h"], ["--help"], ["install", "-h"], ["update", "--help"], []])("prints the skills help for %j", async (...argv) => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+		try {
+			await runSkills(argv);
+			expect(log).toHaveBeenCalledTimes(1);
+			expect(String(log.mock.calls[0][0])).toContain("skills install <catalog-id-or-name> [options]");
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it.each([["-h"], ["--help"], ["upload", "-h"], []])("returns the files help for %j", async (...argv) => {
+		expect(await runFiles(argv)).toContain("files upload PATH [options]");
 	});
 });
