@@ -5,6 +5,7 @@ import {
 	getControlPlaneApiBaseUrl
 } from "./lib/environment.js";
 import { formatHint, shellCommand } from "./lib/hints.js";
+import { CliUsageError, readArguments } from "./lib/usageError.js";
 import {
 	type RequestMode,
 	type ResponseMode
@@ -461,13 +462,39 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 }
 
 /**
+ * The command that prints the usage of the command `argv` starts with, spelled as the
+ * user launched the CLI: `aio ...` from npm, `aion ...` from the Python package.
+ */
+function helpCommandFor(argv: string[]): string {
+	switch (argv[0]) {
+		case "run":
+			return shellCommand("aio run --help", "aion chat run --help");
+		case "login":
+			return shellCommand("aio login --help", "aion chat login --help");
+		case "workspace":
+			return shellCommand("aio workspace --help", "aion workspace --help");
+		case "chat":
+			return shellCommand("aio chat --help", "aion chat --help");
+		default:
+			return shellCommand("aio --help", "aion chat --help");
+	}
+}
+
+/**
  * Turns the command line into the command to run.
  *
  * `-h` and `--help` ask for help in every command, and `aio help` for the general help;
  * the caller prints it, so parsing never writes or exits. `files` and `skills` take their
  * arguments as they are and answer their own help flags.
+ *
+ * Parsing reads nothing but `argv`, so whatever it rejects is a wrong command line: it
+ * throws a `CliUsageError` whose message ends with the command that prints the usage.
  */
 export function parseCliArgs(argv: string[]): CliCommand {
+	return readArguments(helpCommandFor(argv), () => parseCommand(argv));
+}
+
+function parseCommand(argv: string[]): CliCommand {
 	if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
 	if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
 	if (argv.length === 0 || argv[0] === "help") {
@@ -477,9 +504,12 @@ export function parseCliArgs(argv: string[]): CliCommand {
 		if (argv.length === 1) return { kind: "workspace" };
 		if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
 		const selector = argv[1].trim();
-		if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+		if (argv.length === 2 && selector.startsWith("-")) {
+			throw new Error(`Unknown argument '${selector}'`);
+		}
+		if (argv.length !== 2 || !selector) {
 			const workspace = shellCommand("aio workspace", "aion workspace");
-			throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
+			throw new CliUsageError(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
 		}
 		return { kind: "workspace", selector };
 	}
@@ -511,7 +541,7 @@ export function parseCliArgs(argv: string[]): CliCommand {
 	if (argv[0] === "login") {
 		if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
 		if (argv.length > 1) {
-			throw new Error("The login command does not accept arguments.");
+			throw new Error(`${shellCommand("aio login", "aion chat login")} takes no arguments`);
 		}
 		return { kind: "login" };
 	}

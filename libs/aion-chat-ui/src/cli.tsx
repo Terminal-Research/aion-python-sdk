@@ -30,7 +30,9 @@ import { getControlPlaneApiBaseUrl } from "./lib/environment.js";
 import { runSkills } from "./skills/commands.js";
 import { runFiles } from "./files.js";
 import { chatCannotOpen } from "./lib/terminal.js";
-import { setHintPlace } from "./lib/hints.js";
+import { setHintPlace, shellCommand } from "./lib/hints.js";
+import { RUN_EXIT_FAILURE, RUN_EXIT_USAGE } from "./lib/exitCodes.js";
+import { CliUsageError, usageError } from "./lib/usageError.js";
 import { browserPageMessage, loginTarget } from "./lib/loginOutput.js";
 import { runWorkspaceCommand } from "./workspace.js";
 
@@ -129,7 +131,10 @@ async function runHeadlessCommand(
 		(!options.message && !process.stdin.isTTY);
 	const message = shouldReadStdin ? await readStdin() : options.message;
 	if (!message?.trim()) {
-		throw new Error("Missing message for run command.");
+		throw usageError(
+			"Missing message for run command",
+			shellCommand("aio run --help", "aion chat run --help")
+		);
 	}
 
 	process.exitCode = await runHeadless({
@@ -138,11 +143,16 @@ async function runHeadlessCommand(
 	});
 }
 
+/**
+ * Runs the command line and sets the exit code.
+ *
+ * An error ends the process with its message on stderr and nothing more on stdout: a
+ * `CliUsageError`, a wrong command line in any command, exits with `RUN_EXIT_USAGE`,
+ * and every other error with `RUN_EXIT_FAILURE`.
+ */
 async function main(): Promise<void> {
-	let parsedCommand: ReturnType<typeof parseCliArgs> | undefined;
 	try {
 		const command = parseCliArgs(process.argv.slice(2));
-		parsedCommand = command;
 		if (command.kind === "files") {
 			console.log(await runFiles(command.args));
 			return;
@@ -196,10 +206,7 @@ async function main(): Promise<void> {
 		process.stderr.write(
 			`${error instanceof Error ? error.message : String(error)}\n\n`
 		);
-		if (!parsedCommand) {
-			printHelp();
-		}
-		process.exit(1);
+		process.exit(error instanceof CliUsageError ? RUN_EXIT_USAGE : RUN_EXIT_FAILURE);
 	}
 }
 

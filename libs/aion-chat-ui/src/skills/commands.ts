@@ -5,6 +5,8 @@ import { parseArgs, stripVTControlCharacters } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { CatalogRequestError, connectCatalog, type CatalogSkill, uuid } from "./catalog.js";
 import { hosts, type Host, Installations } from "./installations.js";
+import { shellCommand } from "../lib/hints.js";
+import { readArguments } from "../lib/usageError.js";
 
 const help = `skills install <catalog-id-or-name> [options]
 skills update [installed-id-or-name] [options]
@@ -78,19 +80,25 @@ export async function runSkills(argv: string[]): Promise<void> {
 	if (!action || [action, ...rest].some(arg => arg === "--help" || arg === "-h")) {
 		console.log(help); return;
 	}
-	if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
-	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-		agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
-		yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
-		release: { type: "string" }
-	} });
-	const selector = positionals[0]?.trim();
-	if (selector === "") throw new Error("The skill name or ID cannot be blank.");
-	if (positionals.length > 1 || (action === "install" && selector === undefined)) throw new Error(help);
-	const releaseId = values.release?.toLowerCase();
-	if (releaseId !== undefined && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+	// Everything read from the arguments alone is checked here, before the catalog or
+	// the installed skills are touched: what it rejects is a wrong command line.
+	const skills = shellCommand("aio skills", "aion skills");
+	const { values, selector, releaseId, requested } = readArguments(`${skills} --help`, () => {
+		if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+		const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+			agent: { type: "string", short: "a", multiple: true }, global: { type: "boolean", short: "g" },
+			yes: { type: "boolean", short: "y" }, copy: { type: "boolean" }, force: { type: "boolean" },
+			release: { type: "string" }
+		} });
+		const selector = positionals[0]?.trim();
+		if (selector === "") throw new Error("The skill name or ID cannot be blank.");
+		if (positionals.length > 1) throw new Error(`${skills} ${action} takes one skill name or ID.`);
+		if (action === "install" && selector === undefined) throw new Error(`${skills} install needs a skill name or ID.`);
+		const releaseId = values.release?.toLowerCase();
+		if (releaseId !== undefined && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+		return { values, selector, releaseId, requested: parseHosts(values.agent || []) };
+	});
 	const local = new Installations(!!values.global);
-	const requested = parseHosts(values.agent || []);
 	const yes = !!values.yes;
 	const catalog = await connectCatalog();
 	await local.run(async registry => {

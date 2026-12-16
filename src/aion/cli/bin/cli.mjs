@@ -50253,6 +50253,25 @@ function newGuestSessionHint(reason, note) {
   return formatHint(reason, [command], note);
 }
 
+// src/lib/usageError.ts
+var CliUsageError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CliUsageError";
+  }
+};
+function usageError(reason, helpCommand) {
+  return new CliUsageError(formatHint(`${reason.replace(/\.$/, "")}. See the usage with`, [helpCommand]));
+}
+function readArguments(helpCommand, read) {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof CliUsageError) throw error;
+    throw usageError(error instanceof Error ? error.message : String(error), helpCommand);
+  }
+}
+
 // package.json
 var package_default = {
   name: "@terminal-research/aion",
@@ -50738,7 +50757,24 @@ function parseRunArgs(argv) {
     ...messageArgs.length > 0 ? { message: messageArgs.join(" ") } : {}
   };
 }
+function helpCommandFor(argv) {
+  switch (argv[0]) {
+    case "run":
+      return shellCommand("aio run --help", "aion chat run --help");
+    case "login":
+      return shellCommand("aio login --help", "aion chat login --help");
+    case "workspace":
+      return shellCommand("aio workspace --help", "aion workspace --help");
+    case "chat":
+      return shellCommand("aio chat --help", "aion chat --help");
+    default:
+      return shellCommand("aio --help", "aion chat --help");
+  }
+}
 function parseCliArgs(argv) {
+  return readArguments(helpCommandFor(argv), () => parseCommand(argv));
+}
+function parseCommand(argv) {
   if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
   if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
   if (argv.length === 0 || argv[0] === "help") {
@@ -50748,9 +50784,12 @@ function parseCliArgs(argv) {
     if (argv.length === 1) return { kind: "workspace" };
     if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     const selector = argv[1].trim();
-    if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+    if (argv.length === 2 && selector.startsWith("-")) {
+      throw new Error(`Unknown argument '${selector}'`);
+    }
+    if (argv.length !== 2 || !selector) {
       const workspace = shellCommand("aio workspace", "aion workspace");
-      throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
+      throw new CliUsageError(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
     }
     return { kind: "workspace", selector };
   }
@@ -50783,7 +50822,7 @@ function parseCliArgs(argv) {
   if (argv[0] === "login") {
     if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     if (argv.length > 1) {
-      throw new Error("The login command does not accept arguments.");
+      throw new Error(`${shellCommand("aio login", "aion chat login")} takes no arguments`);
     }
     return { kind: "login" };
   }
@@ -64136,6 +64175,7 @@ async function runUpdateInstall(command, cwd2 = process.cwd()) {
 // src/lib/exitCodes.ts
 var RUN_EXIT_SUCCESS = 0;
 var RUN_EXIT_FAILURE = 1;
+var RUN_EXIT_USAGE = 2;
 var RUN_EXIT_WAITING = 3;
 var SUCCESS_STATES = /* @__PURE__ */ new Set(["completed"]);
 var FAILURE_STATES = /* @__PURE__ */ new Set(["failed", "rejected", "canceled"]);
@@ -65817,22 +65857,26 @@ async function runSkills(argv) {
     console.log(help);
     return;
   }
-  if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
-  const { values, positionals } = parseArgs2({ args: rest, allowPositionals: true, options: {
-    agent: { type: "string", short: "a", multiple: true },
-    global: { type: "boolean", short: "g" },
-    yes: { type: "boolean", short: "y" },
-    copy: { type: "boolean" },
-    force: { type: "boolean" },
-    release: { type: "string" }
-  } });
-  const selector = positionals[0]?.trim();
-  if (selector === "") throw new Error("The skill name or ID cannot be blank.");
-  if (positionals.length > 1 || action === "install" && selector === void 0) throw new Error(help);
-  const releaseId = values.release?.toLowerCase();
-  if (releaseId !== void 0 && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+  const skills = shellCommand("aio skills", "aion skills");
+  const { values, selector, releaseId, requested } = readArguments(`${skills} --help`, () => {
+    if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+    const { values: values2, positionals } = parseArgs2({ args: rest, allowPositionals: true, options: {
+      agent: { type: "string", short: "a", multiple: true },
+      global: { type: "boolean", short: "g" },
+      yes: { type: "boolean", short: "y" },
+      copy: { type: "boolean" },
+      force: { type: "boolean" },
+      release: { type: "string" }
+    } });
+    const selector2 = positionals[0]?.trim();
+    if (selector2 === "") throw new Error("The skill name or ID cannot be blank.");
+    if (positionals.length > 1) throw new Error(`${skills} ${action} takes one skill name or ID.`);
+    if (action === "install" && selector2 === void 0) throw new Error(`${skills} install needs a skill name or ID.`);
+    const releaseId2 = values2.release?.toLowerCase();
+    if (releaseId2 !== void 0 && (action !== "install" || !uuid.test(releaseId2))) throw new Error("--release requires install and a release UUID.");
+    return { values: values2, selector: selector2, releaseId: releaseId2, requested: parseHosts(values2.agent || []) };
+  });
   const local = new Installations(!!values.global);
-  const requested = parseHosts(values.agent || []);
   const yes = !!values.yes;
   const catalog = await connectCatalog();
   await local.run(async (registry) => {
@@ -67258,13 +67302,13 @@ function destinationName(path8, override) {
   }
   return name;
 }
-function uploadMediaType(path8, override) {
-  if (override !== void 0) {
-    if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
-      throw new Error("--media-type requires a MIME type such as application/json.");
-    }
-    return override.toLowerCase();
+function checkMediaType(override) {
+  if (override !== void 0 && !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
+    throw new Error("--media-type requires a MIME type such as application/json.");
   }
+}
+function uploadMediaType(path8, override) {
+  if (override !== void 0) return override.toLowerCase();
   const inferred = src_default2.getType(extname2(path8).slice(1));
   if (inferred) return inferred;
   console.warn(`No recognized extension in ${JSON.stringify(basename3(path8))}. Using application/octet-stream. Use --media-type to specify the type.`);
@@ -67279,31 +67323,37 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
   const [action, ...rest] = argv;
   if (!action || action === "--help" || action === "-h") return uploadHelp(command);
-  if (action !== "upload") throw new Error(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
-  const { values, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
-    "file-name": { type: "string" },
-    "media-type": { type: "string" },
-    "keep-both": { type: "boolean" },
-    replace: { type: "string" },
-    tag: { type: "string", multiple: true },
-    "agent-identity-id": { type: "string" },
-    ttl: { type: "string" },
-    "expires-at": { type: "string" },
-    "operation-id": { type: "string" },
-    json: { type: "boolean" },
-    help: { type: "boolean", short: "h" }
-  } });
-  if (values.help) return uploadHelp(command);
-  if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
-  const [path8] = positionals;
-  const agentId = values["agent-identity-id"];
-  const operationId = values["operation-id"] ?? randomUUID8();
-  if (values["keep-both"] && values.replace !== void 0) throw new Error("Choose either --keep-both or --replace FILE_ID.");
-  if (values.replace !== void 0 && !uuidPattern.test(values.replace)) throw new Error("--replace requires a file UUID.");
-  if (agentId !== void 0 && !uuidPattern.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
-  if (!uuidPattern.test(operationId)) throw new Error("--operation-id requires a UUID.");
-  const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
-  const name = destinationName(path8, values["file-name"]);
+  if (action !== "upload") throw new CliUsageError(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
+  const upload = readArguments(`${command} files upload --help`, () => {
+    const { values: values2, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
+      "file-name": { type: "string" },
+      "media-type": { type: "string" },
+      "keep-both": { type: "boolean" },
+      replace: { type: "string" },
+      tag: { type: "string", multiple: true },
+      "agent-identity-id": { type: "string" },
+      ttl: { type: "string" },
+      "expires-at": { type: "string" },
+      "operation-id": { type: "string" },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" }
+    } });
+    if (values2.help) return void 0;
+    if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
+    const [path9] = positionals;
+    const agentId2 = values2["agent-identity-id"];
+    const operationId2 = values2["operation-id"] ?? randomUUID8();
+    if (values2["keep-both"] && values2.replace !== void 0) throw new Error("Choose either --keep-both or --replace FILE_ID.");
+    if (values2.replace !== void 0 && !uuidPattern.test(values2.replace)) throw new Error("--replace requires a file UUID.");
+    if (agentId2 !== void 0 && !uuidPattern.test(agentId2)) throw new Error("--agent-identity-id requires a UUID.");
+    if (!uuidPattern.test(operationId2)) throw new Error("--operation-id requires a UUID.");
+    const expiresAt2 = retentionDeadline(values2.ttl, values2["expires-at"]);
+    const name2 = destinationName(path9, values2["file-name"]);
+    checkMediaType(values2["media-type"]);
+    return { values: values2, path: path9, agentId: agentId2, operationId: operationId2, expiresAt: expiresAt2, name: name2 };
+  });
+  if (!upload) return uploadHelp(command);
+  const { values, path: path8, agentId, operationId, expiresAt, name } = upload;
   if (!(await stat2(path8)).isFile()) throw new Error("PATH must be a regular file.");
   const file = await openAsBlob(path8, { type: uploadMediaType(path8, values["media-type"]) });
   const { settings } = loadChatSettings();
@@ -67509,7 +67559,10 @@ async function runHeadlessCommand(options2) {
   const shouldReadStdin = options2.readMessageFromStdin || !options2.message && !process.stdin.isTTY;
   const message = shouldReadStdin ? await readStdin() : options2.message;
   if (!message?.trim()) {
-    throw new Error("Missing message for run command.");
+    throw usageError(
+      "Missing message for run command",
+      shellCommand("aio run --help", "aion chat run --help")
+    );
   }
   process.exitCode = await runHeadless({
     ...options2,
@@ -67517,10 +67570,8 @@ async function runHeadlessCommand(options2) {
   });
 }
 async function main() {
-  let parsedCommand;
   try {
     const command = parseCliArgs(process.argv.slice(2));
-    parsedCommand = command;
     if (command.kind === "files") {
       console.log(await runFiles(command.args));
       return;
@@ -67575,10 +67626,7 @@ async function main() {
 
 `
     );
-    if (!parsedCommand) {
-      printHelp();
-    }
-    process.exit(1);
+    process.exit(error instanceof CliUsageError ? RUN_EXIT_USAGE : RUN_EXIT_FAILURE);
   }
 }
 void main();
