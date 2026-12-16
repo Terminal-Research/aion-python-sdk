@@ -1,10 +1,7 @@
-"""Migrating the database: `aion db migrate`, `aion db check` and DB_MIGRATE_ON_START.
+"""Checking and applying database migrations with `aion db check` and `aion db migrate`.
 
-An operator either lets every server migrate the database when it starts, or
-migrates it once with `aion db migrate` and starts the servers with
-``DB_MIGRATE_ON_START=false`` and a database user that cannot change the
-schema. `aion db check` says which state a database is in. A rollback leaves a
-database newer than the code that serves it, and that code still runs.
+The scenarios cover empty databases, users without schema privileges and a
+rollback to code older than the database schema.
 
 Every scenario here starts from an empty database of its own, created for it
 and dropped afterwards: the rest of the group shares one database, which is

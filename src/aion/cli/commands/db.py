@@ -18,10 +18,7 @@ from aion.core.utils.optional_deps import (
 def db() -> None:
     """Apply or check the migrations of the database at POSTGRES_URL.
 
-    A server applies the migrations itself when it starts, unless
-    DB_MIGRATE_ON_START is false; then run `aion db migrate` before the servers
-    start. Every command works in the schemas POSTGRES_SCHEMA_PREFIX names, as
-    the servers do.
+    Use the same POSTGRES_SCHEMA_PREFIX as the deployment.
     """
 
 

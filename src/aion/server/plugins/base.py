@@ -60,13 +60,11 @@ class BasePluginProtocol(ABC):
     async def migrate_database(self, db_manager: DbManagerProtocol) -> None:
         """Create or upgrade the tables this plugin keeps in the database.
 
-        Called by ``aion.server.database.migrate_database`` - by
-        ``aion db migrate``, or by a server starting with
-        ``DB_MIGRATE_ON_START`` - after the SDK's own migrations, and only when
-        :meth:`check_database` does not report the tables newer than this
-        code. Runs no agent code: the plugin is only imported and
-        constructed. Must be safe when several servers run it at once. The
-        default keeps no tables.
+        ``aion.server.database.migrate_database`` calls this after the SDK's
+        own migrations. It skips plugins whose :meth:`check_database`
+        reports newer tables. It only imports and constructs the plugin.
+        This method must be safe when several servers run it at once.
+        The default keeps no tables.
 
         Args:
             db_manager: An initialized database manager.

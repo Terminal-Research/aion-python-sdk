@@ -243,11 +243,6 @@ nothing; it prints one line per set of tables and exits non-zero when the
 database is behind this SDK version. A database migrated by a newer SDK
 version is reported and accepted, since migrations only add.
 
-A server applies the migrations itself when it starts. With
-`DB_MIGRATE_ON_START=false` it only checks them and refuses to start while the
-database is behind; run `aion db migrate` before the servers start, and their
-database user needs no right to change the schema.
-
 **Usage:**
 
 ```bash
