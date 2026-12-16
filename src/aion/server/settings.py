@@ -1,6 +1,7 @@
 """Environment-based server configuration settings (log level, Logstash, storage, etc.)."""
 
 from typing import Literal, Optional
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -124,6 +125,23 @@ class AppSettings(BaseEnvSettings):
         ),
     )
 
+    public_url: Optional[str] = Field(
+        default=None,
+        alias="AION_PUBLIC_URL",
+        description=(
+            "Public address of the proxy that serves the agents, such as "
+            "`https://agents.example.com`: an absolute http or https URL, optionally "
+            "with a path prefix, without a query or fragment; a trailing slash is "
+            "dropped. Each agent's card then gives clients its address behind that "
+            "proxy, `<AION_PUBLIC_URL>/agents/<agent id>` with the id percent-encoded, "
+            "in both of its interfaces. An agent is reachable from outside only "
+            "through the proxy: the value always names the proxy, also for a server "
+            "started without one. Default: unset, and the card gives the address the "
+            "server listens on, `http://0.0.0.0:<port>`, which reaches the agent only "
+            "from the same machine."
+        ),
+    )
+
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = Field(
         description="Logging level to use.",
         alias="LOG_LEVEL",
@@ -207,6 +225,47 @@ class AppSettings(BaseEnvSettings):
         alias="LOGSTASH_PORT",
         json_schema_extra=PLATFORM_SUPPLIED,
     )
+
+    @field_validator("public_url")
+    @classmethod
+    def validate_public_url(cls, value: Optional[str]) -> Optional[str]:
+        """Accepts only an absolute http(s) address, at startup rather than in a card.
+
+        A relative or malformed value would otherwise reach every agent card,
+        where a client finds out only when its first request goes nowhere.
+
+        Args:
+            value: The configured address, or None/empty when it is not set.
+
+        Returns:
+            The address without surrounding whitespace and trailing slashes, or
+            None when it is not set.
+
+        Raises:
+            ValueError: If the address is not an absolute http(s) URL with a
+                host, or carries a query or a fragment.
+        """
+        if not value or not value.strip():
+            return None
+
+        address = value.strip().rstrip("/")
+        try:
+            parts = urlsplit(address)
+            # Reading the port is what rejects one that is not a number.
+            parts.port
+        except ValueError:
+            parts = None
+        if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError(
+                "AION_PUBLIC_URL must be an absolute http or https address of the "
+                "proxy, such as https://agents.example.com"
+            )
+        if parts.query or parts.fragment or address.endswith(("?", "#")):
+            raise ValueError(
+                "AION_PUBLIC_URL must not carry a query or a fragment: the agent "
+                "path is appended to it"
+            )
+        return address
 
     @field_validator("encryption_key")
     @classmethod

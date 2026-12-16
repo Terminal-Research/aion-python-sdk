@@ -34,7 +34,10 @@ def generate_request_span_context(
         span_id: Optional[Union[int, str]] = None
 ) -> Optional[Context]:
     """
-    Generate a remote span context for continuing an existing trace.
+    Build a sampled remote parent from separate identifiers.
+
+    For an incoming W3C carrier, use the trace context propagator to preserve
+    the remote sampling decision and trace state.
 
     Args:
         trace_id: The trace ID as 128-bit (16 byte) integer or hex string to continue

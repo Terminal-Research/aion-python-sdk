@@ -5,6 +5,7 @@ import {
 	getControlPlaneApiBaseUrl
 } from "./lib/environment.js";
 import { formatHint, shellCommand } from "./lib/hints.js";
+import { CliUsageError, readArguments } from "./lib/usageError.js";
 import {
 	type RequestMode,
 	type ResponseMode
@@ -34,7 +35,9 @@ export interface HeadlessRunOptions extends ChatCliOptions {
 }
 
 export type CliCommand =
-	| { kind: "help" }
+	/** Print a help text: the one of `command` when it has its own, the general one otherwise. */
+	| { kind: "help"; command?: "run" }
+	| { kind: "version" }
 	| { kind: "files"; args: string[] }
 	| { kind: "skills"; args: string[] }
 	| { kind: "workspace"; selector?: string }
@@ -76,7 +79,7 @@ Options:
       --header <key=value>       Repeatable custom HTTP header for the explicit --url endpoint
       --push-notifications       Enable the local push notification receiver
       --push-receiver <url>      Push notification receiver URL
-      --help                     Show this help text
+  -h, --help                     Show this help text
       --version                  Print the package version
 
 Composer controls:
@@ -131,11 +134,23 @@ Push notifications:
       --push-notifications       Include local push notification configuration
       --push-receiver <url>      Push notification receiver URL
 
+Help:
+  -h, --help                     Show this help text
+
 Output:
   message mode writes rendered agent output to stdout and diagnostics to stderr.
-  a2a mode writes raw A2A JSON to stdout. Streaming a2a mode writes JSONL events.
+  a2a mode writes the A2A SendMessageResponse JSON to stdout, one line; streaming
+  a2a mode writes one A2A StreamResponse JSON line per event.
   If streaming is requested but unsupported, aio falls back to send-message and
   writes a notice to stderr.
+
+Exit codes:
+  0  The task completed, or the agent answered with a message
+  1  The task failed, was rejected or canceled, or ended before a final state, as when
+     the connection breaks; message mode names the task and its state on stderr.
+     Also when aio cannot run, as when it cannot reach the agent
+  2  Wrong arguments
+  3  The task waits for an answer or a sign-in (input-required, auth-required)
 
 Examples:
   aio run --agent @team-agent "Summarize the latest status"
@@ -198,7 +213,7 @@ function parseResponseMode(value: string): ResponseMode {
 	return mode;
 }
 
-function printVersion(): void {
+export function printVersion(): void {
 	process.stdout.write(`${getPackageInfo().version}\n`);
 }
 
@@ -244,6 +259,34 @@ function readEnvironmentFlag(argv: string[], index: number): {
 		...(hasOrigin ? { controlPlaneOrigin: getControlPlaneApiBaseUrl(environmentId, candidate) } : {}) };
 }
 
+/** Options that take the next argument as their value. */
+const VALUE_OPTIONS = [
+	"--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver",
+	"--request-mode", "--response-mode", "--file", "--env"
+];
+
+function isHelpFlag(arg: string): boolean {
+	return arg === "--help" || arg === "-h";
+}
+
+/**
+ * The first request for help or for the version among the arguments of `chat` or `run`.
+ *
+ * An option's value and everything after `--` are not flags: `aio run -- -h` sends `-h`
+ * to the agent, and so does the word `help` anywhere in a message.
+ */
+function requestedInfo(argv: string[]): "help" | "version" | undefined {
+	for (let index = 0; index < argv.length; index += 1) {
+		const arg = argv[index];
+		if (arg === "--") return undefined;
+		if (isHelpFlag(arg)) return "help";
+		if (arg === "--version") return "version";
+		if (VALUE_OPTIONS.includes(arg)) index += 1;
+	}
+	return undefined;
+}
+
+/** Parses the options of `aio chat`; help and version flags are `parseCliArgs`'s to find. */
 export function parseArgs(argv: string[]): ChatCliOptions {
 	let environment: Pick<ChatCliOptions, "environmentId" | "controlPlaneOrigin"> = {};
 	let url: string | undefined;
@@ -293,12 +336,6 @@ export function parseArgs(argv: string[]): ChatCliOptions {
 				pushReceiver = requireValue(argv, index, arg);
 				index += 1;
 				break;
-			case "--help":
-				printHelp();
-				process.exit(0);
-			case "--version":
-				printVersion();
-				process.exit(0);
 			default:
 				throw new Error(`Unknown argument '${arg}'`);
 		}
@@ -315,6 +352,7 @@ export function parseArgs(argv: string[]): ChatCliOptions {
 	};
 }
 
+/** Parses the options and the message of `aio run`; help and version flags are `parseCliArgs`'s to find. */
 export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 	let newSession = false;
 	let environment: Pick<ChatCliOptions, "environmentId" | "controlPlaneOrigin"> = {};
@@ -390,12 +428,6 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 				files.push(requireValue(argv, index, arg));
 				index += 1;
 				break;
-			case "--help":
-				printRunHelp();
-				process.exit(0);
-			case "--version":
-				printVersion();
-				process.exit(0);
 			case "--":
 				messageArgs.push(...argv.slice(index + 1));
 				index = argv.length;
@@ -429,21 +461,57 @@ export function parseRunArgs(argv: string[]): HeadlessRunOptions {
 	};
 }
 
+/**
+ * The command that prints the usage of the command `argv` starts with, spelled as the
+ * user launched the CLI: `aio ...` from npm, `aion ...` from the Python package.
+ */
+function helpCommandFor(argv: string[]): string {
+	switch (argv[0]) {
+		case "run":
+			return shellCommand("aio run --help", "aion chat run --help");
+		case "login":
+			return shellCommand("aio login --help", "aion chat login --help");
+		case "workspace":
+			return shellCommand("aio workspace --help", "aion workspace --help");
+		case "chat":
+			return shellCommand("aio chat --help", "aion chat --help");
+		default:
+			return shellCommand("aio --help", "aion chat --help");
+	}
+}
+
+/**
+ * Turns the command line into the command to run.
+ *
+ * `-h` and `--help` ask for help in every command, and `aio help` for the general help;
+ * the caller prints it, so parsing never writes or exits. `files` and `skills` take their
+ * arguments as they are and answer their own help flags.
+ *
+ * Parsing reads nothing but `argv`, so whatever it rejects is a wrong command line: it
+ * throws a `CliUsageError` whose message ends with the command that prints the usage.
+ */
 export function parseCliArgs(argv: string[]): CliCommand {
+	return readArguments(helpCommandFor(argv), () => parseCommand(argv));
+}
+
+function parseCommand(argv: string[]): CliCommand {
 	if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
 	if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+	if (argv.length === 0 || argv[0] === "help") {
+		return { kind: "help" };
+	}
 	if (argv[0] === "workspace") {
 		if (argv.length === 1) return { kind: "workspace" };
-		if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
+		if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
 		const selector = argv[1].trim();
-		if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+		if (argv.length === 2 && selector.startsWith("-")) {
+			throw new Error(`Unknown argument '${selector}'`);
+		}
+		if (argv.length !== 2 || !selector) {
 			const workspace = shellCommand("aio workspace", "aion workspace");
-			throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
+			throw new CliUsageError(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
 		}
 		return { kind: "workspace", selector };
-	}
-	if (argv.length === 0 || argv[0] === "--help") {
-		return { kind: "help" };
 	}
 
 	const normalized: string[] = [];
@@ -453,33 +521,44 @@ export function parseCliArgs(argv: string[]): CliCommand {
 		if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
 		else {
 			normalized.push(arg);
-			if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--file", "--env"].includes(arg) && index + 1 < argv.length) {
+			if (VALUE_OPTIONS.includes(arg) && index + 1 < argv.length) {
 				normalized.push(argv[++index]);
 			}
 		}
 	}
 	argv = normalized;
 	if (argv[0] === "run") {
+		const runArgs = argv.slice(1);
+		const info = requestedInfo(runArgs);
+		if (info === "help") return { kind: "help", command: "run" };
+		if (info === "version") return { kind: "version" };
 		return {
 			kind: "run",
-			options: parseRunArgs(argv.slice(1))
+			options: parseRunArgs(runArgs)
 		};
 	}
 
 	if (argv[0] === "login") {
+		if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
 		if (argv.length > 1) {
-			throw new Error("The login command does not accept arguments.");
+			throw new Error(`${shellCommand("aio login", "aion chat login")} takes no arguments`);
 		}
 		return { kind: "login" };
 	}
 
+	if ((argv[0] === "environment" || argv[0] === "env") && argv.slice(1).some(isHelpFlag)) {
+		return { kind: "help" };
+	}
 	const environmentCommand = parseEnvironmentCommand(argv);
 	if (environmentCommand) {
 		return environmentCommand;
 	}
 
+	const chatArgs = argv[0] === "chat" ? argv.slice(1) : argv;
+	const info = requestedInfo(chatArgs);
+	if (info) return { kind: info };
 	return {
 		kind: "chat",
-		options: parseArgs(argv[0] === "chat" ? argv.slice(1) : argv)
+		options: parseArgs(chatArgs)
 	};
 }

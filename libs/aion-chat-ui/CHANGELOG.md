@@ -16,6 +16,10 @@
 * exit with an error that names `aio run` when `aio chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
 * attach only a file marked with `#`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason: the chat keeps the draft, `aio run` exits with 1. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text
 * print the error of an `aio run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead
+* print A2A JSON in `aio run --response-mode a2a`: a `SendMessageResponse` for a send and a `StreamResponse` per stream event, with proto JSON names such as `"state":"TASK_STATE_FAILED"` and `"parts":[{"text":…}]`; it printed the JS client's objects, with numeric enums and `$case` wrappers
+* exit `aio run` with a code that says how the agent's task ended: 0 completed, 1 failed, rejected, canceled or cut off before a final state, with a stderr line that names the task, 3 waiting for input or a sign-in; it exited with 0 whatever the task did
+* exit with 2 on a wrong command line in every command, with the reason and the command that prints the usage on stderr and nothing on stdout, as in `Unknown argument '--bogus'. See the usage with:` and `aio run --help`; `aio` exited with 1 and printed the general help on stdout
+* show the help with `-h` in every command and with `--help` in `aio login`, and the general help with `aio help`; `-h` was an unknown argument in `aio`, `aio chat` and `aio run`, and `aio login --help` an error
 
 ### Documentation
 

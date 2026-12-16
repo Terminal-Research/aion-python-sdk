@@ -109,19 +109,6 @@ async def test_error_while_serving_stays_out_of_the_startup_trace(monkeypatch, r
     assert not any("Failed to start server" in message for message in _messages(records))
 
 
-async def test_agents_stopping_while_serving_fail_the_command_not_the_startup(monkeypatch, records):
-    async def run(startup):
-        startup.finish("ready")
-        return ServeOutcome.AGENTS_STOPPED
-
-    _configure(monkeypatch, run=run)
-    with pytest.raises(click.ClickException, match="All agents stopped while serving"):
-        await _serve()
-
-    assert "application.startup ready" in _messages(records)
-    assert "application.startup failed" not in _messages(records)
-
-
 async def test_requested_shutdown_ends_the_command_cleanly(monkeypatch, records):
     async def run(startup):
         startup.finish("ready")
@@ -203,7 +190,7 @@ async def test_each_agent_that_did_not_start_is_named_with_its_reason(monkeypatc
     with pytest.raises(click.ClickException) as caught:
         await _serve()
 
-    assert caught.value.message == "No agent started:\n  a: first reason\n  b: second reason"
+    assert caught.value.message == "Agents did not start:\n  a: first reason\n  b: second reason"
 
 
 async def test_without_a_reported_reason_the_command_points_at_the_log(monkeypatch, records):

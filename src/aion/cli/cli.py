@@ -36,7 +36,10 @@ class AionGroup(click.Group):
             raise click.ClickException(str(error)) from error
 
 
-@click.group(cls=AionGroup)
+# Click hands a context's help option names down to every command below it, so
+# `-h` is declared once here. `aion files` and `aion skills` declare none: they
+# forward their arguments, `-h` included, to the bundled client.
+@click.group(cls=AionGroup, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(version=__version__, prog_name="Aion SDK")
 def cli() -> None:
     """Command line interface for the Aion Python SDK."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -26,7 +27,9 @@ from aion.mcp import (
     aion_mcp_authorization_headers,
     aion_runtime_context_mcp_endpoints_sync,
 )
+from aion.mcp import endpoints
 from aion.mcp.endpoints import aion_mcp_http_client
+from tests.unit.support.mcp import streamable_http_transport
 
 
 class FakeAsyncTokenManager:
@@ -82,7 +85,7 @@ def test_endpoint_returns_langchain_multi_server_config() -> None:
     )
 
     assert endpoint.as_langchain_config() == {
-        "transport": "http",
+        "transport": streamable_http_transport(),
         "url": "https://api.example.com/mcp/capabilities/mcp.aion.metatools",
         "headers": {"Authorization": "Bearer jwt-token"},
         "httpx_client_factory": aion_mcp_http_client,
@@ -90,6 +93,98 @@ def test_endpoint_returns_langchain_multi_server_config() -> None:
     assert endpoint.as_multi_server_config() == {
         "aion_metatools": endpoint.as_langchain_config()
     }
+
+
+@pytest.mark.parametrize(
+    ("release", "transport", "config_transport"),
+    [
+        # langchain-mcp-adapters 0.1.11 to 0.1.14 know streamable HTTP only as
+        # "streamable_http" and refuse a config that calls it anything else.
+        ((0, 1), "http", "streamable_http"),
+        ((0, 1), "streamable-http", "streamable_http"),
+        ((0, 1), "streamable_http", "streamable_http"),
+        ((0, 1), "sse", "sse"),
+        # From 0.2.0 on the adapter takes all three names: the config keeps the endpoint's.
+        ((0, 2), "http", "http"),
+        ((0, 3), "http", "http"),
+        ((0, 3), "streamable-http", "streamable-http"),
+        ((1, 0), "http", "http"),
+        # Without the adapter installed there is no release to spell the name for.
+        (None, "http", "http"),
+    ],
+)
+def test_langchain_config_names_streamable_http_as_the_installed_adapter_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+    release: tuple[int, int] | None,
+    transport: str,
+    config_transport: str,
+) -> None:
+    monkeypatch.setattr(endpoints, "_langchain_adapters_release", lambda: release)
+    endpoint = AionMcpEndpoint(name="docs", url="https://api.example.com/mcp", transport=transport)
+
+    assert endpoint.transport == transport
+    assert endpoint.as_langchain_config()["transport"] == config_transport
+    assert endpoint.as_multi_server_config()["docs"]["transport"] == config_transport
+
+
+@pytest.mark.parametrize(
+    ("installed", "release"),
+    [
+        ("0.1.11", (0, 1)),
+        ("0.2.0", (0, 2)),
+        ("0.3.2", (0, 3)),
+        ("0.4.0rc1", (0, 4)),
+        ("1.0", (1, 0)),
+        ("unknown", None),
+        (None, None),
+    ],
+)
+def test_adapter_release_is_read_from_the_installed_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+    installed: str | None,
+    release: tuple[int, int] | None,
+) -> None:
+    """The release comes from package metadata, which is there even when the adapter cannot import."""
+
+    def installed_version(name: str) -> str:
+        assert name == "langchain-mcp-adapters"
+        if installed is None:
+            raise endpoints.PackageNotFoundError(name)
+        return installed
+
+    monkeypatch.setattr(endpoints, "version", installed_version)
+    endpoints._langchain_adapters_release.cache_clear()
+    try:
+        assert endpoints._langchain_adapters_release() == release
+    finally:
+        endpoints._langchain_adapters_release.cache_clear()
+
+
+def test_the_installed_adapter_opens_a_session_from_the_langchain_config() -> None:
+    """The adapter picks its streamable HTTP session for the config, whatever release is installed."""
+    sessions = pytest.importorskip(
+        "langchain_mcp_adapters.sessions",
+        exc_type=ImportError,
+        reason="langchain-mcp-adapters is not installed, or cannot import next to mcp 2",
+    )
+    endpoint = AionMcpEndpoint(name="docs", url="https://api.example.com/mcp")
+    opened = []
+
+    async def connect() -> None:
+        async with sessions.create_session(endpoint.as_langchain_config()):
+            pass
+
+    @asynccontextmanager
+    async def streamable_http_session(**params):
+        opened.append(params)
+        yield object()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sessions, "_create_streamable_http_session", streamable_http_session)
+        asyncio.run(connect())
+
+    assert [params["url"] for params in opened] == ["https://api.example.com/mcp"]
+    assert opened[0]["httpx_client_factory"] is aion_mcp_http_client
 
 
 def test_authorization_headers_require_a_token() -> None:

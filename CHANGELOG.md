@@ -4,9 +4,45 @@
 
 ### ⚠ BREAKING CHANGES
 
+* **cli:** `aion serve` serves only when every agent of `aion.yaml` started: an agent that does not start ends the command with its reason, where the other agents used to serve without it
 * **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged
+* **authoring:** use `aion_runtime_context_mcp_endpoints` outside the server to forward an explicit context. MCP connection configs omit the endpoint snapshot’s usage attribution and trace ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
+* **core:** supply usage attribution per request. Model and MCP clients reject a fixed carrier that the current request does not confirm ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
+* **core:** pass `base_url` to model request hooks for a custom service origin. Requests to other origins lose authorization, attribution and trace headers ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
+* **core:** use `async_openai_kwargs()` for `AsyncOpenAI` and `openai_kwargs()` for `OpenAI`. Pass a custom `http_client` to the matching helper ([f586b92a](https://github.com/Terminal-Research/aion-python-sdk/commit/f586b92a9180b70a2fe3107e48e9361b89ba0acc))
+* **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request.
 
 ### Features
+
+* **server:** give clients the agent's address behind the proxy in its agent card when `AION_PUBLIC_URL` names the proxy's public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id percent-encoded, as in every agent path the proxy and the CLI give. Without it the card keeps the address the server listens on
+
+* **cli:** restart an agent that stops while `aion serve` serves, on the same port, after a pause that doubles from 1 s up to 60 s; requests that reach it meanwhile wait for the new process. `aion serve` no longer exits when every agent has stopped
+
+* **core:** open speech and video links as single-pass streams with shared HTTP errors
+
+* **core:** poll a video by receipt or URL with optional bounded waiting
+
+* **core:** build video frames and references from file IDs and conversation images
+
+* **core:** type video rates, routing preferences and completed clips
+
+* **core:** submit and track video generations and stream protected or shared media downloads
+
+* **core:** request speech download links and handle direct audio in the same call
+
+* **core:** read the remaining bytes of a sync or async speech response
+
+* **core:** select whole or streaming chat and Responses results with the native client
+
+* **adk:** normalize inline recordings for audio-capable chat models
+
+* **langgraph:** send canonical audio formats in chat messages
+
+* **files:** transcribe conversation recordings and report versioned file errors
+
+* **core:** build chat audio parts from recording bytes and MIME types
+
+* **core:** attach current attribution to sync and async OpenAI clients at send time
 
 * **core:** validate agent registration documents with the generated GraphQL client
 * **core:** expose the allowed caller types for each SDK GraphQL operation
@@ -34,6 +70,11 @@
 ### Bug Fixes
 
 * **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, private and group alike, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. An ADK conversation through the gateway starts a new session: its earlier history is not read, and `DeleteContext` deletes it
+* **proxy:** cancel the request to an agent when its client disconnects before the agent answers: an abandoned request to a hung or dead agent held its connection to the agent, and 100 of them made every other agent behind the proxy answer `504` after 30 s
+* **proxy:** do not limit the number of connections to the agents: 100 open streams to one agent made a request to any other agent wait 30 s and answer `504`
+* **langgraph:** with langchain 1.7, keep langchain's deprecation warning for `internal_call_metadata()` out of the output of every `aion` command and of the server: the server read the token that marks a middleware's own model call through that helper as it was imported
+* **adk:** run a synchronous function tool in ADK's tool thread pool (four threads) with google-adk 2.11 and later: it ran on the server's event loop and held up every other conversation of the process until it returned, and the messages it sent with `emit_*` reached the client only after it. The synchronous tools of one model response run at the same time, so they must be thread-safe
+* **server:** answer an unexpected server error with a bare `Internal error` (`-32603`) in every A2A method, 1.0 and 0.3, in a plain response and in a stream; the exception's text, with the database's address and user, the SQL statement and its parameters, reached the client. The exception is logged with its traceback
 * **server:** take a conversation that became free while a message was being admitted: a message sent as a turn ended or was cancelled on another server got `context_busy` with no task named
 * **server:** report why `aion serve` did not start in one log line, and end the command with it: `Agent '<id>' did not start: <reason>`. A setting to change is reported without a traceback: an unreachable `POSTGRES_URL` with the driver's reason (a refused connection, a rejected password, a missing database), a database behind its migrations, a database user that may not create the SDK's schema, wrong authentication or file storage settings, an agent `path` that names nothing. An agent module that fails while it is imported shows its own traceback once. These failures printed the SDK's tracebacks, some twice, and the command ended with `No agent started; the errors above say why`
 * **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback
@@ -42,10 +83,45 @@
 * **cli:** attach only a file marked with `#` in `aion chat` and `aion chat run`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text
 * **cli:** print the error of an `aion chat run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead
 * **cli:** exit with an error that names `aion chat run` when `aion chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0
+* **cli:** print A2A JSON in `aion chat run --response-mode a2a`: a `SendMessageResponse` for a send and a `StreamResponse` per stream event, with proto JSON names such as `"state":"TASK_STATE_FAILED"` and `"parts":[{"text":…}]`; it printed the JS client's objects, with numeric enums and `$case` wrappers
+* **cli:** exit `aion chat run` with a code that says how the agent's task ended: 0 completed, 1 failed, rejected, canceled or cut off before a final state, with a stderr line that names the task, 3 waiting for input or a sign-in; it exited with 0 whatever the task did
+* **cli:** exit with 2 on a wrong command line in `aion chat run` and the other commands of the Node client, with the reason and the command that prints the usage on stderr and nothing on stdout; they exited with 1 and printed the general help on stdout
+* **cli:** show the help with `-h` in `aion` and in every command; `aion -h` answered `No such option '-h'`
+* **cli:** end `aion logs` without `AION_CLIENT_ID` and `AION_CLIENT_SECRET` with one error line that names them; the command printed a traceback
+* **cli:** say on stderr since when `aion logs` waits and how to stop it; the command printed nothing until a log event arrived
+* **cli:** name the cause when `aion chat`, `aion workspace`, `aion files` or `aion skills` cannot start the Node client: no `node` on `PATH`, or a `node` older than 22, with its version. The commands asked to build the client with `npm run prepare:python`, `aion skills` printed a traceback, and an older `node` failed inside the client
 * **adk:** build an agent's ADK `Runner` when the server loads the agent: the `App`'s plugins are closed when the server stops even if it served no turn, and an `App` ADK refuses to run, such as one with two plugins of one name, fails the agent's load. The plugins of a server that served no turn were never closed, and such an `App` failed every turn
 * **langgraph:** call the handler of `create_event_router` that was passed for the event's kind even when another handler has the same function name, as closures made by one factory or lambdas do; the last of them answered every such event. A `functools.partial` or an object with `__call__`, sync or async, is accepted as a handler; it failed the graph's build
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part
 * **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error
+* **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
+* **mcp:** connect to Aion MCP servers with `langchain-mcp-adapters` 0.1.11 to 0.1.14: `load_aion_mcp_tools`, `aion_langgraph_mcp_client` and a `MultiServerMCPClient` built from `as_langchain_config()` failed on every connection with `Unsupported transport: http`. For those releases the config names the transport `streamable_http`; from 0.2.0 on it stays `http`
+* **core:** validate usage attribution and caller headers on model and MCP requests
+* **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
+* **server:** preserve the A2A parent sampling decision and trace state on agent turns
+* **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions
+* **adk:** reuse MCP sessions across token refreshes and explicit trace changes
+* **core:** keep MCP notifications and stream resumptions separate from session maintenance
+* **core:** isolate MCP session credentials during nested tool discovery
+* **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions
+* **core:** continue the active trace on model service and MCP gateway requests
+* **core:** accept fractional progress in video job status
+* **server:** select the configured PostgreSQL schema through Supabase's session pooler
+* **core:** forward explicit speech streaming requests and preserve provider throttling errors
+* **core:** allow longer pauses in signed media streams and support per-download timeouts
+* **core:** preserve media download errors and let callers handle retryable conflicts
+* **core:** redact signed media links from download errors and HTTP request logs
+* **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
+* **langgraph:** propagate Aion callback failures once when model retries are enabled
+* **core:** preserve the original callback error for compressed Model Service responses
+* **core:** surface callback configuration errors once on older OpenAI clients
+* **files:** preserve file service size errors and keep attachment details private in failed tasks
+* **files:** retain the conversation media type in model file errors
+* **server:** verify the tokens of a new Aion signing key without a restart: a request whose key is not loaded waits for a fresh fetch of the key set and is verified with it, and a key Aion no longer publishes stops verifying. Only a token that could be valid - a `kid` in thumbprint form, this server's `iss` and `aud`, an `exp` that has not passed - causes a fetch, at most one every 5 seconds. After Aion changed its key, every request was refused with `401` "the bearer token is signed with an unknown key" until the server restarted
+
+### Code Refactoring
+
+* **proxy:** run the proxy's logging and Swagger middlewares as plain ASGI, which takes about 0.4 ms off each proxied request and passes large bodies through faster
 
 ### Miscellaneous Chores
 

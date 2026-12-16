@@ -23,6 +23,7 @@ from aion.langgraph.authoring.mcp import (
     aion_langgraph_mcp_server_config_sync,
     load_aion_mcp_tools,
 )
+from tests.unit.support.mcp import streamable_http_transport
 
 
 class FakeAsyncTokenManager:
@@ -81,7 +82,7 @@ def test_langgraph_mcp_server_config_sync_uses_runtime_context() -> None:
         "https://api.example.test/mcp/capabilities/mcp.aion.metatools"
     )
     capability = config["aion_environment_env_id_mcp_twitter_distribution"]
-    assert capability["transport"] == "http"
+    assert capability["transport"] == streamable_http_transport()
     assert capability["url"] == (
         "https://api.example.test/environments/env-id/"
         "mcp/capabilities/mcp.twitter.distribution"
@@ -151,7 +152,7 @@ async def test_langgraph_mcp_server_config_resolves_the_same_servers_as_the_sync
     assert {name: server["url"] for name, server in config.items()} == {
         name: server["url"] for name, server in sync_config.items()
     }
-    assert config["aion_environment_env_id_mcp_twitter_distribution"]["transport"] == "http"
+    assert config["aion_environment_env_id_mcp_twitter_distribution"]["transport"] == streamable_http_transport()
 
 
 class TestAionLangGraphMcpResolver:

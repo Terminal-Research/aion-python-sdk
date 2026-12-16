@@ -307,6 +307,31 @@ class TestAionAgentCard:
             assert c1 is c2
             assert MockCard.from_config.call_count == 1
 
+    def test_card_gives_the_local_address_without_a_public_url(self, monkeypatch):
+        """Without AION_PUBLIC_URL the card names the address the server listens on."""
+        from aion.server.settings import app_settings
+
+        monkeypatch.setattr(app_settings, "public_url", None)
+        agent = _make_agent(port=8080)
+
+        assert agent.card_url == "http://0.0.0.0:8080"
+        assert {interface.url for interface in agent.card.supported_interfaces} == {"http://0.0.0.0:8080"}
+
+    @pytest.mark.parametrize(("agent_id", "expected"), [
+        ("support-bot", "https://agents.example.com/agents/support-bot"),
+        ("support_bot", "https://agents.example.com/agents/support_bot"),
+        ("Sales Agent", "https://agents.example.com/agents/Sales%20Agent"),
+    ])
+    def test_card_gives_the_address_behind_the_public_proxy(self, monkeypatch, agent_id, expected):
+        """With AION_PUBLIC_URL both interfaces carry the agent's path behind the proxy."""
+        from aion.server.settings import app_settings
+
+        monkeypatch.setattr(app_settings, "public_url", "https://agents.example.com")
+        agent = _make_agent(agent_id=agent_id, port=8080)
+
+        assert [interface.url for interface in agent.card.supported_interfaces] == [expected, expected]
+
+
 class TestAgentManager:
     def setup_method(self):
         # Reset Singleton state between tests

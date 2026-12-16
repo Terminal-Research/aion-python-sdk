@@ -59,6 +59,63 @@ async def test_help_lists_chat_command() -> None:
 
 
 @pytest.mark.parametrize(
+    "command",
+    [
+        [],
+        ["serve"],
+        ["validate"],
+        ["logs"],
+        ["db"],
+        ["db", "migrate"],
+        ["db", "check"],
+        ["chat"],
+        ["chat", "run"],
+        ["chat", "login"],
+        ["workspace"],
+    ],
+    ids=lambda command: " ".join(["aion", *command]),
+)
+async def test_short_help_option_shows_the_commands_help(command) -> None:
+    """``-h`` is ``--help`` in the root command and in every command Click parses."""
+    short = await CliRunner().invoke(cli, [*command, "-h"])
+    long = await CliRunner().invoke(cli, [*command, "--help"])
+
+    assert short.exit_code == 0, short.output
+    assert short.output.startswith("Usage: ")
+    assert short.output == long.output
+
+
+@pytest.mark.parametrize("command", ["skills", "files"])
+async def test_forwarding_commands_pass_the_short_help_option_on(monkeypatch, command) -> None:
+    """``aion skills`` and ``aion files`` leave ``-h`` to the client they forward to."""
+    module = importlib.import_module(f"aion.cli.commands.{command}")
+    calls = []
+    monkeypatch.setattr(module, "launch_chat_command", lambda arguments: calls.append(arguments) or 0)
+
+    result = await CliRunner().invoke(cli, [command, "-h"])
+
+    assert result.exit_code == 0
+    assert calls == [[command, "-h"]]
+
+
+@pytest.mark.parametrize("command", [["skills", "install", "x"], ["files", "upload", "x"], ["workspace"]])
+async def test_commands_of_the_bundled_client_report_a_missing_node_in_one_line(monkeypatch, command) -> None:
+    """A machine that cannot run the bundle gets the reason as the error line, not a traceback."""
+    module = importlib.import_module(f"aion.cli.commands.{command[0]}")
+
+    def launch(_arguments):
+        raise BinaryResolutionError(f"aion {command[0]} needs Node.js 22 or newer on PATH; none was found.")
+
+    monkeypatch.setattr(module, "launch_chat_command", launch)
+
+    result = await CliRunner().invoke(cli, command)
+
+    assert result.exit_code == 1
+    assert result.output == f"Error: aion {command[0]} needs Node.js 22 or newer on PATH; none was found.\n"
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+@pytest.mark.parametrize(
     "selector", [[], ["Terminal Research"], ["019ea602-925f-7d7d-b319-2f257e59b0fb"]]
 )
 async def test_workspace_forwards_selector_and_exit_status(monkeypatch, selector) -> None:
@@ -307,12 +364,124 @@ async def test_chat_run_help_describes_headless_usage() -> None:
 
     assert result.exit_code == 0
     assert "Agent selection:" in result.output
-    assert "a2a mode writes raw A2A JSON" in result.output
+    assert "a2a mode writes the A2A SendMessageResponse JSON" in result.output
     assert "aion chat run --agent @team-agent" in result.output
     assert "Write #<path> to attach that file" in result.output
 
 
-async def test_logs_tails_authenticated_version_logs(monkeypatch) -> None:
+@pytest.fixture
+def credentials(monkeypatch):
+    """The deployment credentials ``aion logs`` requires before it subscribes."""
+    from aion.core.settings import api_settings
+
+    monkeypatch.setattr(api_settings, "client_id", "test-client", raising=False)
+    monkeypatch.setattr(api_settings, "client_secret", "test-secret", raising=False)
+
+
+def _runner_with_separate_streams() -> CliRunner:
+    """A runner whose result keeps stdout and stderr apart, on any supported Click."""
+    try:
+        return CliRunner(mix_stderr=False)
+    except TypeError:
+        # Click 8.2 and later always separate the two streams.
+        return CliRunner()
+
+
+@pytest.mark.parametrize(
+    "client_id, client_secret", [(None, None), ("test-client", None), (None, "test-secret")]
+)
+async def test_logs_without_credentials_is_one_error_line(monkeypatch, client_id, client_secret) -> None:
+    """Missing credentials end ``aion logs`` before any request, with what to set."""
+    from aion.core.settings import api_settings
+
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    monkeypatch.setattr(api_settings, "client_id", client_id, raising=False)
+    monkeypatch.setattr(api_settings, "client_secret", client_secret, raising=False)
+    monkeypatch.setattr(
+        logs_service, "AionGqlContextClient", lambda: pytest.fail("the platform was asked")
+    )
+
+    result = await CliRunner().invoke(cli, ["logs"])
+
+    assert result.exit_code == 1
+    assert result.output == (
+        "Error: aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, "
+        "the credentials of the deployment whose logs it reads.\n"
+    )
+    assert isinstance(result.exception, SystemExit)
+
+
+async def test_logs_says_on_stderr_since_when_it_waits(monkeypatch, credentials) -> None:
+    """The waiting line goes to stderr; stdout carries log lines only."""
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    order: list[str] = []
+
+    class FakeClient:
+        async def version_logs(self, *, start_time: str):
+            order.append("subscribed")
+            yield {
+                "versionLogs": {
+                    "timestamp": "2026-05-14T15:00:01Z",
+                    "level": "INFO",
+                    "message": "version ready",
+                    "properties": [],
+                }
+            }
+
+    class FakeContextClient:
+        async def __aenter__(self):
+            return FakeClient()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            return None
+
+    logs_command = importlib.import_module("aion.cli.commands.logs")
+    echo = logs_command.click.echo
+
+    def recording_echo(message=None, **kwargs):
+        order.append("waiting line" if kwargs.get("err") else "other")
+        return echo(message, **kwargs)
+
+    monkeypatch.setattr(logs_service, "AionGqlContextClient", FakeContextClient)
+    monkeypatch.setattr(logs_command.click, "echo", recording_echo)
+
+    result = await _runner_with_separate_streams().invoke(
+        cli, ["logs", "--since", "2026-05-14T15:00:00Z"]
+    )
+
+    assert result.exit_code == 0
+    assert result.stderr == "Waiting for logs since 2026-05-14T15:00:00Z. Press Ctrl+C to stop.\n"
+    assert result.stdout == "[2026-05-14T15:00:01Z] INFO version ready\n"
+    assert order == ["waiting line", "subscribed"]
+
+
+async def test_logs_waits_from_now_when_since_is_not_given(monkeypatch, credentials) -> None:
+    logs_service = importlib.import_module("aion.cli.services.logs")
+    logs_command = importlib.import_module("aion.cli.commands.logs")
+
+    class FakeClient:
+        async def version_logs(self, *, start_time: str):
+            return
+            yield
+
+    class FakeContextClient:
+        async def __aenter__(self):
+            return FakeClient()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            return None
+
+    monkeypatch.setattr(logs_service, "AionGqlContextClient", FakeContextClient)
+    monkeypatch.setattr(logs_command, "parse_since", lambda _since: "2026-12-16T10:15:00Z")
+
+    result = await _runner_with_separate_streams().invoke(cli, ["logs"])
+
+    assert result.exit_code == 0
+    assert result.stderr == "Waiting for logs since 2026-12-16T10:15:00Z. Press Ctrl+C to stop.\n"
+    assert result.stdout == ""
+
+
+async def test_logs_tails_authenticated_version_logs(monkeypatch, credentials) -> None:
     """Ensure ``aion logs`` streams formatted version log events."""
     runner = CliRunner()
     logs_service = importlib.import_module("aion.cli.services.logs")
@@ -361,7 +530,7 @@ async def test_logs_tails_authenticated_version_logs(monkeypatch) -> None:
     assert "requestId=req-1" not in result.output
 
 
-async def test_logs_can_include_properties(monkeypatch) -> None:
+async def test_logs_can_include_properties(monkeypatch, credentials) -> None:
     """Ensure structured properties are opt-in for log output."""
     runner = CliRunner()
     logs_service = importlib.import_module("aion.cli.services.logs")

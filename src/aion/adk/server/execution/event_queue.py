@@ -9,6 +9,13 @@ Two sources write into the queue during a single invocation:
   - agent.run_async()  — via _run_agent in ADKStreamExecutor
   - thread.reply() etc — via the ContextVar emitter (queue.enqueue_event)
 
+The emitter is also called from other threads: ADK runs a synchronous
+function tool in its tool thread pool, and the tool's ``emit_*`` calls run
+there. The queue is an ``asyncio.Queue`` of the invocation's event loop,
+which is not thread-safe, so an item from another thread is handed to that
+loop with ``call_soon_threadsafe`` and reaches the consumer as soon as the
+loop runs, while the tool goes on.
+
 Events and errors travel through separate methods to keep the data channel
 typed cleanly. Errors are wrapped in _ErrorItem so consume_all can
 distinguish them from normal Events without isinstance(item, BaseException).
@@ -47,29 +54,52 @@ class ADKEventQueue:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[Any] = asyncio.Queue()
         self._is_closed: bool = False
+        try:
+            self._loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            self._loop = None
 
     def enqueue_event(self, event: Event) -> None:
         """Non-blocking enqueue for ADK Events.
 
-        Safe to call from any async context. Used by the agent task
-        (forwarding agent.run_async() events) and by the ContextVar emitter
-        (thread.reply, thread.thinking, etc.).
+        Used by the agent task (forwarding agent.run_async() events) and by
+        the ContextVar emitter (thread.reply, thread.thinking, etc.). Safe to
+        call from the invocation's event loop and from any other thread, such
+        as a synchronous tool running in ADK's tool thread pool.
         """
-        if self._is_closed:
-            logger.warning("ADKEventQueue: queue is closed — event dropped.")
-            return
-        self._queue.put_nowait(event)
+        self._put(event, "event dropped.")
 
     def enqueue_error(self, exc: BaseException) -> None:
         """Forward an agent exception through the queue to the consumer.
 
         Wraps the exception in _ErrorItem so the data channel stays typed
-        as Event and errors are never confused with normal events.
+        as Event and errors are never confused with normal events. Safe to
+        call from any thread, as ``enqueue_event`` is.
         """
-        if self._is_closed:
-            logger.warning("ADKEventQueue: queue is closed — error dropped: %s", exc)
+        self._put(_ErrorItem(exc), f"error dropped: {exc}")
+
+    def _put(self, item: Any, dropped: str) -> None:
+        """Put an item in the queue on the event loop that owns it.
+
+        From another thread the item goes to that loop with
+        ``call_soon_threadsafe``; the queue may close before the loop runs
+        it, and then the item is dropped as one enqueued after the close is.
+        """
+        loop = self._loop
+        if loop is not None and not _runs_on(loop):
+            try:
+                loop.call_soon_threadsafe(self._put_now, item, dropped)
+            except RuntimeError:
+                # The loop is closed: nobody reads the queue any more.
+                logger.warning("ADKEventQueue: event loop is closed — %s", dropped)
             return
-        self._queue.put_nowait(_ErrorItem(exc))
+        self._put_now(item, dropped)
+
+    def _put_now(self, item: Any, dropped: str) -> None:
+        if self._is_closed:
+            logger.warning("ADKEventQueue: queue is closed — %s", dropped)
+            return
+        self._queue.put_nowait(item)
 
     async def dequeue_event(self) -> Any:
         """Blocking dequeue. Returns an Event, _ErrorItem, or _CLOSED."""
@@ -150,6 +180,14 @@ class ADKEventConsumer:
                 continue
 
             yield item
+
+
+def _runs_on(loop: asyncio.AbstractEventLoop) -> bool:
+    """Whether the calling thread is the one running ``loop``."""
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False
 
 
 __all__ = ["ADKEventQueue", "ADKEventConsumer"]

@@ -25,9 +25,14 @@ class ProxyHttpClient:
             httpx.AsyncClient: The initialized HTTP client
         """
         # Startup
+        # No limit on connections to the agents: every open stream and every
+        # request waiting for its answer holds one, and a shared limit would
+        # let the streams of one agent keep requests to every other agent
+        # waiting. How much load an agent takes is the agent server's to say.
         self.client = httpx.AsyncClient(
             timeout=httpx.Timeout(30.0),
-            follow_redirects=True
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=None, max_keepalive_connections=20),
         )
         logger.debug("HTTP client initialized")
 

@@ -67,10 +67,24 @@ aio chat --url https://agent.example.com --token <token>   # an endpoint with a 
 ```bash
 aio run --agent @team-agent "Summarize the latest status"
 cat prompt.txt | aio run --agent @team-agent -
-aio run --agent @team-agent --response-mode a2a "Hello"    # raw A2A JSON
+aio run --agent @team-agent --response-mode a2a "Hello"    # A2A JSON
 ```
 
 The reply goes to standard output and progress to standard error.
+With `--response-mode a2a`, standard output is A2A JSON, one object per line: a `SendMessageResponse`, or a
+`StreamResponse` per event with `--request-mode streaming-message`; see
+[A2A output](https://docs.aion.to/sdk/typescript/commands/run#a2a-output).
+
+The exit code says how the agent's task ended:
+
+| Code | When |
+| --- | --- |
+| `0` | The task completed, or the agent answered with a message. |
+| `1` | The task failed, was rejected or canceled, or ended before a final state. Also when `aio run` cannot run. |
+| `2` | The command line is wrong, such as an unknown option. Standard error says what is wrong. |
+| `3` | The task waits for an answer or a sign-in. |
+
+See [exit codes](https://docs.aion.to/sdk/typescript/commands/run#exit-codes) for the message on standard error.
 
 ## Add skills to Codex, Claude Code, Deep Agents or Google Antigravity
 

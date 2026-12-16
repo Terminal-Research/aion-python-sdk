@@ -256,8 +256,18 @@ def run(
     \b
     Output:
       message mode writes rendered agent output to stdout and diagnostics to stderr.
-      a2a mode writes raw A2A JSON to stdout. Streaming a2a mode writes JSONL events.
+      a2a mode writes the A2A SendMessageResponse JSON to stdout, one line; streaming
+      a2a mode writes one A2A StreamResponse JSON line per event.
       streaming-message falls back to send-message if the agent does not support streaming.
+
+    \b
+    Exit codes:
+      0  The task completed, or the agent answered with a message
+      1  The task failed, was rejected or canceled, or ended before a final state, as when
+         the connection breaks; message mode names the task and its state on stderr.
+         Also when the command cannot run, as when it cannot reach the agent
+      2  Wrong arguments
+      3  The task waits for an answer or a sign-in (input-required, auth-required)
 
     \b
     Examples:

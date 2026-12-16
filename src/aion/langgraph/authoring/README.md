@@ -22,6 +22,9 @@ The server extra already includes this one — install `[langgraph-authoring]` o
 
 ## Models
 
+Audio content blocks keep their recording bytes. File preparation trims whitespace and maps MIME aliases to the
+wire format, including MP3 and WAV.
+
 Use `aion_chat_model` when you want LangGraph/LangChain model calls to flow
 through Aion's OpenAI-compatible model proxy:
 
@@ -39,18 +42,10 @@ configured `AION_CLIENT_ID` and `AION_CLIENT_SECRET`. With
 settings instead. Any other keyword arguments are passed through to LangChain.
 Look up available model IDs in the Aion control plane model catalog.
 
-Aion's model service answers every request with a stream, a request that asks
-for none included, which `ChatOpenAI` cannot read as the answer to such a
-request. The model these helpers build streams every request it makes and
-sets `Accept: text/event-stream` even if you supply a different header value:
-`astream`, and a run that streams the graph's messages as `aion serve` does
-for an agent that streams, get the chunks as they come, and a call without a
-stream - `invoke` or `ainvoke` outside such a run, a model with
-`disable_streaming`, a run of an agent whose `capabilities.streaming` is
-false - gets the one answer the chunks make. A model with
-`configurable_fields` or `config_prefix` is LangChain's own
-`ChatOpenAI`, built per call, and like any other client of the service it has
-to be called with a stream.
+The Aion chat wrapper streams the model request and assembles one answer for `invoke` or `ainvoke`.
+The configurable LangChain model supports whole responses and streams.
+Both factories propagate Aion credential, attribution, and missing-daemon errors on the first attempt.
+Set `max_retries` to retry transient Model Service failures.
 
 A call without `await` - `invoke` or `stream` - belongs in a synchronous
 node, which LangGraph runs in a worker thread: the files of its request are
@@ -102,6 +97,11 @@ names each failure and what to install.
 `aion_langgraph_mcp_client` and the server-config helpers produce a
 `MultiServerMCPClient` and its configuration, so they need
 `langchain-mcp-adapters` and `mcp` below 2.
+Use `aion_langgraph_mcp_client` for a persistent session spanning turns.
+Its `session()` keeps HTTP credentials and trace metadata local to each call.
+With `auto_initialize=False`, call `await session.initialize()` before using tools.
+Exiting the session releases the transport and any queued credentials.
+A custom client factory owns the lifetime of any session it opens.
 Use `capability_references` for the SDK-level subject + kind + key shape, such
 as the subjectless global metatools MCP server. Use
 `runtime_capability_references` when the subject must be resolved from the

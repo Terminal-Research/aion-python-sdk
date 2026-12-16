@@ -32,9 +32,10 @@ class RequestData(BaseModel):
 
 
 class TraceData(BaseModel):
-    """W3C distributed tracing data propagated via traceparent header and baggage."""
+    """W3C trace context and baggage from the inbound A2A request."""
     transaction_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     traceparent: Optional[str] = None
+    tracestate: Optional[str] = None
     baggage: Dict[str, str] = Field(default_factory=dict)
 
     @property

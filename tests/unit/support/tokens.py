@@ -7,6 +7,7 @@ availability a test changes.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Optional
 
@@ -28,17 +29,22 @@ class ControlPlane:
         self.document = document if document is not None else AION_KEY.jwks()
         self.failing = False
         self.requests = 0
+        self.cache_control: list[Optional[str]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests += 1
+        self.cache_control.append(request.headers.get("Cache-Control"))
         assert str(request.url) == JWKS_URL
         if self.failing:
             return httpx.Response(503)
         return httpx.Response(200, json=self.document)
 
-    def key_source(self, clock=time.monotonic) -> JwksKeySource:
+    def key_source(self, clock: Optional["Clock"] = None) -> JwksKeySource:
+        """A key source over this endpoint; on ``clock``, waits move that clock instead of taking time."""
         client = httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
-        return JwksKeySource(JWKS_URL, client=client, clock=clock)
+        if clock is None:
+            return JwksKeySource(JWKS_URL, client=client)
+        return JwksKeySource(JWKS_URL, client=client, clock=clock, sleep=clock.sleep)
 
 
 class Clock:
@@ -46,6 +52,7 @@ class Clock:
 
     def __init__(self) -> None:
         self.now = 1000.0
+        self.slept: list[float] = []
 
     def __call__(self) -> float:
         return self.now
@@ -53,12 +60,19 @@ class Clock:
     def advance(self, seconds: float) -> None:
         self.now += seconds
 
+    async def sleep(self, seconds: float) -> None:
+        """A wait that moves this clock by ``seconds`` and lets other tasks run."""
+        self.slept.append(seconds)
+        self.advance(seconds)
+        await asyncio.sleep(0)
+
 
 def verifier(
         control_plane: Optional[ControlPlane] = None,
         *,
         invocations: bool = True,
         sessions: bool = True,
+        clock: Optional[Clock] = None,
 ) -> TokenVerifier:
     """A verifier over the stand-in endpoint.
 
@@ -67,7 +81,7 @@ def verifier(
     takes invocation tokens only, as a hosted or strict server does.
     """
     return TokenVerifier(
-        (control_plane or ControlPlane()).key_source(),
+        (control_plane or ControlPlane()).key_source(clock),
         issuer=ISSUER,
         invocation_audience=CLIENT_ID if invocations else None,
         accept_sessions=sessions,

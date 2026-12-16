@@ -70,6 +70,32 @@ class ServeAgentStartupService(BaseExecuteService):
 
         return successful_agents, failed_agents
 
+    async def start_agent(
+            self,
+            agent_id: str,
+            agent_config: AgentConfig,
+            process_manager: ProcessManager,
+            port_manager: AionPortManager,
+            startup_timeout: int = 30
+    ) -> bool:
+        """Start one agent on its reserved port, as :meth:`execute` starts each.
+
+        Used to restart an agent that stopped while the deployment served. Why
+        it did not start, when it did not, is in :attr:`failure_reasons`.
+
+        Args:
+            agent_id: Unique identifier for the agent
+            agent_config: Agent configuration
+            process_manager: ProcessManager instance
+            port_manager: AionPortManager instance with the agent's port reserved
+            startup_timeout: Timeout in seconds for startup confirmation (0 to skip)
+
+        Returns:
+            bool: True if the agent confirmed its startup
+        """
+        self.failure_reasons = {}
+        return await self._start_agent(agent_id, agent_config, process_manager, port_manager, startup_timeout)
+
     async def _start_agent(
             self,
             agent_id: str,

@@ -41,7 +41,7 @@ Use `npm run dev`, not `node src/cli.tsx` or `node src/app.tsx`. The source tree
 
 Set `AION_CHAT_SKIP_UPDATE_CHECK=1` or `AION_CHAT_UPDATE_CHECK=0` to skip the startup update prompt while developing.
 
-To test the integrated Python entrypoint, run `aion chat` from an agent project that uses the local editable `aionto-sdk`. In a source checkout with Node available, the Python launcher prefers `libs/aion-chat-ui/dist/cli.mjs`, so rebuild after UI changes:
+To test the integrated Python entrypoint, run `aion chat` from an agent project that uses the local editable `aionto-sdk`. In a source checkout with Node.js 22 or newer on `PATH`, the Python launcher prefers `libs/aion-chat-ui/dist/cli.mjs`, so rebuild after UI changes:
 
 ```bash
 npm run build
@@ -165,9 +165,59 @@ aio run --agent @team-agent --response-mode a2a "Hello"
 
 `aio run` sends one message without opening the terminal UI. It uses the currently selected Aion environment for registry discovery and account-backed access, the same as interactive chat. Use `--agent` to select a discovered agent by handle, display id, identity id, or agent key. Use `--agent-id` with `--url` when you need proxy-aware routing for an explicit A2A endpoint.
 
-By default, headless mode writes the rendered agent response to stdout and progress or diagnostic notices to stderr. `--response-mode a2a` writes raw A2A JSON instead: one JSON object for `send-message`, or JSONL events for `streaming-message`. `--request-mode streaming-message` falls back to `send-message` when the selected agent does not advertise streaming support.
+By default, headless mode writes the rendered agent response to stdout and progress or diagnostic notices to stderr. `--response-mode a2a` writes the A2A JSON the protocol answers with instead, one compact object per line: an A2A `SendMessageResponse` for `send-message` (`{"task": …}` or `{"message": …}`), and an A2A `StreamResponse` per event for `streaming-message` (`{"task": …}`, `{"statusUpdate": …}`, `{"artifactUpdate": …}` or `{"message": …}`). Fields use their proto JSON names and enum names, and empty fields are left out, so a2a-sdk's `json_format.Parse` reads every line. `src/lib/protocolOutput.ts` serializes them with the `@a2a-js/sdk` types, as the interactive chat's A2A mode does:
+
+```text
+{"task":{"id":"t1","contextId":"c1","status":{"state":"TASK_STATE_FAILED","message":{"messageId":"m2","contextId":"c1","taskId":"t1","role":"ROLE_AGENT","parts":[{"text":"The agent stopped on an unexpected error. …"}]}}}}
+```
+
+`--request-mode streaming-message` falls back to `send-message` when the selected agent does not advertise streaming support.
 
 The Python package forwards `aion chat run ...` to the same implementation. Headless runs skip the interactive npm update prompt.
+
+The exit code says how the agent's task ended, so a script can tell a failed or waiting run from a
+finished one. `src/lib/exitCodes.ts` holds the table; `runHeadless` returns the code for the last
+task state the response carried, in both request modes and both response modes:
+
+| Code | When | stderr in message mode |
+| --- | --- | --- |
+| 0 | The task ended `COMPLETED`, or the agent answered with a message and no task | - |
+| 1 | The task ended `FAILED`, `REJECTED` or `CANCELED` | `Task <id> ended failed.` (the state in lower case) |
+| 1 | The response ended while the task was `SUBMITTED` or `WORKING` | `Task <id> ended before a final state (working).` |
+| 1 | A stream ended with no event at all | `The response ended before the agent answered.` |
+| 1 | The CLI could not run: no connection, no agent, not signed in | the error |
+| 2 | The command line is wrong: an unknown argument, an option without its value, a value an option does not take, no message | what is wrong, then the command that prints the usage |
+| 3 | The task ended `INPUT_REQUIRED` or `AUTH_REQUIRED` | - |
+
+A server of the SDK closes every stream with a final or waiting state, so a stream that stops on
+`SUBMITTED` or `WORKING` means the connection broke. A waiting task prints the agent's question to
+stdout and nothing to stderr. In `--response-mode a2a` the codes are the same and stderr carries no
+line: the JSON already holds the state. `aion chat run` exits with the code of the Node process.
+
+### Help and wrong command lines
+
+`-h` and `--help` print help in every command and exit with 0: `aio run` has its own text, `aio skills`
+and `aio files` answer the flag in their own parsers, and `aio`, `aio chat`, `aio login` and
+`aio workspace` print the general help, as `aio help` does. `parseCliArgs` only returns the command to run,
+`{ kind: "help" }` and `{ kind: "version" }` among them; `cli.tsx` prints and exits. In `aio run`, the word
+`help` and everything after `--` are the message: `aio run help` sends `help` to the agent.
+
+A wrong command line is a `CliUsageError` (`src/lib/usageError.ts`), in every command. `cli.tsx` prints its
+message on stderr, writes nothing to stdout and exits with 2, `RUN_EXIT_USAGE`; any other error exits with 1.
+The message says what is wrong and ends with the command that prints the usage, spelled as the user launched
+the CLI (`aio run --help`, or `aion chat run --help` from the Python package):
+
+```text
+Unknown argument '--bogus'. See the usage with:
+
+  aio run --help
+```
+
+`parseCliArgs` reads nothing but `argv`, so everything it throws becomes a usage error. `aio files` and
+`aio skills` check what they can from the arguments alone inside `readArguments`, before they touch a file,
+the login or the network; an error after that point - a file that does not exist, a rejected upload, a skill
+the catalog does not have - is not a usage error and exits with 1. A message that already ends with the
+command that fixes the line, such as the one that asks to quote a workspace name, keeps its own hint.
 
 ### Answers, Markdown and scrollback
 

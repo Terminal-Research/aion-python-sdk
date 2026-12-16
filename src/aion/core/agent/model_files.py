@@ -10,23 +10,9 @@ storage through the turn's conversation. For a protected Aion Files URL,
 the conversation requests the content with the runtime's credentials and
 the turn's signed attribution when available.
 
-A temporary storage failure (``ConversationFileUnavailableError``) fails the
-turn's task so its caller can retry. For the following cases the SDK inserts
-a note in the model request and the conversation can continue
-(``aion.core.agent.left_out_files``).
-
-* A file larger than ``AION_MODEL_FILE_MAX_BYTES`` is not read:
-  ``ModelFileTooLargeError`` says so. A stored file's reference records its
-  size, so such a file is known without downloading it; any other is known
-  once a read reaches the limit, and is not read again in the turn.
-* If storage denies the reader access, the model helper receives
-  ``ModelFileForbiddenError``.
-* A stored file that is no longer stored is not downloaded:
-  ``ModelFileRemovedError`` says so. The SDK stores a conversation's files
-  for 30 days from their upload, and the file's message stays in the
-  history; the turn's conversation knows a file is removed by the retention
-  deadline its reference records, or by the storage service's answer that
-  it no longer exists. The turn remembers such a file, and logs it once.
+File preparation raises before sending the model request. The developer
+receives file identifiers and service diagnostics. Unhandled file errors fail
+the A2A task with a caller-safe reason.
 """
 
 from __future__ import annotations
@@ -36,7 +22,7 @@ import base64
 import concurrent.futures
 import logging
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -47,14 +33,17 @@ from a2a.types import Part
 
 from aion.core.a2a.file_contents import content_key, file_contents
 from aion.core.a2a.files import StoredFile
-from aion.core.agent.left_out_files import stored_label
 from aion.core.exceptions import (
     ConversationFileError,
     ConversationFileForbiddenError,
     ConversationFileRemovedError,
     ConversationFileTooLargeError,
     ConversationUnavailableError,
-    TaskFailedError,
+    FileErrorDetails,
+    ModelFileError,
+    ModelFileForbiddenError,
+    ModelFileRemovedError,
+    ModelFileTooLargeError,
 )
 from aion.core.settings import file_settings
 
@@ -78,68 +67,46 @@ SYNC_READ_TIMEOUT_SECONDS = 120.0
 """How long a worker thread waits for the turn's event loop to read a file."""
 
 
-class ModelFileTooLargeError(TaskFailedError):
-    """A file is larger than ``AION_MODEL_FILE_MAX_BYTES``, the most a model request may carry.
-
-    The SDK's model helpers and ``inline_files`` put a note in the file's
-    place instead of failing; raised out of them, it fails the task with its
-    reason.
-
-    Attributes:
-        limit: The limit the file is larger than.
-    """
-
-    def __init__(self, label: str, limit: int) -> None:
-        super().__init__(f"File {label!r} is larger than the {limit} bytes a model request may carry.")
-        self.limit = limit
-
-
-class ModelFileForbiddenError(TaskFailedError):
-    """Storage denied access to a file in a model request.
-
-    The turn's conversation raises ``ConversationFileForbiddenError`` on a
-    denied read. The SDK's model helpers and ``inline_files`` replace that
-    file with a note. If this exception escapes, its reason fails the task.
-    """
-
-    def __init__(self, label: str) -> None:
-        super().__init__(f"File {label!r} is not available to this sender. It could not be sent to the model.")
-
-
-class ModelFileRemovedError(TaskFailedError):
-    """A stored file is no longer stored, so a model request cannot carry it.
-
-    Its retention deadline has passed, or the storage service answered that
-    it no longer exists (``ConversationFileRemovedError``). The SDK's model
-    helpers and ``inline_files`` put a note in the file's place instead of
-    failing; raised out of them, it fails the task with its reason.
-    """
-
-    def __init__(self, label: str) -> None:
-        super().__init__(f"File {label!r} is no longer available. It could not be sent to the model.")
-
-
-def _too_large(key: str, label: str, limit: int, stored: Optional[StoredFile]) -> ModelFileTooLargeError:
-    """The error for a file too large for a model request; the turn remembers the file, and logs it once."""
-    if file_contents().mark_too_large(key):
-        logger.warning(
-            "File %r (%s) is larger than the %d bytes a model request may carry; it is not sent to the model.",
-            label,
-            stored_label(stored),
-            limit,
+def _details(
+        key: str, stored: StoredFile | None, error: ConversationFileError | None = None,
+) -> tuple[FileErrorDetails, str | None]:
+    """Return the service diagnostics and media type resolved by the conversation or cached in the turn."""
+    details = file_contents().failure_details(key)
+    media_type = details.pop("media_type", None)
+    if stored is not None:
+        details.update(file_id=stored.file_id, version_id=stored.version_id)
+    if error is not None:
+        media_type = getattr(error, "media_type", None) or media_type
+        details.update(
+            file_id=error.file_id or details.get("file_id"),
+            version_id=error.version_id or details.get("version_id"),
+            status_code=error.status_code,
+            code=error.code,
         )
-    return ModelFileTooLargeError(label, limit)
+    return details, media_type
 
 
-def _removed(key: str, label: str, stored: Optional[StoredFile]) -> ModelFileRemovedError:
-    """The error for a file that is no longer stored; the turn remembers the file, and logs it once."""
-    if file_contents().mark_removed(key):
-        logger.warning(
-            "File %r (%s) is no longer stored; a note takes its place in the model request.",
-            label,
-            stored_label(stored),
-        )
-    return ModelFileRemovedError(label)
+def _too_large(
+        key: str, label: str, limit: int, stored: StoredFile | None,
+        media_type: str | None, cause: ConversationFileError | None = None,
+) -> ModelFileTooLargeError:
+    details, resolved_type = _details(key, stored, cause)
+    reported_limit = None if details.get("status_code") == 413 else limit
+    error = ModelFileTooLargeError(label, reported_limit, media_type=media_type or resolved_type, **details)
+    if file_contents().mark_too_large(key, {**details, "media_type": resolved_type or media_type}):
+        logger.warning("%s", error)
+    return error
+
+
+def _removed(
+        key: str, label: str, stored: StoredFile | None,
+        media_type: str | None, cause: ConversationFileError | None = None,
+) -> ModelFileRemovedError:
+    details, resolved_type = _details(key, stored, cause)
+    error = ModelFileRemovedError(label, media_type=media_type or resolved_type, **details)
+    if file_contents().mark_removed(key, {**details, "media_type": resolved_type or media_type}):
+        logger.warning("%s", error)
+    return error
 
 
 def _known_too_large(key: str, limit: int, stored: Optional[StoredFile]) -> bool:
@@ -177,7 +144,7 @@ async def read_file_for_model(
         ModelFileForbiddenError: The storage service does not make the
             stored file available to the reader.
         ModelFileRemovedError: The stored file is no longer stored.
-        TaskFailedError: The file could not be read.
+        ModelFileError: The file could not be read.
     """
     from aion.core.runtime.context.conversation import current_conversation, fetch_file
 
@@ -186,9 +153,9 @@ async def read_file_for_model(
     part = _stored_part(url, name, stored, media_type)
     key = content_key(part) if part is not None else f"url:{url}"
     if file_contents().is_removed(key):
-        raise _removed(key, label, stored)
+        raise _removed(key, label, stored, media_type)
     if _known_too_large(key, limit, stored):
-        raise _too_large(key, label, limit, stored)
+        raise _too_large(key, label, limit, stored, media_type)
     try:
         try:
             conversation = current_conversation()
@@ -205,15 +172,25 @@ async def read_file_for_model(
             else:
                 content = await conversation.read_file_at(url, name=name, max_bytes=limit)
     except ConversationFileTooLargeError as error:
-        raise _too_large(key, label, limit, stored) from error
+        raise _too_large(key, label, limit, stored, media_type, error) from error
     except ConversationFileForbiddenError as error:
-        raise ModelFileForbiddenError(label) from error
+        details, resolved_type = _details(key, stored, error)
+        raise ModelFileForbiddenError(label, media_type=media_type or resolved_type, **details) from error
     except ConversationFileRemovedError as error:
-        raise _removed(key, label, stored) from error
+        raise _removed(key, label, stored, media_type, error) from error
     except ConversationFileError as error:
-        raise TaskFailedError(f"{error} It could not be sent to the model.") from error
+        details, resolved_type = _details(key, stored, error)
+        media_type = media_type or resolved_type
+        if error.status_code in (401, 403):
+            raise ModelFileForbiddenError(label, media_type=media_type, **details) from error
+        if error.status_code == 413:
+            raise _too_large(key, label, limit, stored, media_type, error) from error
+        if error.status_code in (404, 410):
+            raise _removed(key, label, stored, media_type, error) from error
+        raise ModelFileError(f"{error} It could not be sent to the model.",
+                             label=label, media_type=media_type, **details) from error
     if len(content) > limit:
-        raise _too_large(key, label, limit, stored)
+        raise _too_large(key, label, limit, stored, media_type)
     return content
 
 
@@ -258,16 +235,19 @@ def read_file_for_model_sync(
         ModelFileForbiddenError: As ``read_file_for_model``, when the file is
             read through the turn's conversation.
         ModelFileRemovedError: As ``read_file_for_model``.
-        TaskFailedError: As ``read_file_for_model``, and on the turn's event
+        ModelFileError: As ``read_file_for_model``, and on the turn's event
             loop.
     """
     from aion.core.runtime.context.conversation import current_conversation
 
+    label = name or "file"
+    details: FileErrorDetails = {"file_id": stored.file_id, "version_id": stored.version_id} if stored else {}
     if on_turn_event_loop():
-        raise TaskFailedError(
-            f"File {name or 'file'!r} could not be read: a model called without await, with invoke() or stream(), "
+        raise ModelFileError(
+            f"File {label!r} could not be read: a model called without await, with invoke() or stream(), "
             "runs on the turn's event loop and cannot read it there. Call ainvoke() or astream() in an async "
-            "node, or call the model from a synchronous node. It could not be sent to the model."
+            "node, or call the model from a synchronous node. It could not be sent to the model.",
+            label=label, media_type=media_type, **details,
         )
     try:
         loop = current_conversation().loop
@@ -281,8 +261,9 @@ def read_file_for_model_sync(
             return reading.result(timeout=SYNC_READ_TIMEOUT_SECONDS)
         except concurrent.futures.TimeoutError as error:
             reading.cancel()
-            raise TaskFailedError(
-                f"File {name or 'file'!r} could not be read in time. It could not be sent to the model."
+            raise ModelFileError(
+                f"File {label!r} could not be read in time. It could not be sent to the model.",
+                label=label, media_type=media_type, **details,
             ) from error
     return _read_from_address(url, name=name, stored=stored, media_type=media_type)
 
@@ -308,33 +289,12 @@ def on_turn_event_loop() -> bool:
 
 
 def stored_file_at(url: str) -> Optional[StoredFile]:
-    """The stored file at an address a model request names, when the turn stored or read it there.
-
-    ADK's run request names the files of the message by their addresses, and
-    the session names the stored file behind an address only for a file it
-    stored itself; the turn knows the stored file of every address it stored
-    or read (``aion.core.a2a.file_contents``). Known by its stored file, the
-    file is the same in this turn and in the next - what a model's requests
-    showed about it holds in both (``aion.core.agent.left_out_files``). None
-    outside a turn and for an address the turn holds no stored file at.
-    """
+    """The stored reference the turn associated with this address."""
     return file_contents().stored_file_at(url)
 
 
 def stored_file_holding(content: bytes, media_type: Optional[str]) -> Optional[StoredFile]:
-    """The stored file whose bytes a model request carries, when the turn knows exactly one.
-
-    A request may carry a file's bytes rather than its address: a tool
-    returns the bytes of a file it read, an ADK event of the invocation keeps
-    its content while the session links it, a graph sends a model again the
-    blocks ``inline_files`` gave it. The turn keeps the bytes of every stored file it stored or read,
-    with its media type (``aion.core.a2a.file_contents``); bytes that lead
-    back to one of them, with the same media type, are that stored file. A
-    later turn has the file by its address, and knows it by the same stored
-    file - what a model's requests showed about it holds there too
-    (``aion.core.agent.left_out_files``). None outside a turn, and when no
-    stored file of the turn, or more than one, has these bytes.
-    """
+    """The unique stored file matching the bytes and media type in this turn."""
     found = file_contents().stored_file_with(content, media_type=media_type or "")
     return found[1] if found is not None else None
 
@@ -357,15 +317,16 @@ def _read_from_address(
     part = _stored_part(url, name, stored, media_type)
     key = content_key(part) if part is not None else f"url:{url}"
     if contents.is_removed(key):
-        raise _removed(key, label, stored)
+        raise _removed(key, label, stored, media_type)
     if _known_too_large(key, limit, stored):
-        raise _too_large(key, label, limit, stored)
+        raise _too_large(key, label, limit, stored, media_type)
     content = contents.get_by_url(url)
     if content is None and part is not None:
         content = contents.get(key)
     if content is None:
         chunks: list[bytes] = []
         size = 0
+        details, _ = _details(key, stored)
         try:
             with httpx.Client(
                     transport=file_transport.file_transport(),
@@ -376,30 +337,40 @@ def _read_from_address(
             ) as client:
                 with client.stream("GET", url) as response:
                     if response.status_code >= 400:
-                        raise TaskFailedError(
-                            f"File {label!r} could not be read: its address answered HTTP "
-                            f"{response.status_code}. It could not be sent to the model."
-                        )
+                        status = response.status_code
+                        details["status_code"] = status
+                        if status in (401, 403):
+                            raise ModelFileForbiddenError(label, media_type=media_type, **details)
+                        if status == 413:
+                            cause = ConversationFileTooLargeError(label, None, **details)
+                            raise _too_large(key, label, limit, stored, media_type, cause) from cause
+                        if status in (404, 410):
+                            cause = ConversationFileRemovedError(label, media_type, **details)
+                            raise _removed(key, label, stored, media_type, cause) from cause
+                        raise ModelFileError(f"File {label!r} could not be read (HTTP {status}).",
+                                             label=label, media_type=media_type, **details)
                     for chunk in response.iter_bytes():
                         size += len(chunk)
                         if size > limit:
                             break
                         chunks.append(chunk)
         except file_transport.AddressNotPublicError as error:
-            raise TaskFailedError(
+            raise ModelFileError(
                 f"File {label!r} could not be read: its address is not a public one, and files "
-                "are downloaded from public addresses only. It could not be sent to the model."
+                "are downloaded from public addresses only. It could not be sent to the model.",
+                label=label, media_type=media_type, **details,
             ) from error
         except httpx.HTTPError as error:
-            raise TaskFailedError(
-                f"File {label!r} could not be read: {type(error).__name__}. It could not be sent to the model."
+            raise ModelFileError(
+                f"File {label!r} could not be read: {type(error).__name__}. It could not be sent to the model.",
+                label=label, media_type=media_type, **details,
             ) from error
         if size <= limit:
             content = b"".join(chunks)
             logger.debug("Downloaded file %r (%d bytes) from %s", label, size, urlsplit(url).hostname)
             contents.put(key, content, url=url, stored=stored, media_type=media_type)
     if content is None or len(content) > limit:
-        raise _too_large(key, label, limit, stored)
+        raise _too_large(key, label, limit, stored, media_type)
     return content
 
 
@@ -425,10 +396,6 @@ class HeldDocuments:
         self._documents[mark] = (content, mime_type, name)
         return mark
 
-    def without(self, marks: Collection[str]) -> "HeldDocuments":
-        """These documents but the ones ``marks`` stand for: those a request leaves out."""
-        return HeldDocuments({mark: held for mark, held in self._documents.items() if mark not in marks})
-
     def place(self, messages: list[Any]) -> list[Any]:
         """The messages of a Chat Completions request with every mark replaced by its document.
 
@@ -436,18 +403,19 @@ class HeldDocuments:
         and its content as a data URL, in the user message its mark is in.
 
         Raises:
-            TaskFailedError: A held document's mark is in no user message, so
+            ModelFileError: A held document's mark is in no user message, so
                 the request would go out without the file.
         """
         if not self._documents:
             return messages
         placed: set[str] = set()
         result = [self._place_in(message, placed) for message in messages]
-        missing = [name or "file" for mark, (_, _, name) in self._documents.items() if mark not in placed]
-        if missing:
-            raise TaskFailedError(
-                f"File {missing[0]!r} could not be put into the model request."
-            )
+        for mark, (_, media_type, name) in self._documents.items():
+            if mark not in placed:
+                label = name or "file"
+                raise ModelFileError(
+                    f"File {label!r} could not be put into the model request.", label=label, media_type=media_type,
+                )
         return result
 
     def _place_in(self, message: Any, placed: set[str]) -> Any:

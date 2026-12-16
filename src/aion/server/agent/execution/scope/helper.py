@@ -93,7 +93,7 @@ def set_distribution(distribution: 'DistributionExtensionV1') -> AgentExecutionS
 def set_traceability(traceability: 'TraceabilityExtensionV1') -> AgentExecutionScope:
     """Populate tracing data from TraceabilityExtensionV1.
 
-    Extracts and stores traceparent and baggage from the traceability extension
+    Extracts and stores traceparent, tracestate and baggage from the traceability extension
     into the current scope's inbound trace data.
 
     Args:
@@ -110,6 +110,7 @@ def set_traceability(traceability: 'TraceabilityExtensionV1') -> AgentExecutionS
         raise RuntimeError("No scope is currently set. Use set_execution_scope() first.")
 
     scope.inbound.trace.traceparent = traceability.traceparent
+    scope.inbound.trace.tracestate = traceability.tracestate_header
     scope.inbound.trace.baggage = traceability.baggage or {}
 
     return scope

@@ -50253,6 +50253,25 @@ function newGuestSessionHint(reason, note) {
   return formatHint(reason, [command], note);
 }
 
+// src/lib/usageError.ts
+var CliUsageError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "CliUsageError";
+  }
+};
+function usageError(reason, helpCommand) {
+  return new CliUsageError(formatHint(`${reason.replace(/\.$/, "")}. See the usage with`, [helpCommand]));
+}
+function readArguments(helpCommand, read) {
+  try {
+    return read();
+  } catch (error) {
+    if (error instanceof CliUsageError) throw error;
+    throw usageError(error instanceof Error ? error.message : String(error), helpCommand);
+  }
+}
+
 // package.json
 var package_default = {
   name: "@terminal-research/aion",
@@ -50376,7 +50395,7 @@ Options:
       --header <key=value>       Repeatable custom HTTP header for the explicit --url endpoint
       --push-notifications       Enable the local push notification receiver
       --push-receiver <url>      Push notification receiver URL
-      --help                     Show this help text
+  -h, --help                     Show this help text
       --version                  Print the package version
 
 Composer controls:
@@ -50430,11 +50449,23 @@ Push notifications:
       --push-notifications       Include local push notification configuration
       --push-receiver <url>      Push notification receiver URL
 
+Help:
+  -h, --help                     Show this help text
+
 Output:
   message mode writes rendered agent output to stdout and diagnostics to stderr.
-  a2a mode writes raw A2A JSON to stdout. Streaming a2a mode writes JSONL events.
+  a2a mode writes the A2A SendMessageResponse JSON to stdout, one line; streaming
+  a2a mode writes one A2A StreamResponse JSON line per event.
   If streaming is requested but unsupported, aio falls back to send-message and
   writes a notice to stderr.
+
+Exit codes:
+  0  The task completed, or the agent answered with a message
+  1  The task failed, was rejected or canceled, or ended before a final state, as when
+     the connection breaks; message mode names the task and its state on stderr.
+     Also when aio cannot run, as when it cannot reach the agent
+  2  Wrong arguments
+  3  The task waits for an answer or a sign-in (input-required, auth-required)
 
 Examples:
   aio run --agent @team-agent "Summarize the latest status"
@@ -50532,6 +50563,33 @@ function readEnvironmentFlag(argv, index) {
     ...hasOrigin ? { controlPlaneOrigin: getControlPlaneApiBaseUrl(environmentId, candidate) } : {}
   };
 }
+var VALUE_OPTIONS = [
+  "--url",
+  "--host",
+  "-u",
+  "--agent-id",
+  "--agent",
+  "--token",
+  "--header",
+  "--push-receiver",
+  "--request-mode",
+  "--response-mode",
+  "--file",
+  "--env"
+];
+function isHelpFlag(arg) {
+  return arg === "--help" || arg === "-h";
+}
+function requestedInfo(argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--") return void 0;
+    if (isHelpFlag(arg)) return "help";
+    if (arg === "--version") return "version";
+    if (VALUE_OPTIONS.includes(arg)) index += 1;
+  }
+  return void 0;
+}
 function parseArgs(argv) {
   let environment = {};
   let url;
@@ -50580,12 +50638,6 @@ function parseArgs(argv) {
         pushReceiver = requireValue(argv, index, arg);
         index += 1;
         break;
-      case "--help":
-        printHelp();
-        process.exit(0);
-      case "--version":
-        printVersion();
-        process.exit(0);
       default:
         throw new Error(`Unknown argument '${arg}'`);
     }
@@ -50674,12 +50726,6 @@ function parseRunArgs(argv) {
         files.push(requireValue(argv, index, arg));
         index += 1;
         break;
-      case "--help":
-        printRunHelp();
-        process.exit(0);
-      case "--version":
-        printVersion();
-        process.exit(0);
       case "--":
         messageArgs.push(...argv.slice(index + 1));
         index = argv.length;
@@ -50711,21 +50757,41 @@ function parseRunArgs(argv) {
     ...messageArgs.length > 0 ? { message: messageArgs.join(" ") } : {}
   };
 }
+function helpCommandFor(argv) {
+  switch (argv[0]) {
+    case "run":
+      return shellCommand("aio run --help", "aion chat run --help");
+    case "login":
+      return shellCommand("aio login --help", "aion chat login --help");
+    case "workspace":
+      return shellCommand("aio workspace --help", "aion workspace --help");
+    case "chat":
+      return shellCommand("aio chat --help", "aion chat --help");
+    default:
+      return shellCommand("aio --help", "aion chat --help");
+  }
+}
 function parseCliArgs(argv) {
+  return readArguments(helpCommandFor(argv), () => parseCommand(argv));
+}
+function parseCommand(argv) {
   if (argv[0] === "files") return { kind: "files", args: argv.slice(1) };
   if (argv[0] === "skills") return { kind: "skills", args: argv.slice(1) };
+  if (argv.length === 0 || argv[0] === "help") {
+    return { kind: "help" };
+  }
   if (argv[0] === "workspace") {
     if (argv.length === 1) return { kind: "workspace" };
-    if (argv.length === 2 && ["-h", "--help"].includes(argv[1])) return { kind: "help" };
+    if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     const selector = argv[1].trim();
-    if (argv.length !== 2 || !selector || selector.startsWith("-")) {
+    if (argv.length === 2 && selector.startsWith("-")) {
+      throw new Error(`Unknown argument '${selector}'`);
+    }
+    if (argv.length !== 2 || !selector) {
       const workspace = shellCommand("aio workspace", "aion workspace");
-      throw new Error(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
+      throw new CliUsageError(formatHint(`${workspace} takes one name or UUID. Quote a name that contains spaces`, [`${workspace} "My Workspace"`]));
     }
     return { kind: "workspace", selector };
-  }
-  if (argv.length === 0 || argv[0] === "--help") {
-    return { kind: "help" };
   }
   const normalized = [];
   for (let index = 0; index < argv.length; index++) {
@@ -50737,31 +50803,42 @@ function parseCliArgs(argv) {
     if (arg.startsWith("--env=")) normalized.push("--env", arg.slice(6));
     else {
       normalized.push(arg);
-      if (["--url", "--host", "-u", "--agent-id", "--agent", "--token", "--header", "--push-receiver", "--request-mode", "--response-mode", "--file", "--env"].includes(arg) && index + 1 < argv.length) {
+      if (VALUE_OPTIONS.includes(arg) && index + 1 < argv.length) {
         normalized.push(argv[++index]);
       }
     }
   }
   argv = normalized;
   if (argv[0] === "run") {
+    const runArgs = argv.slice(1);
+    const info2 = requestedInfo(runArgs);
+    if (info2 === "help") return { kind: "help", command: "run" };
+    if (info2 === "version") return { kind: "version" };
     return {
       kind: "run",
-      options: parseRunArgs(argv.slice(1))
+      options: parseRunArgs(runArgs)
     };
   }
   if (argv[0] === "login") {
+    if (argv.slice(1).some(isHelpFlag)) return { kind: "help" };
     if (argv.length > 1) {
-      throw new Error("The login command does not accept arguments.");
+      throw new Error(`${shellCommand("aio login", "aion chat login")} takes no arguments`);
     }
     return { kind: "login" };
+  }
+  if ((argv[0] === "environment" || argv[0] === "env") && argv.slice(1).some(isHelpFlag)) {
+    return { kind: "help" };
   }
   const environmentCommand = parseEnvironmentCommand(argv);
   if (environmentCommand) {
     return environmentCommand;
   }
+  const chatArgs = argv[0] === "chat" ? argv.slice(1) : argv;
+  const info = requestedInfo(chatArgs);
+  if (info) return { kind: info };
   return {
     kind: "chat",
-    options: parseArgs(argv[0] === "chat" ? argv.slice(1) : argv)
+    options: parseArgs(chatArgs)
   };
 }
 
@@ -61370,6 +61447,28 @@ function toProtocolJsonValue(value) {
   }
   return void 0;
 }
+function toSendMessageResponseJson(response) {
+  return SendMessageResponse.toJSON({
+    payload: isMessage(response) ? { $case: "message", value: response } : { $case: "task", value: response }
+  });
+}
+function toStreamResponseJson(response) {
+  if (isStreamResponse(response)) {
+    return StreamResponse.toJSON(response);
+  }
+  if (isMessage(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "message", value: response } });
+  }
+  if (isTask(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "task", value: response } });
+  }
+  if (isTaskStatusUpdateEvent(response)) {
+    return StreamResponse.toJSON({ payload: { $case: "statusUpdate", value: response } });
+  }
+  return StreamResponse.toJSON({
+    payload: { $case: "artifactUpdate", value: response }
+  });
+}
 function toPlainValue(value) {
   const protocolJson = toProtocolJsonValue(value);
   if (protocolJson !== void 0) {
@@ -64073,6 +64172,50 @@ async function runUpdateInstall(command, cwd2 = process.cwd()) {
   });
 }
 
+// src/lib/exitCodes.ts
+var RUN_EXIT_SUCCESS = 0;
+var RUN_EXIT_FAILURE = 1;
+var RUN_EXIT_USAGE = 2;
+var RUN_EXIT_WAITING = 3;
+var SUCCESS_STATES = /* @__PURE__ */ new Set(["completed"]);
+var FAILURE_STATES = /* @__PURE__ */ new Set(["failed", "rejected", "canceled"]);
+var WAITING_STATES = /* @__PURE__ */ new Set(["input-required", "auth-required"]);
+function stateName(state) {
+  return taskStateLabel(state).toLowerCase().replace(/_/g, "-");
+}
+function runExitCode(outcome) {
+  if (outcome.kind === "message") {
+    return RUN_EXIT_SUCCESS;
+  }
+  if (outcome.kind === "none") {
+    return RUN_EXIT_FAILURE;
+  }
+  const state = stateName(outcome.state);
+  if (SUCCESS_STATES.has(state)) {
+    return RUN_EXIT_SUCCESS;
+  }
+  if (WAITING_STATES.has(state)) {
+    return RUN_EXIT_WAITING;
+  }
+  return RUN_EXIT_FAILURE;
+}
+function runOutcomeNotice(outcome) {
+  if (outcome.kind === "message") {
+    return void 0;
+  }
+  if (outcome.kind === "none") {
+    return "The response ended before the agent answered.";
+  }
+  const state = stateName(outcome.state);
+  if (SUCCESS_STATES.has(state) || WAITING_STATES.has(state)) {
+    return void 0;
+  }
+  if (FAILURE_STATES.has(state)) {
+    return `Task ${outcome.taskId} ended ${state}.`;
+  }
+  return `Task ${outcome.taskId} ended before a final state (${state}).`;
+}
+
 // src/lib/headlessRun.ts
 var NO_AGENT_MESSAGE_NOTICE2 = "Task completed with no agent message.";
 function writeLine(stream, line) {
@@ -64331,8 +64474,23 @@ function writeMessageOutput(state, responseMode, stdout, stderr) {
     writeLine(stderr, NO_AGENT_MESSAGE_NOTICE2);
   }
 }
-function writeRawPayload(stream, payload) {
-  writeLine(stream, JSON.stringify(payload));
+function observeOutcome(outcome, event) {
+  if (isMessage(event)) {
+    return outcome.kind === "task" ? outcome : { kind: "message" };
+  }
+  if (isTask(event)) {
+    return { kind: "task", taskId: event.id, state: event.status?.state };
+  }
+  if (isTaskStatusUpdateEvent(event)) {
+    return { kind: "task", taskId: event.taskId, state: event.status?.state };
+  }
+  if (isTaskArtifactUpdateEvent(event) && outcome.kind !== "task") {
+    return { kind: "task", taskId: event.taskId, state: void 0 };
+  }
+  return outcome;
+}
+function writeProtocolJson(stream, json2) {
+  writeLine(stream, JSON.stringify(json2));
 }
 async function sendSingleMessage({
   clientState,
@@ -64342,9 +64500,10 @@ async function sendSingleMessage({
   stderr
 }) {
   const response = await clientState.client.sendMessage(params);
+  const outcome = observeOutcome({ kind: "none" }, response);
   if (responseMode === "a2a-protocol") {
-    writeRawPayload(stdout, response);
-    return;
+    writeProtocolJson(stdout, toSendMessageResponseJson(response));
+    return outcome;
   }
   const state = createMessageOutputState(params.message?.messageId);
   if (isMessage(response)) {
@@ -64353,6 +64512,7 @@ async function sendSingleMessage({
     handleMessageOutputTask(state, response);
   }
   writeMessageOutput(state, responseMode, stdout, stderr);
+  return outcome;
 }
 async function sendStreamingMessage({
   clientState,
@@ -64362,12 +64522,16 @@ async function sendStreamingMessage({
   stderr
 }) {
   const state = createMessageOutputState(params.message?.messageId);
+  let outcome = { kind: "none" };
   for await (const streamResponse of clientState.client.sendMessageStream(params)) {
+    const event = unwrapStreamResponse(streamResponse);
+    if (event) {
+      outcome = observeOutcome(outcome, event);
+    }
     if (responseMode === "a2a-protocol") {
-      writeRawPayload(stdout, streamResponse);
+      writeProtocolJson(stdout, toStreamResponseJson(streamResponse));
       continue;
     }
-    const event = unwrapStreamResponse(streamResponse);
     if (!event) {
       continue;
     }
@@ -64384,6 +64548,14 @@ async function sendStreamingMessage({
   if (responseMode !== "a2a-protocol") {
     writeMessageOutput(state, responseMode, stdout, stderr);
   }
+  return outcome;
+}
+function finishRun(outcome, responseMode, stderr) {
+  const notice = responseMode === "a2a-protocol" ? void 0 : runOutcomeNotice(outcome);
+  if (notice) {
+    writeLine(stderr, notice);
+  }
+  return runExitCode(outcome);
 }
 function canStream(agentCard) {
   return Boolean(agentCard.capabilities?.streaming);
@@ -64488,22 +64660,24 @@ async function runHeadless(options2, dependencies = {}) {
       pushConfig
     );
     if (options2.requestMode === "streaming-message" && canStream(clientState.agentCard)) {
-      await sendStreamingMessage({
+      const outcome2 = await sendStreamingMessage({
         clientState,
         params,
         responseMode: options2.responseMode,
         stdout,
         stderr
       });
+      const exitCode2 = finishRun(outcome2, options2.responseMode, stderr);
       logger.info("headless.run.completed", {
         environmentId: selectedEnvironment,
         selectedAgentKey: selectedAgent.agentKey,
         selectedAgentId: selectedAgent.agentId,
         selectedAgentHandle: selectedAgent.agentHandle,
         requestMode: options2.requestMode,
-        responseMode: options2.responseMode
+        responseMode: options2.responseMode,
+        exitCode: exitCode2
       });
-      return 0;
+      return exitCode2;
     }
     if (options2.requestMode === "streaming-message") {
       writeLine(
@@ -64511,22 +64685,24 @@ async function runHeadless(options2, dependencies = {}) {
         "Request mode fallback: agent does not support streaming, using Send message."
       );
     }
-    await sendSingleMessage({
+    const outcome = await sendSingleMessage({
       clientState,
       params,
       responseMode: options2.responseMode,
       stdout,
       stderr
     });
+    const exitCode = finishRun(outcome, options2.responseMode, stderr);
     logger.info("headless.run.completed", {
       environmentId: selectedEnvironment,
       selectedAgentKey: selectedAgent.agentKey,
       selectedAgentId: selectedAgent.agentId,
       selectedAgentHandle: selectedAgent.agentHandle,
       requestMode: options2.requestMode,
-      responseMode: options2.responseMode
+      responseMode: options2.responseMode,
+      exitCode
     });
-    return 0;
+    return exitCode;
   } catch (error) {
     logger.error("headless.run.failed", { error });
     throw error;
@@ -65677,26 +65853,30 @@ async function chooseHosts(local, yes) {
 }
 async function runSkills(argv) {
   const [action, ...rest] = argv;
-  if (!action || action === "--help" || rest.includes("--help") || rest.includes("-h")) {
+  if (!action || [action, ...rest].some((arg) => arg === "--help" || arg === "-h")) {
     console.log(help);
     return;
   }
-  if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
-  const { values, positionals } = parseArgs2({ args: rest, allowPositionals: true, options: {
-    agent: { type: "string", short: "a", multiple: true },
-    global: { type: "boolean", short: "g" },
-    yes: { type: "boolean", short: "y" },
-    copy: { type: "boolean" },
-    force: { type: "boolean" },
-    release: { type: "string" }
-  } });
-  const selector = positionals[0]?.trim();
-  if (selector === "") throw new Error("The skill name or ID cannot be blank.");
-  if (positionals.length > 1 || action === "install" && selector === void 0) throw new Error(help);
-  const releaseId = values.release?.toLowerCase();
-  if (releaseId !== void 0 && (action !== "install" || !uuid.test(releaseId))) throw new Error("--release requires install and a release UUID.");
+  const skills = shellCommand("aio skills", "aion skills");
+  const { values, selector, releaseId, requested } = readArguments(`${skills} --help`, () => {
+    if (action !== "install" && action !== "update") throw new Error("Choose skills install or skills update.");
+    const { values: values2, positionals } = parseArgs2({ args: rest, allowPositionals: true, options: {
+      agent: { type: "string", short: "a", multiple: true },
+      global: { type: "boolean", short: "g" },
+      yes: { type: "boolean", short: "y" },
+      copy: { type: "boolean" },
+      force: { type: "boolean" },
+      release: { type: "string" }
+    } });
+    const selector2 = positionals[0]?.trim();
+    if (selector2 === "") throw new Error("The skill name or ID cannot be blank.");
+    if (positionals.length > 1) throw new Error(`${skills} ${action} takes one skill name or ID.`);
+    if (action === "install" && selector2 === void 0) throw new Error(`${skills} install needs a skill name or ID.`);
+    const releaseId2 = values2.release?.toLowerCase();
+    if (releaseId2 !== void 0 && (action !== "install" || !uuid.test(releaseId2))) throw new Error("--release requires install and a release UUID.");
+    return { values: values2, selector: selector2, releaseId: releaseId2, requested: parseHosts(values2.agent || []) };
+  });
   const local = new Installations(!!values.global);
-  const requested = parseHosts(values.agent || []);
   const yes = !!values.yes;
   const catalog = await connectCatalog();
   await local.run(async (registry) => {
@@ -67122,13 +67302,13 @@ function destinationName(path8, override) {
   }
   return name;
 }
-function uploadMediaType(path8, override) {
-  if (override !== void 0) {
-    if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
-      throw new Error("--media-type requires a MIME type such as application/json.");
-    }
-    return override.toLowerCase();
+function checkMediaType(override) {
+  if (override !== void 0 && !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
+    throw new Error("--media-type requires a MIME type such as application/json.");
   }
+}
+function uploadMediaType(path8, override) {
+  if (override !== void 0) return override.toLowerCase();
   const inferred = src_default2.getType(extname2(path8).slice(1));
   if (inferred) return inferred;
   console.warn(`No recognized extension in ${JSON.stringify(basename3(path8))}. Using application/octet-stream. Use --media-type to specify the type.`);
@@ -67143,31 +67323,37 @@ async function runFiles(argv, pick = process.stdin.isTTY && process.stderr.isTTY
   const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
   const [action, ...rest] = argv;
   if (!action || action === "--help" || action === "-h") return uploadHelp(command);
-  if (action !== "upload") throw new Error(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
-  const { values, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
-    "file-name": { type: "string" },
-    "media-type": { type: "string" },
-    "keep-both": { type: "boolean" },
-    replace: { type: "string" },
-    tag: { type: "string", multiple: true },
-    "agent-identity-id": { type: "string" },
-    ttl: { type: "string" },
-    "expires-at": { type: "string" },
-    "operation-id": { type: "string" },
-    json: { type: "boolean" },
-    help: { type: "boolean", short: "h" }
-  } });
-  if (values.help) return uploadHelp(command);
-  if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
-  const [path8] = positionals;
-  const agentId = values["agent-identity-id"];
-  const operationId = values["operation-id"] ?? randomUUID8();
-  if (values["keep-both"] && values.replace !== void 0) throw new Error("Choose either --keep-both or --replace FILE_ID.");
-  if (values.replace !== void 0 && !uuidPattern.test(values.replace)) throw new Error("--replace requires a file UUID.");
-  if (agentId !== void 0 && !uuidPattern.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
-  if (!uuidPattern.test(operationId)) throw new Error("--operation-id requires a UUID.");
-  const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
-  const name = destinationName(path8, values["file-name"]);
+  if (action !== "upload") throw new CliUsageError(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
+  const upload = readArguments(`${command} files upload --help`, () => {
+    const { values: values2, positionals } = parseArgs3({ args: rest, allowPositionals: true, options: {
+      "file-name": { type: "string" },
+      "media-type": { type: "string" },
+      "keep-both": { type: "boolean" },
+      replace: { type: "string" },
+      tag: { type: "string", multiple: true },
+      "agent-identity-id": { type: "string" },
+      ttl: { type: "string" },
+      "expires-at": { type: "string" },
+      "operation-id": { type: "string" },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" }
+    } });
+    if (values2.help) return void 0;
+    if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
+    const [path9] = positionals;
+    const agentId2 = values2["agent-identity-id"];
+    const operationId2 = values2["operation-id"] ?? randomUUID8();
+    if (values2["keep-both"] && values2.replace !== void 0) throw new Error("Choose either --keep-both or --replace FILE_ID.");
+    if (values2.replace !== void 0 && !uuidPattern.test(values2.replace)) throw new Error("--replace requires a file UUID.");
+    if (agentId2 !== void 0 && !uuidPattern.test(agentId2)) throw new Error("--agent-identity-id requires a UUID.");
+    if (!uuidPattern.test(operationId2)) throw new Error("--operation-id requires a UUID.");
+    const expiresAt2 = retentionDeadline(values2.ttl, values2["expires-at"]);
+    const name2 = destinationName(path9, values2["file-name"]);
+    checkMediaType(values2["media-type"]);
+    return { values: values2, path: path9, agentId: agentId2, operationId: operationId2, expiresAt: expiresAt2, name: name2 };
+  });
+  if (!upload) return uploadHelp(command);
+  const { values, path: path8, agentId, operationId, expiresAt, name } = upload;
   if (!(await stat2(path8)).isFile()) throw new Error("PATH must be a regular file.");
   const file = await openAsBlob(path8, { type: uploadMediaType(path8, values["media-type"]) });
   const { settings } = loadChatSettings();
@@ -67373,7 +67559,10 @@ async function runHeadlessCommand(options2) {
   const shouldReadStdin = options2.readMessageFromStdin || !options2.message && !process.stdin.isTTY;
   const message = shouldReadStdin ? await readStdin() : options2.message;
   if (!message?.trim()) {
-    throw new Error("Missing message for run command.");
+    throw usageError(
+      "Missing message for run command",
+      shellCommand("aio run --help", "aion chat run --help")
+    );
   }
   process.exitCode = await runHeadless({
     ...options2,
@@ -67381,10 +67570,8 @@ async function runHeadlessCommand(options2) {
   });
 }
 async function main() {
-  let parsedCommand;
   try {
     const command = parseCliArgs(process.argv.slice(2));
-    parsedCommand = command;
     if (command.kind === "files") {
       console.log(await runFiles(command.args));
       return;
@@ -67394,7 +67581,12 @@ async function main() {
       return;
     }
     if (command.kind === "help") {
-      printHelp();
+      if (command.command === "run") printRunHelp();
+      else printHelp();
+      return;
+    }
+    if (command.kind === "version") {
+      printVersion();
       return;
     }
     if (command.kind === "login") {
@@ -67434,10 +67626,7 @@ async function main() {
 
 `
     );
-    if (!parsedCommand) {
-      printHelp();
-    }
-    process.exit(1);
+    process.exit(error instanceof CliUsageError ? RUN_EXIT_USAGE : RUN_EXIT_FAILURE);
   }
 }
 void main();

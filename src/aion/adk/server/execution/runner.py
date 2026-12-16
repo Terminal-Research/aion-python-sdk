@@ -38,7 +38,7 @@ from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.tasks.turns import check_turn_holds_context
 from google.adk.agents import BaseAgent
 from google.adk.agents.callback_context import CallbackContext
-from google.adk.agents.run_config import RunConfig, StreamingMode
+from google.adk.agents.run_config import RunConfig, StreamingMode, ToolThreadPoolConfig
 from google.adk.apps import App, ResumabilityConfig
 from google.adk.artifacts import BaseArtifactService
 from google.adk.events import Event
@@ -72,15 +72,32 @@ id."""
 RUN_CONFIG = RunConfig(
     response_modalities=["TEXT"],
     streaming_mode=StreamingMode.SSE,
+    tool_thread_pool_config=ToolThreadPoolConfig(),
 )
-"""How every invocation of a streaming agent runs: text out, streamed as the model produces it."""
+"""How every invocation of a streaming agent runs: text out, streamed as the
+model produces it, synchronous tools in ADK's tool thread pool.
+
+A synchronous function tool would otherwise run on the server's event loop
+and stop every other conversation of the process until it returns. ADK runs
+it in a thread pool of its own instead - one per event loop, four threads,
+``ToolThreadPoolConfig``'s default - from google-adk 2.11, the first version
+that reads this setting outside live streaming; on earlier versions such a
+tool still runs on the event loop. Only the tool's function goes to the pool
+(and, from google-adk 2.12, the synchronous nodes a ``NodeTool`` runs):
+asynchronous tools, and every other kind of tool, stay on the loop. The
+synchronous tools of one model response then run at the same time, each in
+its thread, so a synchronous tool must be thread-safe, and it has no running
+event loop (``asyncio.get_running_loop()`` raises). Its ``emit_*`` calls
+reach the client while it runs (``ADKEventQueue``)."""
 
 WHOLE_RUN_CONFIG = RunConfig(
     response_modalities=["TEXT"],
     streaming_mode=StreamingMode.NONE,
+    tool_thread_pool_config=ToolThreadPoolConfig(),
 )
 """How every invocation of an agent that does not stream runs
-(``capabilities.streaming: false``): text out, each model response whole."""
+(``capabilities.streaming: false``): text out, each model response whole,
+synchronous tools in ADK's tool thread pool, as in ``RUN_CONFIG``."""
 
 
 def run_config(*, streaming: bool) -> RunConfig:

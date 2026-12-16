@@ -17,6 +17,8 @@ from aion.server.agent.adapters import (
 )
 from a2a.server.owner_resolver import OwnerResolver, resolve_user_scope
 from aion.server.agent.card import AionAgentCard
+from aion.server.constants import build_agent_path
+from aion.server.settings import app_settings
 from aion.core.config.models import AgentConfig
 from aion.core.logging.base import AionLogger
 from typing import Any, Optional, TYPE_CHECKING
@@ -170,13 +172,24 @@ class AionAgent:
     def card(self) -> Any:
         """Agent card with capabilities and metadata.
 
-        Lazy-loaded on first access.
+        Lazy-loaded on first access. Its interfaces carry the agent's address
+        behind the proxy whose public address ``AION_PUBLIC_URL`` gives, or,
+        without it, the address the server listens on, which reaches the agent
+        only from the same machine.
         """
         if self._card is None:
             self._card = AionAgentCard.from_config(
                 config=self._config,
-                base_url=f"http://{self.host}:{self.port}")
+                base_url=self.card_url)
         return self._card
+
+    @property
+    def card_url(self) -> str:
+        """The address the agent card gives clients for the agent's requests."""
+        public_url = app_settings.public_url
+        if public_url:
+            return public_url + build_agent_path(self._id)
+        return f"http://{self.host}:{self.port}"
 
     @property
     def metadata(self) -> AgentMetadata:
