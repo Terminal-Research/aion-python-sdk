@@ -30,9 +30,10 @@ aio login
 aio chat
 ```
 
-Type `@` to choose an agent, and `/` for commands such as `/workspace` and
-`/clear`. Up and Down recall the messages and commands you sent before, in any
-chat.
+Type `@` to choose an agent, `#` to
+[attach a file](https://docs.aion.to/tools/aion-chat#attach-a-file), and `/` for
+commands such as `/workspace` and `/clear`. Up and Down recall the messages and
+commands you sent before, in any chat.
 
 ```bash
 aio workspace                      # list workspaces and show the active login

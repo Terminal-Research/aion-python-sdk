@@ -120,6 +120,10 @@
 * **files:** retain the conversation media type in model file errors
 * **server:** verify the tokens of a new Aion signing key without a restart: a request whose key is not loaded waits for a fresh fetch of the key set and is verified with it, and a key Aion no longer publishes stops verifying. Only a token that could be valid - a `kid` in thumbprint form, this server's `iss` and `aud`, an `exp` that has not passed - causes a fetch, at most one every 5 seconds. After Aion changed its key, every request was refused with `401` "the bearer token is signed with an unknown key" until the server restarted
 
+### Documentation
+
+* **cli:** name every command that needs Node.js 22 in the README's prerequisites: `aion chat`, `aion workspace`, `aion files` and `aion skills`; it named `aion chat` only
+
 ### Code Refactoring
 
 * **proxy:** run the proxy's logging and Swagger middlewares as plain ASGI, which takes about 0.4 ms off each proxied request and passes large bodies through faster
