@@ -132,3 +132,121 @@ async def test_missing_daemon_identity_is_raised_through_langchain_mcp() -> None
                 jwt_manager=FakeAsyncTokenManager(),
                 base_url=base_url,
             )
+
+
+async def test_mcp2_concurrent_invocations_use_their_own_credentials_and_trace(monkeypatch):
+    """Exercise the actual FastMCP transport, with only HTTP responses simulated."""
+    import json
+    from contextvars import ContextVar
+
+    import httpx2
+    from opentelemetry import baggage, context
+    from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+    from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
+    from aion.core.runtime.context import AionRuntimeContext, AionRuntimeContextRegistry, ForwardedAttribution
+
+    caller = ContextVar("current", default="startup")
+    parents = {key: f"00-{index:032x}-{index:016x}-01" for index, key in enumerate(("a", "b"), 1)}
+    calls = {}
+    maintenance = []
+
+    class Tokens:
+        async def get_token(self):
+            return "token-" + caller.get()
+
+    def runtime():
+        return AionRuntimeContext(callback_attribution=ForwardedAttribution("usage-" + caller.get()))
+
+    async def respond(_, request):
+        if request.method != "POST":
+            maintenance.append(request.headers)
+            return httpx2.Response(405)
+        data = json.loads(request.content)
+        params = data.get("params") or {}
+        method = data["method"]
+        if method == "server/discover":
+            return httpx2.Response(404)
+        if method == "initialize":
+            result = {"protocolVersion": params["protocolVersion"], "capabilities": {"tools": {}},
+                      "serverInfo": {"name": "test", "version": "1"}}
+        elif method.startswith("notifications/"):
+            return httpx2.Response(202)
+        elif method == "tools/list":
+            result = {"tools": [{"name": "echo", "description": "Echo",
+                                 "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}
+        else:
+            assert method == "tools/call"
+            calls[params["arguments"]["text"]] = (request.headers, params["_meta"])
+            await asyncio.sleep(0)
+            result = {"content": [{"type": "text", "text": "ok"}]}
+        headers = {"mcp-session-id": "test-session"} if method == "initialize" else {}
+        return httpx2.Response(200, headers=headers, json={"jsonrpc": "2.0", "id": data["id"], "result": result})
+
+    monkeypatch.setattr(AionRuntimeContextRegistry, "get_current_context", runtime)
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+    tool, = await load_aion_mcp_tools(
+        capability_references=[CapabilityReference.global_mcp()], jwt_manager=Tokens(), base_url="https://api.test",
+    )
+
+    async def invoke(key):
+        caller.set(key)
+        trace = TraceContextTextMapPropagator().extract({"traceparent": parents[key], "tracestate": f"vendor={key}"})
+        token = context.attach(baggage.set_baggage("private", "omitted", context=trace))
+        try:
+            await tool.ainvoke({"text": key})
+        finally:
+            context.detach(token)
+
+    await asyncio.gather(invoke("a"), invoke("b"))
+    assert maintenance
+    for headers in maintenance:
+        assert AION_USAGE_ATTRIBUTION_HEADER not in headers and "traceparent" not in headers
+    for key, parent in parents.items():
+        headers, meta = calls[key]
+        assert headers["authorization"] == f"Bearer token-{key}"
+        assert headers[AION_USAGE_ATTRIBUTION_HEADER] == f"usage-{key}"
+        assert headers["traceparent"] == meta["traceparent"] == parent
+        assert headers["tracestate"] == meta["tracestate"] == f"vendor={key}"
+        assert "baggage" not in headers and "baggage" not in meta
+
+
+async def test_mcp2_invocation_resumption_preserves_caller(monkeypatch):
+    import json
+    import httpx2
+    from mcp import ClientSession, types
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared.message import ClientMessageMetadata
+
+    from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
+    from aion.core.runtime.context import AionRuntimeContext, AionRuntimeContextRegistry, ForwardedAttribution
+    from aion.mcp import aion_mcp_endpoint
+
+    seen = []
+
+    async def respond(_, request):
+        if request.method == "GET":
+            seen.append(request.headers)
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                                   text='event: message\ndata: {"jsonrpc":"2.0","id":9,"result":{}}\n\n')
+        data = json.loads(request.content)
+        if data["method"] == "notifications/initialized":
+            return httpx2.Response(202)
+        result = {"protocolVersion": data["params"]["protocolVersion"], "capabilities": {},
+                  "serverInfo": {"name": "test", "version": "1"}}
+        return httpx2.Response(200, json={"jsonrpc": "2.0", "id": data["id"], "result": result})
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", respond)
+    endpoint = await aion_mcp_endpoint(jwt_manager=FakeAsyncTokenManager(), base_url="https://api.test")
+    async with (
+        endpoint.http_client_factory() as client,
+        streamable_http_client(endpoint.url, http_client=client) as (reader, writer),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        current = AionRuntimeContext(callback_attribution=ForwardedAttribution("resuming"))
+        monkeypatch.setattr(AionRuntimeContextRegistry, "get_current_context", lambda: current)
+        await session.send_request(types.PingRequest(), types.EmptyResult,
+                                   metadata=ClientMessageMetadata(resumption_token="evt"))
+    assert seen[0]["last-event-id"] == "evt"
+    assert seen[0][AION_USAGE_ATTRIBUTION_HEADER] == "resuming"

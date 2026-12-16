@@ -1,6 +1,6 @@
-"""Forward request-local usage carriers with the normal service credentials."""
+"""Propagate request-local attribution and trace context on Aion callbacks."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, MutableMapping
 
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
 from aion.core.exceptions import AionAuthenticationError
@@ -26,6 +26,7 @@ def callback_headers(
     *,
     usage_attribution: str | None = None,
     context: AionRuntimeContext | None = None,
+    include_trace: bool = False,
 ) -> dict[str, str]:
     """Forward an opaque carrier without deriving attribution from a caller.
 
@@ -37,6 +38,7 @@ def callback_headers(
         existing: Transport inputs; duplicate usage carriers are rejected.
         usage_attribution: Explicit opaque carrier, which must match this request.
         context: Explicit runtime context, otherwise the current request's scope.
+        include_trace: Continue the trace on model service and MCP gateway requests.
 
     Returns:
         Headers containing the carrier when present and unrelated fields intact.
@@ -73,4 +75,106 @@ def callback_headers(
         attribution = explicit
     if attribution is not None:
         headers[AION_USAGE_ATTRIBUTION_HEADER] = attribution.carrier
+    if include_trace:
+        inject_trace_context(headers, runtime)
     return headers
+
+
+def apply_callback_headers(
+    headers, *, same_origin: bool, resolved: Mapping[str, str] | None = None,
+    default_usage: str | None = None,
+) -> None:
+    """Validate callback fields on the outgoing request, preserving unrelated HTTP fields.
+
+    Args:
+        headers: Case-insensitive HTTP headers with duplicate values available.
+        same_origin: Whether the destination belongs to the configured service.
+        resolved: Credentials and invocation headers captured in the sender's task.
+        default_usage: A carrier from fixed client defaults, valid only when confirmed by this turn.
+    """
+    headers.pop(_RETIRED_CALLER, None)
+    if not same_origin:
+        for key in ("Authorization", _SELECTOR, AION_USAGE_ATTRIBUTION_HEADER, "traceparent", "tracestate", "baggage"):
+            headers.pop(key, None)
+        return
+    reject_callback_selector(headers.get(_SELECTOR))
+    carriers = headers.get_list(AION_USAGE_ATTRIBUTION_HEADER)
+    if resolved is None:
+        resolved = callback_headers(include_trace=True)
+    usage = resolved.get(AION_USAGE_ATTRIBUTION_HEADER)
+    if carriers:
+        # Never consult ambient state from a transport worker. Only the
+        # supplied invocation and genuinely per-request overrides count.
+        if default_usage is not None and default_usage in carriers and usage != default_usage:
+            raise AionAuthenticationError("Callback attribution conflicts with the current request.")
+        callback_headers(
+            [(AION_USAGE_ATTRIBUTION_HEADER, value) for value in carriers],
+            context=AionRuntimeContext(callback_attribution=ForwardedAttribution(usage) if usage else None),
+        )
+    explicit = valid_trace_context(headers)
+    headers.pop("traceparent", None)
+    headers.pop("tracestate", None)
+    headers.update(resolved)
+    if explicit:
+        headers.pop("tracestate", None)
+        headers.update(explicit)
+
+
+def valid_trace_context(fields: Mapping) -> dict[str, str]:
+    """Return a validated W3C parent and only its associated trace state.
+
+    Args:
+        fields: Lowercase HTTP fields or MCP metadata.
+    """
+    parent = fields.get("traceparent")
+    if not isinstance(parent, str) or not parent:
+        return {}
+    try:
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+    except ImportError:
+        return {}
+    data = {"traceparent": parent}
+    state = fields.get("tracestate")
+    if isinstance(state, str) and state:
+        data["tracestate"] = state
+    propagator = TraceContextTextMapPropagator()
+    trace = {}
+    propagator.inject(trace, context=propagator.extract(data))
+    return trace
+
+
+def inject_trace_context(headers: MutableMapping[str, str], runtime: AionRuntimeContext | None) -> None:
+    """Add W3C trace context without forwarding arbitrary baggage.
+
+    Args:
+        headers: Outbound headers. An explicit parent owns its own trace state.
+        runtime: Fallback source for callbacks outside an active span.
+    """
+    names = {name.casefold(): name for name in headers}
+    try:
+        # The base API and MCP endpoint packages work without the server extra.
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+    except ImportError:
+        return
+
+    if "traceparent" in names:
+        supplied = valid_trace_context({k: headers[names[k]] for k in ("traceparent", "tracestate") if k in names})
+        if supplied:
+            if "tracestate" in names and "tracestate" not in supplied:
+                del headers[names["tracestate"]]
+            return
+        del headers[names["traceparent"]]
+    if "tracestate" in names:
+        del headers[names["tracestate"]]
+    propagator = TraceContextTextMapPropagator()
+    carrier: dict[str, str] = {}
+    propagator.inject(carrier)
+    if not carrier and isinstance(runtime, AionRuntimeContext):
+        inbound = runtime.get_traceability()
+        if inbound and inbound.traceparent:
+            # Parse the extension through the W3C propagator so malformed IDs
+            # cannot become HTTP headers. Prefer the local span when available.
+            carrier = valid_trace_context({
+                "traceparent": inbound.traceparent, "tracestate": inbound.tracestate_header,
+            })
+    headers.update(carrier)

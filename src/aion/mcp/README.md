@@ -5,11 +5,37 @@ for Aion servers. They are part of the base `pip install aionto-sdk`.
 
 ## Remote endpoints
 
-The remote endpoint helpers use the configured `AION_CLIENT_ID` and
-`AION_CLIENT_SECRET` through the SDK JWT manager. Each returned endpoint
-contains the Version bearer and request-local callback attribution and can be
-passed to LangChain's MCP adapter. Build endpoints inside the current invocation;
-do not cache another caller's headers. Explicit selector overrides are rejected.
+The SDK uses the configured Version credentials. An endpoint's `headers`
+are a snapshot for direct use in the current invocation. A client that copies
+those headers into its own transport must rebuild them for each invocation.
+The optional `usage_attribution` argument populates that snapshot. Send an
+explicit carrier on an individual request if the runtime cannot supply it.
+A carrier in fixed HTTP defaults must match the current invocation.
+
+For fixed capabilities, SDK-managed clients and tools can be constructed at
+startup. They consult the token manager for a usable bearer and resolve the
+current turn's usage carrier and W3C trace on each request. A direct token
+passed to `aion_mcp_authorization_headers` is static. An explicit context
+supplied outside a server provides a fallback for that invocation. Resolve
+runtime references again whenever the target environment or distribution
+can change.
+
+For a persistent MCP 1 session, use `aion_langgraph_mcp_client().session(...)`
+or the ADK toolset helpers. MCP 1 sends POSTs from the task that opened the
+session. The SDK pairs each outgoing JSON-RPC request with its HTTP headers
+within that session. Notifications and explicit stream resumptions use the
+sender's context. Background streams, replies with no associated invocation
+and session shutdown use Version credentials alone. A valid trace parent in
+`params._meta` takes precedence over an explicit HTTP parent, followed by
+the active span and the A2A traceability extension. Both carriers use the
+selected parent's trace state. The SDK omits OpenTelemetry baggage.
+A third-party client built from a config alone should open a session
+per invocation, as LangChain's `get_tools()` tools do.
+
+MCP 2 carries the sender's context into its HTTP transport. With MCP 1, if
+the client library cannot associate the writer with its session, the SDK
+logs a warning and opens a fresh session for each operation. Stateful
+operations such as subscriptions need a compatible persistent transport.
 
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient

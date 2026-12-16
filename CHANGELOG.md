@@ -84,6 +84,16 @@
 * **langgraph:** call the handler of `create_event_router` that was passed for the event's kind even when another handler has the same function name, as closures made by one factory or lambdas do; the last of them answered every such event. A `functools.partial` or an object with `__call__`, sync or async, is accepted as a handler; it failed the graph's build
 * **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part
 * **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error
+* **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
+* **core:** validate usage attribution and caller headers on model and MCP requests
+* **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
+* **server:** preserve the A2A parent sampling decision and trace state on agent turns
+* **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions
+* **adk:** reuse MCP sessions across token refreshes and explicit trace changes
+* **core:** keep MCP notifications and stream resumptions separate from session maintenance
+* **core:** isolate MCP session credentials during nested tool discovery
+* **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions
+* **core:** continue the active trace on model service and MCP gateway requests
 * **core:** accept fractional progress in video job status
 * **server:** select the configured PostgreSQL schema through Supabase's session pooler
 * **core:** forward explicit speech streaming requests and preserve provider throttling errors

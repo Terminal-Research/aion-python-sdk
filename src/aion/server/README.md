@@ -28,6 +28,13 @@ its own endpoint stays protected.
 MCP proxy, and rejects any other key - see the [AppRegistry
 guide](https://docs.aion.to/sdk/python/extensibility/app-registry).
 
+## Request traces
+
+The server extracts the A2A traceability extension with the W3C trace
+context propagator. The default OpenTelemetry sampler respects the remote
+parent's sampling decision. Unsampled turns still carry a trace ID, span ID
+and ordered trace state on model and MCP calls. Baggage stays separate.
+
 ## Hosted runtime identity
 
 The control plane can supply `AION_RUNTIME_ATTEMPT_ID` with `VERSION_ID`.

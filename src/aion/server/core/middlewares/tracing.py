@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, Optional
 from a2a.utils import DEFAULT_RPC_URL
 from aion.server.constants import HEALTH_CHECK_URL
 from aion.server.agent.execution.scope import get_execution_scope
-from aion.server.opentelemetry import generate_request_span_context, traced
+from aion.server.opentelemetry import traced
 from fastapi import Request, Response
 from opentelemetry import context
 from opentelemetry.trace import SpanKind
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from starlette.middleware.base import BaseHTTPMiddleware
 
 if TYPE_CHECKING:
@@ -46,9 +47,8 @@ class TracingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         """Process request with active tracing span.
 
-        Creates an OpenTelemetry span for the request using the trace_id
-        from the execution scope if available. Logs the request completion
-        after the response is generated.
+        Continue a valid W3C parent with its sampling decision and ordered
+        trace state. Baggage stays in the execution scope.
 
         Args:
             request: Incoming HTTP request
@@ -59,15 +59,13 @@ class TracingMiddleware(BaseHTTPMiddleware):
         """
         scope: Optional[AgentExecutionScope] = get_execution_scope()
 
-        # Generate trace context and attach it globally
-        trace_context = generate_request_span_context(
-            trace_id=scope.inbound.trace.trace_id if scope else None,
-            span_id=scope.inbound.trace.span_id if scope else None
-        )
-        if trace_context:
-            token = context.attach(trace_context)
-        else:
-            token = None
+        token = None
+        if scope and scope.inbound.trace.traceparent:
+            inbound = scope.inbound.trace
+            carrier = {"traceparent": inbound.traceparent}
+            if inbound.tracestate:
+                carrier["tracestate"] = inbound.tracestate
+            token = context.attach(TraceContextTextMapPropagator().extract(carrier))
 
         try:
             return await self.dispatch_request(request, scope, call_next)

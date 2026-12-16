@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+import asyncio
+from collections.abc import Iterable, Mapping
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
+
+import httpx
 
 from aion.api.control_plane import (
     AION_METATOOLS_MCP_CAPABILITY_KEY,
@@ -16,12 +18,18 @@ from aion.api.control_plane import (
     RuntimeCapabilityReference,
 )
 from aion.api.exceptions import AionAuthenticationError
-from aion.api.callback_attribution import callback_headers
+from aion.api.callback_attribution import apply_callback_headers, callback_headers, valid_trace_context
 from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
+from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
+from aion.core.runtime.context import AionRuntimeContext, AionRuntimeExtensions, get_aion_runtime_context
+from aion.mcp._session import SessionRequests, mcp_major
 
-if TYPE_CHECKING:
-    from aion.core.runtime.context.models import AionRuntimeContext
+
+# The standalone event stream reconnects in its original task. An explicit
+# MCP 2 resumption starts in a different task with the sender's context.
+_background_stream = ContextVar("aion_mcp_background_stream", default=None)
+
 
 class AsyncTokenManager(Protocol):
     """Async token provider used by remote Aion MCP endpoint builders."""
@@ -37,6 +45,89 @@ class SyncTokenManager(Protocol):
         """Return a current Aion bearer token or raise AionAuthenticationError."""
 
 
+@dataclass(frozen=True, repr=False)
+class _CallbackSource:
+    """The reusable part of an endpoint. Never close over the discovery turn."""
+
+    manager: AsyncTokenManager | SyncTokenManager | str
+    fallback: AionRuntimeContext | None = None
+    invocation: ContextVar[AionRuntimeContext | None] | None = None
+
+    async def token_headers(self) -> dict[str, str]:
+        """Refresh transport credentials without reading the opener's invocation."""
+        if isinstance(self.manager, str):
+            token = self.manager
+        elif callable(getattr(self.manager, "get_token", None)):
+            token = await self.manager.get_token()
+        else:
+            token = await asyncio.to_thread(self.manager.get_token_sync)
+        if not token:
+            raise AionAuthenticationError("Unable to obtain an Aion API token.")
+        return {"Authorization": f"Bearer {token}"}
+
+    async def headers(self) -> dict[str, str]:
+        return callback_headers(
+            await self.token_headers(),
+            context=get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback),
+            include_trace=True,
+        )
+
+
+def _explicit_fallback(context: AionRuntimeContext | None) -> AionRuntimeContext | None:
+    """Support an explicit context outside a server without retaining a conversation."""
+    if context is None or get_aion_runtime_context() is not None:
+        return None
+    trace = context.get_traceability() if isinstance(context, AionRuntimeContext) else None
+    return AionRuntimeContext(
+        callback_attribution=context.get_callback_attribution(),
+        extensions=AionRuntimeExtensions({TRACEABILITY_EXTENSION_URI_V1: trace} if trace else {}),
+    )
+
+
+def _authenticated_headers(
+    token: str | None, usage: str | None, context: AionRuntimeContext | None,
+) -> dict[str, str]:
+    if not token:
+        raise AionAuthenticationError("Unable to obtain an Aion API token.")
+    return callback_headers(
+        {"Authorization": f"Bearer {token}"},
+        context=context, usage_attribution=usage, include_trace=True,
+    )
+
+
+class _GeneratedHeaders(dict[str, str]):
+    """Distinguish SDK snapshots from explicit HTTP overrides."""
+
+    source: _CallbackSource
+
+    def __init__(self, values):
+        super().__init__(values)
+        self._trace = {k: v for k, v in self.items() if k in ("traceparent", "tracestate")}
+
+    def defaults(self) -> dict[str, str]:
+        defaults = {k: v for k, v in self.items() if k.lower() not in _INVOCATION_HEADERS}
+        for key, value in self.items():
+            name = key.lower()
+            if name in ("traceparent", "tracestate") and value != self._trace.get(name):
+                defaults[name] = value
+        return defaults
+
+
+_INVOCATION_HEADERS = ("traceparent", "tracestate", AION_USAGE_ATTRIBUTION_HEADER.lower())
+
+
+def _snapshot(
+    token: str | None,
+    manager: AsyncTokenManager | SyncTokenManager | None = None,
+    *,
+    context: AionRuntimeContext | None = None,
+    usage: str | None = None,
+) -> _GeneratedHeaders:
+    headers = _GeneratedHeaders(_authenticated_headers(token, usage, context))
+    headers.source = _CallbackSource(manager or token, _explicit_fallback(context))
+    return headers
+
+
 @dataclass(frozen=True)
 class AionMcpEndpoint:
     """Connection information for an Aion remote MCP server.
@@ -49,15 +140,56 @@ class AionMcpEndpoint:
     Attributes:
         name: Stable server name for multi-server MCP client maps.
         url: Absolute MCP server URL.
-        headers: HTTP headers to attach to MCP requests.
+        headers: Snapshot for direct use in the invocation that built the endpoint.
+            Use the SDK client factory for calls in later turns.
         transport: Transport name expected by the MCP adapter. LangChain MCP
             adapters use ``"http"`` for streamable HTTP MCP servers.
     """
 
     name: str
     url: str
-    headers: Mapping[str, str] = field(default_factory=dict)
+    headers: Mapping[str, str] = field(default_factory=dict, repr=False)
     transport: str = "http"
+
+    def session_headers(self) -> dict[str, str]:
+        """Return connection defaults without a discovery trace or usage carrier."""
+        if isinstance(self.headers, _GeneratedHeaders):
+            return self.headers.defaults()
+        return dict(self.headers)
+
+    def _for_pool(self, invocation: ContextVar) -> AionMcpEndpoint:
+        """Keep a renewing credential provider and stable defaults on a pooled connection."""
+        if not isinstance(self.headers, _GeneratedHeaders):
+            return self
+        source = self.headers.source
+        defaults = self.headers.defaults()
+        if not isinstance(source.manager, str):
+            defaults.pop("Authorization", None)
+        headers = _GeneratedHeaders(defaults)
+        headers.source = replace(source, fallback=None, invocation=invocation)
+        return replace(self, headers=headers)
+
+    def _session_cache_key(self) -> tuple:
+        defaults = tuple(sorted(self.session_headers().items()))
+        if isinstance(self.headers, _GeneratedHeaders):
+            source = self.headers.source
+            return defaults, id(source.manager) if not isinstance(source.manager, str) else None
+        return (defaults,)
+
+    @property
+    def http_client_factory(self):
+        """Return the MCP transport factory bound to this endpoint's token manager."""
+        if isinstance(self.headers, _GeneratedHeaders):
+            source, url = self.headers.source, self.url
+
+            def create_client(headers=None, timeout=None, auth=None, **options):
+                return aion_mcp_http_client(
+                    headers, timeout, auth, _source=source, _url=url,
+                    _session=SessionRequests.claim(create_client, source.headers), **options,
+                )
+
+            return create_client
+        return aion_mcp_http_client
 
     def as_langchain_config(self) -> dict[str, Any]:
         """Return a server config for ``MultiServerMCPClient``.
@@ -69,10 +201,10 @@ class AionMcpEndpoint:
         config: dict[str, Any] = {
             "transport": self.transport,
             "url": self.url,
-            "httpx_client_factory": aion_mcp_http_client,
+            "httpx_client_factory": self.http_client_factory,
         }
         if self.headers:
-            config["headers"] = dict(self.headers)
+            config["headers"] = self.session_headers()
         return config
 
     def as_multi_server_config(self) -> dict[str, dict[str, Any]]:
@@ -84,14 +216,57 @@ class AionMcpEndpoint:
         return {self.name: self.as_langchain_config()}
 
 
-def aion_mcp_http_client(headers=None, timeout=None, auth=None, **_transport_options):
-    """Use MCP transport defaults with callback errors intact.
+def _message_builder(client, session: SessionRequests | None):
+    """Resolve MCP metadata before HTTP serialization and keep secrets out of the payload."""
+    build = client.build_request
+
+    def build_request(method, url, **kwargs):
+        payload = kwargs.get("json")
+        if method.upper() != "POST" or not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+            return build(method, url, **kwargs)
+        rpc, identifier = payload.get("method"), payload.get("id")
+        params = payload.get("params")
+        params = params if isinstance(params, dict) else {}
+        meta = params.get("_meta") or {}
+        if not isinstance(meta, dict):
+            meta = {}
+        selected = valid_trace_context(meta)
+        if rpc == "tools/call" or meta:
+            # ADK and MCP may inject the global propagator's baggage into _meta.
+            # Preserve application metadata and select one parent for both carriers.
+            if not selected:
+                explicit = httpx.Headers(kwargs.get("headers"))
+                selected = valid_trace_context(explicit if "traceparent" in explicit else client.headers)
+            if not selected and session and rpc and isinstance(identifier, (str, int)):
+                selected = valid_trace_context(session.pending.get(identifier, {}))
+            clean = {k: v for k, v in meta.items() if k.lower() not in ("baggage", "traceparent", "tracestate")}
+            if meta or selected:
+                kwargs["json"] = {**payload, "params": {**params, "_meta": {**clean, **selected}}}
+
+        request = build(method, url, **kwargs)
+        if session:
+            request.extensions["aion.mcp.rpc"] = (rpc, identifier)
+        if selected:
+            request.headers.pop("tracestate", None)
+            request.headers.update(selected)
+        return request
+
+    return build_request
+
+
+def aion_mcp_http_client(
+    headers=None, timeout=None, auth=None, *, _source=None, _url=None, _session=None, **_transport_options,
+):
+    """Use MCP transport defaults with request tracing and callback errors intact.
 
     The client comes from the installed mcp's ``create_mcp_http_client``: an
     ``httpx`` client with mcp 1, an ``httpx2`` client with mcp 2.
 
     Args:
-        headers: Request-scoped endpoint credentials and attribution.
+        headers: Connection defaults or a snapshot from the SDK header helper.
+        _source: Token manager and optional explicit callback context.
+        _session: Invocation headers for this persistent transport.
+        _url: Configured gateway URL to which these credentials belong.
         timeout: MCP's timeout configuration, including its stream read timeout.
         auth: Optional transport authentication handler.
         **_transport_options: Further options a transport passes, such as
@@ -104,7 +279,60 @@ def aion_mcp_http_client(headers=None, timeout=None, auth=None, **_transport_opt
     """
     from mcp.shared._httpx_utils import create_mcp_http_client
 
+    source = _source
+    if isinstance(headers, _GeneratedHeaders):
+        source = source or headers.source
+        headers = headers.defaults()
+
+    session = _session
+    target = httpx.URL(_url) if _url else None
+    stream_marker = object()
+
+    def maintenance(request):
+        if request.method == "DELETE":
+            return True
+        if request.method != "GET":
+            return False
+        if "last-event-id" not in request.headers:
+            _background_stream.set(stream_marker)
+        return _background_stream.get() is stream_marker or mcp_major() != 2
+
+    async def prepare(request):
+        # HTTPX copies extensions when following redirects. Do not reissue
+        # credentials or trace context to a different destination.
+        origin = (request.url.scheme, request.url.host, request.url.port)
+        expected = ((target.scheme, target.host, target.port) if target
+                    else request.extensions.setdefault("aion.mcp.origin", origin))
+        if expected != origin:
+            apply_callback_headers(request.headers, same_origin=False)
+            return
+
+        # Same-origin redirects carry the already resolved headers. In a
+        # persistent session the writer has no caller context to re-resolve.
+        if request.extensions.get("aion.mcp.prepared"):
+            return
+        supplied = session.take(request) if session else None
+        if source is None:
+            resolved = None
+        elif supplied:
+            resolved = supplied
+        elif (session and session.bound) or (target and maintenance(request)):
+            # Standalone streams and teardown may outlive their opener on
+            # both transports. Explicit MCP 1 resumptions matched above.
+            resolved = await source.token_headers()
+            for name in _INVOCATION_HEADERS:
+                request.headers.pop(name, None)
+        else:
+            resolved = await source.headers()
+        apply_callback_headers(
+            request.headers, same_origin=True, resolved=resolved,
+            default_usage=client.headers.get(AION_USAGE_ATTRIBUTION_HEADER),
+        )
+        request.extensions["aion.mcp.prepared"] = True
+
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    client.build_request = _message_builder(client, session)
+    client.event_hooks["request"].append(prepare)
     client.event_hooks["response"].append(async_callback_response_hook)
     return client
 
@@ -117,7 +345,7 @@ def aion_mcp_authorization_headers(
 ) -> dict[str, str]:
     """Build authenticated headers for remote Aion MCP requests.
 
-    Forward the current request's signed usage carrier when available. Without
+    Include the active W3C trace and signed usage carrier when available. Without
     one, Aion resolves attribution from the authenticated credentials; deployment
     credentials use the deployment's current daemon identity and workspace.
 
@@ -133,13 +361,7 @@ def aion_mcp_authorization_headers(
     Raises:
         AionAuthenticationError: If no token is available.
     """
-    if not token:
-        raise AionAuthenticationError("Unable to obtain an Aion API token.")
-
-    return callback_headers(
-        {"Authorization": f"Bearer {token}"},
-        usage_attribution=usage_attribution, context=context,
-    )
+    return _snapshot(token, usage=usage_attribution, context=context)
 
 
 async def aion_mcp_endpoint(
@@ -157,8 +379,8 @@ async def aion_mcp_endpoint(
             global Aion metatools MCP server.
         jwt_manager: Optional async token manager. Defaults to the SDK's
             global refreshing JWT manager.
-        usage_attribution: Optional opaque usage-attribution carrier. When
-            omitted, the current runtime request supplies it when available.
+        usage_attribution: Opaque carrier for this endpoint's header snapshot.
+            Reusable clients resolve attribution on each call.
         base_url: Optional API base URL. Defaults to ``AION_API_HOST``.
         name: Optional server name used in multi-server MCP client maps.
 
@@ -174,6 +396,7 @@ async def aion_mcp_endpoint(
     return _reference_endpoint(
         normalized,
         token=token,
+        manager=manager,
         usage_attribution=usage_attribution,
         base_url=base_url,
         name=name,
@@ -195,8 +418,8 @@ def aion_mcp_endpoint_sync(
             global Aion metatools MCP server.
         jwt_manager: Optional synchronous token manager. Defaults to the SDK's
             global refreshing JWT manager.
-        usage_attribution: Optional opaque usage-attribution carrier. When
-            omitted, the current runtime request supplies it when available.
+        usage_attribution: Opaque carrier for this endpoint's header snapshot.
+            Reusable clients resolve attribution on each call.
         base_url: Optional API base URL. Defaults to ``AION_API_HOST``.
         name: Optional server name used in multi-server MCP client maps.
 
@@ -212,6 +435,7 @@ def aion_mcp_endpoint_sync(
     return _reference_endpoint(
         normalized,
         token=token,
+        manager=manager,
         usage_attribution=usage_attribution,
         base_url=base_url,
         name=name,
@@ -251,6 +475,7 @@ async def aion_runtime_context_mcp_endpoints(
         capability_references=capability_references,
         runtime_capability_references=runtime_capability_references,
         token=token,
+        manager=manager,
         base_url=base_url,
     )
 
@@ -288,6 +513,7 @@ def aion_runtime_context_mcp_endpoints_sync(
         capability_references=capability_references,
         runtime_capability_references=runtime_capability_references,
         token=token,
+        manager=manager,
         base_url=base_url,
     )
 
@@ -298,12 +524,10 @@ def _runtime_context_endpoints(
     capability_references: Iterable[CapabilityReference],
     runtime_capability_references: Iterable[RuntimeCapabilityReference],
     token: str | None,
+    manager: AsyncTokenManager | SyncTokenManager,
     base_url: str | None,
 ) -> list[AionMcpEndpoint]:
-    headers = aion_mcp_authorization_headers(
-        token,
-        context=context,
-    )
+    headers = _snapshot(token, manager, context=context)
     paths = AionControlPlanePaths(base_url)
     endpoints: list[AionMcpEndpoint] = []
 
@@ -330,6 +554,7 @@ def _reference_endpoint(
     reference: CapabilityReference,
     *,
     token: str | None,
+    manager: AsyncTokenManager | SyncTokenManager,
     usage_attribution: str | None,
     base_url: str | None,
     name: str | None,
@@ -338,10 +563,7 @@ def _reference_endpoint(
     return AionMcpEndpoint(
         name=name or _capability_endpoint_name(reference),
         url=paths.capability_url(reference),
-        headers=aion_mcp_authorization_headers(
-            token,
-            usage_attribution=usage_attribution,
-        ),
+        headers=_snapshot(token, manager, usage=usage_attribution),
     )
 
 

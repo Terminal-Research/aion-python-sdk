@@ -67,8 +67,15 @@ request is not sent and the task fails with that reason. A model the agent's
 
 ## MCP tools
 
-Use `aion_adk_mcp_toolset` when ADK should resolve Aion MCP tools from the
-current runtime context:
+ADK can pool an MCP session across turns. The SDK resolves Version
+credentials, usage attribution and trace context for each request, including
+tool discovery. A managed toolset keeps one pool per endpoint and credential
+provider across JWT refreshes. Outside the server, an explicit runtime context
+applies to the tools returned by that discovery call. Close the toolset when
+the agent stops to release its sessions.
+
+Use `aion_adk_mcp_toolset` to resolve Aion MCP tools from the current runtime
+context.
 
 ```python
 from google.adk.agents import Agent

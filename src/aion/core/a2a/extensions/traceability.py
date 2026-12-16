@@ -47,3 +47,10 @@ class TraceabilityExtensionV1(A2ABaseModel):
         default=None,
         description="Max 8192 bytes, up to 64 entries. 'aion.*' namespace is reserved.",
     )
+
+    @property
+    def tracestate_header(self) -> str | None:
+        """Return the ordered W3C tracestate for extraction by a trace propagator."""
+        if not self.tracestate:
+            return None
+        return ",".join(f"{entry.key}={entry.value}" for entry in self.tracestate)
