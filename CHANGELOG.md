@@ -18,6 +18,8 @@
 
 ### Features
 
+* **core:** expose optional `mention` and `direct` flags on incoming message events
+
 * **core:** open speech and video links as single-pass streams with shared HTTP errors
 
 * **core:** poll a video by receipt or URL with optional bounded waiting

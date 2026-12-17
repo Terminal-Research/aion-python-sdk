@@ -31,6 +31,8 @@
       "userId": "source-user-42",
       "contextId": "context-thread",
       "messageId": "message-101",
+      "mention": true,
+      "direct": false,
       "trajectory": "conversation",
       "parentContextId": "context-room"
     },
@@ -38,6 +40,8 @@
       "userId": "source-user-42",
       "contextId": "context-room",
       "messageId": "message-102",
+      "mention": false,
+      "direct": true,
       "trajectory": "reply",
       "replyToMessageId": "message-100"
     },

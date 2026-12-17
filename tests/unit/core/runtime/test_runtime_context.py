@@ -167,6 +167,38 @@ class TestExtractEventErrors:
             extract_event(inbox)
 
 
+class TestMessageEvidence:
+    @pytest.mark.parametrize("direct, mention", [(True, False), (False, True), (None, None)])
+    def test_runtime_reads_only_tagged_evidence(self, direct, mention):
+        inbox = _make_inbox_with_dist(include_event=True)
+        tagged = inbox.message.parts[0].data.struct_value
+        tagged.update({"direct": direct, "mention": mention, "trajectory": "reply"})
+        extra = Part()
+        extra.data.struct_value.update({"direct": not direct, "mention": not mention})
+        inbox.message.parts.insert(0, extra)
+        rc = _make_mock_rc(message=inbox.message, metadata=inbox.metadata)
+        with patch("aion.core.runtime.context.builder.A2AInbox.from_request_context", return_value=inbox):
+            context = AionRuntimeContextBuilder.from_request_context(rc)
+        for event in (context.event, extract_event(inbox)):
+            assert event.payload.direct is direct
+            assert event.payload.mention is mention
+            data = event.payload.model_dump(by_alias=True, exclude_none=True)
+            assert ("direct" in data) == (direct is not None)
+            assert ("mention" in data) == (mention is not None)
+
+    @pytest.mark.parametrize("name", ["direct", "mention"])
+    @pytest.mark.parametrize("invalid", [0, 1, "true", "false"])
+    def test_collector_rejects_coercion(self, name, invalid):
+        from aion.core.a2a.extensions.messaging import MessageEventPayload
+        from aion.core.runtime.context.extensions.descriptors import MessagesCollector
+
+        inbox = _make_inbox_with_dist(include_event=True)
+        inbox.message.parts[0].data.struct_value.update({name: invalid})
+        collector = MessagesCollector(MessageEventPayload)
+        with pytest.raises(ExtensionActivationError, match="failed validation"):
+            collector.collect(MESSAGING_EXTENSION_URI_V1, _make_mock_rc(inbox.message))
+
+
 class TestExtractEventSuccess:
     def test_message_event_parsed(self):
         """Verify that message event parsed."""
@@ -189,6 +221,7 @@ class TestExtractEventSuccess:
         assert event.source == "slack://workspace"
         assert event.payload.user_id == "u-1"
         assert event.payload.trajectory == "direct-message"
+        assert event.payload.direct is None and event.payload.mention is None
 
     def test_reaction_event_parsed(self):
         """Verify that reaction event parsed."""

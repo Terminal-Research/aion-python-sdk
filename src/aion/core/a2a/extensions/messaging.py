@@ -10,7 +10,7 @@ from typing import Any, ClassVar, Dict, Literal, Optional
 from a2a.types import Artifact, Part
 from google.protobuf import json_format, struct_pb2
 from google.protobuf.json_format import MessageToDict
-from pydantic import Field, field_validator
+from pydantic import Field, StrictBool, field_validator
 
 from aion.core.a2a import A2ABaseModel
 from aion.core.constants.a2a import (
@@ -47,6 +47,10 @@ class MessageEventPayload(A2ABaseModel):
     ``parent_context_id`` represents context hierarchy, while
     ``reply_to_message_id`` represents a direct source-message reference. The
     fields are independent and may appear together or separately.
+
+    A reply in a one-to-one conversation can have ``trajectory="reply"``
+    and ``direct=True``. A mention refers to the receiving account in the
+    current authored message. Either flag can be unknown (``None``).
     """
 
     SCHEMA_URI: ClassVar[str] = MESSAGE_EVENT_PAYLOAD_SCHEMA_V1
@@ -67,6 +71,14 @@ class MessageEventPayload(A2ABaseModel):
     reply_to_message_id: Optional[str] = Field(
         default=None,
         description="Source-network message directly referenced by this message.",
+    )
+    mention: StrictBool | None = Field(
+        default=None,
+        description="Whether the sender explicitly mentioned the receiving account.",
+    )
+    direct: StrictBool | None = Field(
+        default=None,
+        description="Whether this is a one-to-one conversation with the receiving account.",
     )
 
 
