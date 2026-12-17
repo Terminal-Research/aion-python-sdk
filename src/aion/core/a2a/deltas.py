@@ -25,8 +25,11 @@ Two artifacts carry what happens while a task runs, one of each per task:
     or a new turn does not start it over. The server decides ``append`` for
     each thought by what the task already holds.
 
-Both are stored in the task and delivered to push subscribers like any other
-artifact. Neither is a result of the task.
+Both are delivered to push subscribers like any other artifact, chunk by
+chunk, and stored in the task. With PostgreSQL the server stores a section
+once it ends - with ``lastChunk``, or for thoughts, which never set it, with
+the task's next write - and not each chunk on the way. Neither is a result of
+the task.
 """
 
 from __future__ import annotations

@@ -69,7 +69,7 @@ against them.
 
 | a2a-sdk | Status | Aion | Why |
 |---|---|---|---|
-| `VersionedTaskStore` contract | as is | `PostgresVersionedTaskStore` implements it | The contract is a2a-sdk's: version per task, compare-and-swap, `CANCELED` overwrites a non-terminal task, event journaled in the same transaction. |
+| `VersionedTaskStore` contract | replaced | `PostgresVersionedTaskStore` implements it, but for the SDK's streamed artifacts | The contract is a2a-sdk's: version per task, compare-and-swap, `CANCELED` overwrites a non-terminal task, event journaled in the same transaction. One departure: `save` is to persist the task and return its new version, and for a chunk of `aion:stream-delta` or `aion:thinking-delta` that leaves its section open in an active task it writes nothing and returns the version it was given. The task's next write - the chunk with `lastChunk`, or any other write - writes the task and journals each open section as one event, then its own event, all at its version: the answer whole with `append` unset, the closing chunk as its section's event; the thoughts added since the last write, with `append` set, unless they started over. A write that meets a version conflict leaves its sections to the writer's reread of the task. See [Streamed sections](#streamed-sections). |
 | `VersionedDatabaseTaskStore` | not used | `PostgresVersionedTaskStore` | It stores a task as one row with JSON columns; Aion's `tasks` keeps history and artifacts in `task_messages` and `task_artifacts`, with `agent_id` and `owner_scope`, and contexts reference it. The version and journal tables are a2a-sdk's own models. |
 | `TaskVersionModel`, `TaskEventModel` (`task_versions`, `task_events`) | as is | written by `PostgresVersionedTaskStore`, created by migration `008` | Same columns as a2a-sdk's revision `b5e3d1c8a2f7`, in Aion's schema and migration chain. Migration `012` adds an index of Aion's own on `task_events (task_id, seq)`. |
 | `a2a/migrations` | not used | `aion.db.postgres.migrations` | All of the SDK's tables come from one migration chain; see [Database migrations](#database-migrations). |
@@ -83,7 +83,7 @@ What a2a-sdk's cluster mode does not provide, and Aion does not add either:
 |---|---|
 | Exclusive execution of a task | Two servers can execute one task at once; the version decides which writes land. A message into a running task whose executor refuses one (`TaskExecutor.message_to_busy_task`, `"refuse"` for an executable extension) is refused with `task_busy` before a2a-sdk sees the message; one task per context is the extension's own rule (the evolution extension refuses a second task `REJECTED` with `context_busy`). Turns of different tasks in one context are kept apart by Aion (see the turns row below). |
 | `AgentExecutor.cancel` on the executing server for a remote cancel | While a turn runs, its request executor follows the task's journal (`TaskOutcomes`, `aion.server.tasks.outcomes`). An outcome another writer stored - a remote cancel, an abandoned task's settlement - stops the turn as a cancel on that server does: the executor's `cancel` with the 15 s grace period, nothing the turn yields afterwards written, the turn torn down past the grace. The `CANCELED` the stopped turn writes through its queue meets the other writer's version; a2a-sdk rereads the task and ends the run with the stored outcome. A turn that a2a-sdk tears down first, when its write meets the new version, asks its executor to stop as well. |
-| Journal cleanup | `task_events` grows with every stored event of a task while the task exists. |
+| Journal cleanup | `task_events` grows with the events of every write of a task - a streamed section as one event - while the task exists. |
 | A wait hook in `DatabaseTaskEventStream` | A remote subscriber sees events up to one poll interval late. |
 
 What Aion adds on top of cluster mode:
@@ -103,8 +103,91 @@ What Aion adds on top of cluster mode:
 | One turn of the framework executor at a time in a context | `aion.server.tasks.turns` (`ConversationTurns`), `ContextAdmission.turn` and `swap_turn`, `AionRequestContextBuilder.build`, `AionAgentRequestExecutor._execute`, `LinkedFilesSaver`, `TurnSessionService` | Every turn of a context reads and writes the same framework state, and a2a-sdk runs a new task's turn beside another task's. The turn is recorded in the context's reservation (`context_reservations.turn_task_id`, `turn_taken_at`, migration `012`) with one conditional write; a message that would start another task's turn while one holds the context is refused with `context_busy` before a2a-sdk creates a task. The turn takes the context again as it starts and releases it as it ends; a context whose holding task has ended, or whose turn's task was never stored or waits for input for `LEFT_TURN_SECONDS`, is free. Every write of the framework state checks that its turn still holds the context (`check_turn_holds_context`), so a turn cancelled on another server writes nothing after another turn took over. |
 | A turn whose queue lost its consumer is stopped | `AionAgentRequestExecutor._run_turn` | When the consumer fails - a store write other than a version conflict - a2a-sdk closes the run's queue and drops what the producer writes, without cancelling it. Before each event the request executor checks `EventQueue.is_closed()` and, once it is closed, calls the executor's `cancel` and ends the turn without writing. |
 | Inline file content stripped from journaled events | `PostgresVersionedTaskStore._persistable_event` | The journal is persistence too. |
+| Streamed artifacts written once per section | `PostgresVersionedTaskStore.save` | a2a-sdk writes the task, and journals the event, for every event the consumer applies. For a streamed answer that is one transaction of about a dozen statements per chunk, each writing the whole artifact again, so its bytes grow with the square of the answer's length. See [Streamed sections](#streamed-sections). |
+| A task's push configs read once a second for delivery | `AionDatabasePushNotificationConfigStore.get_info_for_dispatch`, `send_with_link_scope` | a2a-sdk's consumer pushes every event, and the push sender reads the task's configs for each one. The result is kept per task for one second, a task without configs too; a config set or deleted through this server's store drops the entry at once, and one written on another server reaches this server's deliveries within the second. A task's outcome, the last event pushed, is sent to the configs read for it: `send_with_link_scope`, which every outcome push of the server goes through, drops the entry first (`AionPushNotificationSender.forget_dispatch_configs`). |
 | Version rows removed with a deleted context's tasks | `PostgresContextCatalog.finish_deletion` | A late write of a removed task is then stale, and as a new task admission refuses it. |
 | Journal events removed with their task | `PostgresTaskStore.delete`, `PostgresContextCatalog.finish_deletion` | `task_events` has no foreign key to the task, so an explicit `DELETE` in the task's transaction removes them: deleting a task or a context leaves nothing of it in the journal. |
+
+### Streamed sections
+
+`PostgresVersionedTaskStore` writes the chunks of `aion:stream-delta` and
+`aion:thinking-delta` once per section, not once per chunk. What it relies on
+in a2a-sdk, and what it changes:
+
+- **The task manager keeps the task.** `TaskManager.save_task_event` applies
+  an artifact update to a copy of the task it keeps (`_current_task`,
+  `append_artifact_to_task`), passes that copy to `save` with
+  `prev_version` set to the version it holds, and keeps the copy and the
+  version `save` returns. A chunk the store did not write therefore lives
+  only in `_current_task`, and the next write carries it. A release in which
+  `TaskManager` hands `save` anything else - the event alone, a task reread
+  from the store - or rereads the store between writes loses those chunks.
+  `test_versioned_store_sections_postgres.py` drives a real `ActiveTask`
+  over the store and fails on it; check it on every a2a-sdk bump.
+- **`prev` is the task before the write.** `_save_task` passes
+  `_current_task` as `prev`. A `Task` the agent hands over
+  (`AionEventPipeline._save_silently`) replaces `_current_task` whole, and
+  may leave out an artifact whose section is open - the agent's thoughts;
+  the store writes that artifact from `prev`, as it would keep a row the
+  write leaves out, and journals the section after the `Task`, which a
+  reader takes for the whole task. Every other event's sections come before
+  it.
+- **A skipped write keeps the version.** `save` returns `prev_version` for a
+  chunk it does not write, so the compare-and-swap of the next write still
+  names the stored version. a2a-sdk passes that version on as the event's
+  `VersionedEvent.version` to `TaskEventStream.publish`, a no-op in
+  `DatabaseTaskEventStream`.
+- **Delivery does not read the store.** `EventConsumer._process_event_inner`
+  saves an event, then pushes it and hands it to the subscribers of this
+  server; the subscribers and the push sender get the event itself, so every
+  chunk still reaches them as it comes.
+- **The journal.** A subscriber on another server reads the stored task and
+  then the journal after its version (`DatabaseTaskEventStream.subscribe`),
+  so it gets a section in one event once the section ends. A section of the
+  answer starts the artifact over, and so does every written chunk of it,
+  whether or not the store still had its section in mind. A section of the
+  thoughts, an artifact that holds every thought of the task, adds the
+  parts after those the journal holds (`append` set): the store counts the
+  artifact's parts at the section's first chunk, from `prev`. It starts the
+  artifact over when the section did, and after a version conflict, since
+  the other writer may have journaled a whole task meanwhile. Several events
+  of one write share its version and keep their insertion order (`seq`);
+  `_seq_at_or_before_version` and `version.is_after` place them together.
+  `ClusterTaskOutcomes` reads only statuses and tasks from the journal, so a
+  remote cancel or an abandoned task's settlement still reaches a turn in
+  the middle of a section.
+- **A version conflict.** When a write meets `ConcurrentTaskModificationError`,
+  `EventConsumer._process_event` calls `invalidate`, rereads the task
+  (`get_task`) and applies the event again, unless the reread task is
+  terminal; the chunks the store did not write were only in `_current_task`.
+  So the store keeps each open section's artifact from `prev`, the task
+  before the event, and lays them over the stored task in the next `get`
+  from the asyncio task whose write met the conflict - the consumer's reread
+  - unless the stored task is terminal; the sections stay open, and the
+  write of the event applied again journals them. Any other read, and any
+  later one, gets the task as stored. The overlay follows a2a-sdk's own
+  condition for applying the event again, not only an active task: an
+  event applied to a stored task without the section would fail the task
+  (`append` to an artifact it lacks) or add the section's end to the answer
+  before it. A release that rereads the task in another asyncio task, or
+  stops rereading it, breaks this; the `ActiveTask` tests in
+  `test_versioned_store_sections_postgres.py` overtake a turn mid-section
+  and fail on it.
+- **What a read sees.** `GetTask`, `ListTasks`, `GetContext` and a remote
+  subscriber's snapshot read the stored task: a section still open is not in
+  it. A section whose chunks were never written is lost on a server that
+  dies. A cancel or an abandoned task's settlement written on another server
+  is written over the stored task, so the cancelled task - and the `Task`
+  that closes the owner's stream - has none of the section that was open.
+- **A turn ended on another server.** No write of a chunk meets the version
+  that server's cancel or settlement wrote, so the owner's turn learns of
+  the outcome from the journal only, within `ClusterTaskOutcomes`'s poll
+  interval (0.5 s). Until then it streams and pushes chunks: a client of the
+  owner, and a push receiver, can get artifact updates after the outcome
+  the other server pushed. The owner's next write that is not a chunk meets
+  the conflict and ends the stream at once.
+- **`AION_STALE_TASK_TIMEOUT`** measures the time since a task's last write;
+  the chunks of an open section are not one.
 
 ## Overridden methods
 
@@ -146,6 +229,9 @@ What Aion adds on top of cluster mode:
 | `TerminalTaskPushSender.send_notification` | `PushNotificationSender.send_notification` | replaced | Sends the stored `Task` in place of a non-active status update. | `test_terminal_push_sender.py` |
 | `AionPushNotificationSender.send_notification` | `BasePushNotificationSender.send_notification` | replaced | Queues the event for each webhook instead of posting it: a worker per webhook and task delivers in order, retrying a timeout, a failed connection, 408, 429 and 5xx after 1, 2, 4, 8 and 16 s (`Retry-After` honoured up to 16 s). A config store that cannot be read is logged and nothing is queued. The event is sent with working file links. | `test_push_sender.py`, `test_push_retries.py` |
 | `AionPushNotificationSender._dispatch_notification` | `BasePushNotificationSender._dispatch_notification` | replaced | Delivers one event to one webhook with the same retries: a URL check that raises rejects the URL; credentials without a scheme go as `Bearer`; logs status and timing, a retried attempt at INFO and a delivery that gives up at WARNING. The headers come from `_webhook_headers`, not a2a-sdk's `_build_headers`, which sends no `Authorization` without a scheme; a2a-sdk's push plugin hooks are not run (see [Not used](#not-used)). | `test_push_sender.py`, `test_push_retries.py` |
+| `AionDatabasePushNotificationConfigStore.get_info_for_dispatch` | `DatabasePushNotificationConfigStore.get_info_for_dispatch` | extended | Keeps the configs it read for a task for one second, an empty list too; a read a config write on this server overlapped is not kept. `forget_dispatch_configs` drops a task's entry, before its outcome is pushed. | `test_push_config_store.py`, `test_push_config_dispatch_cache_postgres.py` |
+| `AionDatabasePushNotificationConfigStore.set_info` | `DatabasePushNotificationConfigStore.set_info` | extended | Drops the task's cached configs once written. | `test_push_config_store.py` |
+| `AionDatabasePushNotificationConfigStore.delete_info` | `DatabasePushNotificationConfigStore.delete_info` | extended | Drops the task's cached configs once deleted. | `test_push_config_store.py` |
 | `InMemoryTaskStore.save` | `TaskStore.save` | replaced | Owner fixed by the first write; refuses a write into a deleted context. | `test_store_owner_parity.py` |
 | `InMemoryTaskStore.get` | `TaskStore.get` | replaced | Scoped to the caller's owner; `None` is unscoped. | `test_store_owner_parity.py` |
 | `InMemoryTaskStore.delete` | `TaskStore.delete` | replaced | Scoped to the caller's owner. | `test_store_owner_parity.py` |
@@ -154,9 +240,9 @@ What Aion adds on top of cluster mode:
 | `PostgresTaskStore.get` | `TaskStore.get` | replaced | Hydrates history and artifacts from one snapshot. | `test_postgres_task_store.py` |
 | `PostgresTaskStore.delete` | `TaskStore.delete` | replaced | Removes the version row with the task, as a2a-sdk's versioned store does, locking it first. | `test_versioned_store_postgres.py` |
 | `PostgresTaskStore.list` | `TaskStore.list` | replaced | Keyset pagination with filter-bound page tokens. | `test_postgres_task_store.py` |
-| `PostgresVersionedTaskStore.save` | `VersionedTaskStore.save` | replaced | a2a-sdk's contract over Aion's schema; strips inline file content from the journaled event. | `test_versioned_store_postgres.py` |
-| `PostgresVersionedTaskStore.get` | `VersionedTaskStore.get` | replaced | Task and version from one snapshot; a task without a version row reads as `MISSING`. | `test_versioned_store_postgres.py` |
-| `PostgresVersionedTaskStore.delete` | `VersionedTaskStore.delete` | replaced | Delegates to `PostgresTaskStore.delete`. | `test_versioned_store_postgres.py` |
+| `PostgresVersionedTaskStore.save` | `VersionedTaskStore.save` | replaced | a2a-sdk's contract over Aion's schema, but for the chunks of the SDK's streamed artifacts: a chunk that leaves its section open is not written, and the next write journals the section; after a version conflict the writer's next `get` carries the open sections ([Streamed sections](#streamed-sections)). Strips inline file content from the journaled events. | `test_versioned_store_postgres.py`, `test_versioned_store_sections_postgres.py`, `distributed/test_stream_sections.py` |
+| `PostgresVersionedTaskStore.get` | `VersionedTaskStore.get` | replaced | Task and version from one snapshot; a task without a version row reads as `MISSING`. The reread of a writer whose write met a version conflict gets the sections that write left open ([Streamed sections](#streamed-sections)). | `test_versioned_store_postgres.py`, `test_versioned_store_sections_postgres.py` |
+| `PostgresVersionedTaskStore.delete` | `VersionedTaskStore.delete` | replaced | Delegates to `PostgresTaskStore.delete`, and forgets the task's open sections. | `test_versioned_store_postgres.py`, `test_versioned_store_sections_postgres.py` |
 | `PostgresVersionedTaskStore.list` | `VersionedTaskStore.list` | replaced | Delegates to `PostgresTaskStore.list`. | `test_store_owner_parity.py` |
 
 ## Database migrations
@@ -197,7 +283,7 @@ the same change to the tables Aion keeps on a2a-sdk's models, or mark the part
 | `add_a2a_routes_to_fastapi`, `create_agent_card_routes` | `AppFactory._build_app` |
 | A2A 0.3 compatibility (`enable_v0_3_compat=True`) | `AionJsonRpcDispatcher`, which installs `AionJSONRPC03Adapter` as the adapter |
 | `InMemoryPushNotificationConfigStore` | `PushNotificationFactory` |
-| `DatabasePushNotificationConfigStore` | `AionDatabasePushNotificationConfigStore`, built by `PushNotificationFactory`: a `MultiFernet` of every `ENCRYPTION_KEY` in place of the single key, and `create_table=False`, since the table comes from migration `009` |
+| `DatabasePushNotificationConfigStore` | `AionDatabasePushNotificationConfigStore`, built by `PushNotificationFactory`: a `MultiFernet` of every `ENCRYPTION_KEY` in place of the single key, and `create_table=False`, since the table comes from migration `009`; its reads for delivery are cached (see [Overridden methods](#overridden-methods)) |
 | `validate_push_notification_url` as `push_url_validator` of `DefaultRequestHandlerV2` and `BasePushNotificationSender` | `AppFactory`, on a server the platform hosts only (`push_url_validator()`) |
 | `resolve_user_scope`, `OwnerResolver` | default owner resolver of the stores and the agent |
 | `a2a.plugins.otel.OpenTelemetryPlugin` | `AionRequestHandler`, alone in the handler's plugin manager: the span of each A2A method (`SendMessage`, `GetTask`, ...), with the task and context ids, inside the request's span that `TracingMiddleware` opens; the agent turn's span, which `AionAgentRequestExecutor.execute` opens, sits inside it. Aion opens its own spans with the OpenTelemetry API (`aion.server.opentelemetry.traced`), not with a2a-sdk's deprecated `a2a.utils.telemetry`. a2a-sdk marks the plugin experimental: it may change in any release without a deprecation period. Creating it switches the deprecated per-method tracing off for the process, and `A2A_OTEL_PLUGIN_ENABLED=false` leaves the plugin opening no spans while that tracing stays off; a2a-sdk's own modules still import `a2a.utils.telemetry`, which warns with a `DeprecationWarning` when OpenTelemetry is installed. |

@@ -29,7 +29,7 @@ from .outbox import (
 )
 from .payload import big
 from .smoke import echo, help_menu
-from .streaming import stream, stream_marked, think
+from .streaming import stream, stream_marked, stream_slow, think
 
 __all__ = ["BEHAVIORS", "Behavior"]
 
@@ -40,6 +40,7 @@ BEHAVIORS: dict[str, Behavior] = {
     "echo": echo,
     "stream": stream,
     "stream-marked": stream_marked,
+    "stream-slow": stream_slow,
     "think": think,
     "react": react,
     "steps": steps,

@@ -108,8 +108,9 @@ class AppSettings(BaseEnvSettings):
             "task stands in the way of settles it first. A task whose turn runs in "
             "the server's own process is never settled. Tasks waiting for input "
             "are never touched. Keep it above the longest a turn of the agent can "
-            "go without writing a status or an artifact. 0 turns it off. "
-            "Default: 3600."
+            "go without writing a status or an artifact: a section of the streamed "
+            "answer or of the thoughts is written when it ends, not with each "
+            "chunk. 0 turns it off. Default: 3600."
         ),
     )
 

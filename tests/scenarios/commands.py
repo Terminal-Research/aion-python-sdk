@@ -31,6 +31,7 @@ __all__ = [
     "DEFAULT_SLOW_SECONDS",
     "stream_chunks",
     "stream_text",
+    "STREAM_SLOW_INTERVAL_SECONDS",
     "thought_text",
     "thoughts_texts",
     "think_text",
@@ -226,6 +227,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("echo", "Reply with the argument, unchanged", "<text>", ("smoke", "events")),
     Command("stream", "Stream an answer in n chunks", "<n>", ("streaming",)),
     Command("stream-marked", "Stream an answer in n chunks, marking the last one", "<n>", ("streaming",)),
+    Command("stream-slow", "Stream an answer in n chunks, a quarter of a second apart", "<n>", ("streaming",)),
     Command("think", "Think n thoughts, then reply", "<n>", ("streaming",)),
     Command("react", "React to the inbound message, then reply", tags=("events",)),
     Command("steps", "Emit n working statuses, then complete", "<n>", ("events",)),
@@ -347,6 +349,14 @@ def stream_chunks(count: int) -> tuple[str, ...]:
 def stream_text(count: int) -> str:
     """The whole answer ``stream <n>`` adds up to."""
     return "".join(stream_chunks(count))
+
+
+STREAM_SLOW_INTERVAL_SECONDS = 0.25
+"""The pause before each chunk of ``stream-slow <n>``, which streams the chunks of ``stream <n>``.
+
+Long enough that a scenario can act while one section is still being
+streamed: read the task, or subscribe to it on another server.
+"""
 
 
 # What ``think <n>`` sends, in order: n thoughts, then a reply. The reply is a

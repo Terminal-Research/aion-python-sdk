@@ -91,7 +91,9 @@ and a server whose database user cannot change the schema.
 `make tests-scenarios-distributed` runs those under
 `distributed/`, which start two servers of one agent over one database - a2a-sdk's
 cluster mode - and ask whether one of them follows, continues and cancels a task
-the other is running, and what becomes of the tasks of a server that died. Both
+the other is running, what becomes of the tasks of a server that died, and
+whether a streamed section reaches the other server whole once it ends
+(`distributed/test_stream_sections.py`, with `stream-slow`). Both
 use `POSTGRES_TEST_URL` when the environment names one and start a disposable
 PostgreSQL otherwise; without a database both skip themselves. The rest of the
 scenarios need no database and do not wait for one.

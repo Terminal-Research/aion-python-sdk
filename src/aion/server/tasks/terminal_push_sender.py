@@ -1,4 +1,4 @@
-"""Per-task push-notification decorator: every event the task stores, outcomes as the full Task."""
+"""Per-task push-notification decorator: every event of the task, outcomes as the full Task."""
 
 import logging
 from a2a.server.tasks.push_notification_sender import PushNotificationEvent, PushNotificationSender
@@ -31,14 +31,17 @@ def current_link_scope(task_manager: object) -> UploadContext | None:
 
 
 class TerminalTaskPushSender(PushNotificationSender):
-    """Shapes the push channel of one task: what the task stores.
+    """Shapes the push channel of one task: the events its manager applies.
 
     The event consumer dispatches every event it handles to the webhooks (see
-    ``EventConsumer._update_task_state`` in a2a-sdk), and the task manager
-    stores every one of them, so a receiver gets the events as they are,
-    with one exception: a non-active status update is replaced by the Task
-    snapshot, mirroring ``TerminalTaskProjection``. A task leaves the active
-    states through exactly one event - the full Task.
+    ``EventConsumer._update_task_state`` in a2a-sdk) once the task manager has
+    applied it to the task - a chunk of a streamed section before the store
+    writes the section - so a receiver gets the events as they are, with one
+    exception: a non-active status update is replaced by the Task snapshot,
+    mirroring ``TerminalTaskProjection``. A task leaves the active
+    states through exactly one event - the full Task - and it goes to the
+    webhooks the task has then, not to those cached for the events before it
+    (``send_with_link_scope``).
 
     An outcome can also be written without an event the consumer pushes: when
     the agent raises, a2a-sdk's producer writes ``FAILED`` into the store

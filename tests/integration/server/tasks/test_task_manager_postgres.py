@@ -101,11 +101,14 @@ async def test_the_producer_and_the_consumer_of_one_server_both_land(world, monk
     entered, release = asyncio.Event(), asyncio.Event()
     original = versioned._save_once
 
-    async def held(saved, *, event, prev_version, context):
-        if isinstance(event, TaskStatusUpdateEvent) and event.status.message.message_id == "producer":
+    async def held(saved, *, events, prev_version, context):
+        if any(
+            isinstance(event, TaskStatusUpdateEvent) and event.status.message.message_id == "producer"
+            for event in events
+        ):
             entered.set()
             await release.wait()
-        return await original(saved, event=event, prev_version=prev_version, context=context)
+        return await original(saved, events=events, prev_version=prev_version, context=context)
 
     monkeypatch.setattr(versioned, "_save_once", held)
 

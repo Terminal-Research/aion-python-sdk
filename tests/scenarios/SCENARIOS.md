@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-335 scenarios in 62 files, 749 runs across 2 frameworks: 669 run, 79 skipped, 1 independent of the framework.
+337 scenarios in 63 files, 753 runs across 2 frameworks: 673 run, 79 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -14,15 +14,15 @@ A status cell reads `✓` when it runs, `skip` when `frameworks.UNSUPPORTED`, `f
 
 |  | Covered | Not yet |
 |---|---|---|
-| Commands | 32 of 32: `help`, `echo`, `stream`, `stream-marked`, `think`, `react`, `steps`, `slow`, `artifacts`, `send-file`, `card`, `outbox-task`, `outbox-message`, `outbox-history`, `outbox-failed`, `outbox-pause`, `outbox-after-reply`, `outbox-failed-after-reply`, `ask`, `ask-twice`, `ask-fail`, `ask-value`, `ask-schema`, `fail`, `ext`, `whoami`, `event`, `config`, `ids`, `history`, `big`, `parts` | — |
+| Commands | 33 of 33: `help`, `echo`, `stream`, `stream-marked`, `stream-slow`, `think`, `react`, `steps`, `slow`, `artifacts`, `send-file`, `card`, `outbox-task`, `outbox-message`, `outbox-history`, `outbox-failed`, `outbox-pause`, `outbox-after-reply`, `outbox-failed-after-reply`, `ask`, `ask-twice`, `ask-fail`, `ask-value`, `ask-schema`, `fail`, `ext`, `whoami`, `event`, `config`, `ids`, `history`, `big`, `parts` | — |
 | Suites | 18 of 18: `smoke`, `streaming`, `events`, `terminal_states`, `interrupts`, `errors`, `artifacts`, `files`, `extensions`, `daemon`, `authentication`, `config`, `lifecycle`, `contexts`, `evolution`, `persistence`, `distributed`, `native` | — |
 
 ## Frameworks
 
 | Framework | Agent package | Entry | SDK extras | Commands implemented |
 |---|---|---|---|---|
-| langgraph | `tests.scenarios.agents.langgraph_core` | `graph.py:create_graph` | `langgraph-server` | 32 of 32 |
-| adk | `tests.scenarios.agents.adk_core` | `agent.py:create_agent` | `adk-server` | 31 of 32 |
+| langgraph | `tests.scenarios.agents.langgraph_core` | `graph.py:create_graph` | `langgraph-server` | 33 of 33 |
+| adk | `tests.scenarios.agents.adk_core` | `agent.py:create_agent` | `adk-server` | 32 of 33 |
 
 The `native` suite runs a second agent per framework instead: an ordinary agent on the framework's own path - a model, a tool, the framework's loop and memory - with no Aion authoring API and no part of the command contract. Its cells name the agent.
 
@@ -95,7 +95,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 25 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 22 | `make tests-scenarios-distributed` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 24 | `make tests-scenarios-distributed` |
 | `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 106 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
@@ -540,6 +540,15 @@ Two servers of a deployment with a schema prefix, started together over one data
 |---|---|---|---|---|---|
 | [A conversation paused on one server is resumed on the other](distributed/test_schema_prefix.py#L88 "test_a_conversation_paused_on_one_server_is_resumed_on_the_other") | `distributed` | `ask` | `default` | ✓ | ✓ |
 
+### `tests/scenarios/distributed/test_stream_sections.py`
+
+A streamed answer: every chunk to the clients, each section once to the database.
+
+| Scenario | Suite | Command | Deployment | langgraph | adk |
+|---|---|---|---|---|---|
+| [A subscriber on the other server gets the open section whole when it ends](distributed/test_stream_sections.py#L68 "test_a_subscriber_on_the_other_server_gets_the_open_section_whole_when_it_ends") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
+| [The owner's stream closes as CANCELED within a poll interval, not when the section would end.](distributed/test_stream_sections.py#L107 "test_a_cancel_on_the_other_server_stops_a_turn_in_the_middle_of_a_section") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
+
 ### `tests/scenarios/native/test_agent_transfer.py`
 
 Who answers after one agent handed the conversation to another.
@@ -879,6 +888,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `echo <text>` | Reply with the argument, unchanged | `smoke`, `events` | 25 | ✓ | ✓ |
 | `stream <n>` | Stream an answer in n chunks | `streaming` | 14 | ✓ | ✓ |
 | `stream-marked <n>` | Stream an answer in n chunks, marking the last one | `streaming` | 1 | ✓ | [skip](#frameworks) |
+| `stream-slow <n>` | Stream an answer in n chunks, a quarter of a second apart | `streaming` | 2 | ✓ | ✓ |
 | `think <n>` | Think n thoughts, then reply | `streaming` | 6 | ✓ | ✓ |
 | `react` | React to the inbound message, then reply | `events` | 4 | ✓ | ✓ |
 | `steps <n>` | Emit n working statuses, then complete | `events` | 6 | ✓ | ✓ |

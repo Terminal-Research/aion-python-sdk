@@ -72,6 +72,8 @@
 
 ### Bug Fixes
 
+* **server:** write a streamed answer and the agent's thoughts to PostgreSQL once per section instead of once per chunk, and read a task's push configurations at most once a second, but afresh for its outcome: every chunk cost a transaction that wrote the whole artifact again. Clients and push receivers still get every chunk; `GetTask`, and a subscriber on another server, see a section once it ends. When another server cancels a task or settles it as abandoned, the server running its turn learns of it within 0.5 s and streams the answer until then, so a webhook can get a few chunks after the cancelled `Task`
+
 * **cli:** report pending runtime health checks at startup and warn if registration takes a minute
 
 * **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, with one user or a group, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. A gateway conversation that began on an earlier release starts a new ADK session: its earlier session and the shared `user:` state are not read
