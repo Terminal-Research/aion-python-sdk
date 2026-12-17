@@ -101,9 +101,7 @@ def empty_database() -> Iterator[str]:
 def user_without_schema_rights(database_url: str) -> Iterator[str]:
     """A login that may read and write the migrated tables and change nothing else.
 
-    It can neither create a schema in the database nor a table in any schema
-    the SDK uses: what a deployment gives its servers when it migrates
-    beforehand with ``DB_MIGRATE_ON_START=false``.
+    This user cannot create schemas or tables in the SDK schemas.
 
     Args:
         database_url: A database already migrated.

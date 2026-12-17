@@ -1,13 +1,8 @@
-"""Tests for the retry policy around version registration.
-
-What is worth pinning here is which failures are worth retrying. That is the only
-real decision in the service, it has no other guardrail, and it fails silently:
-misjudge one code and the deployment stays invisible to the platform with nothing
-red anywhere. The loop around it is a ``while True`` and needs no test of its own.
-"""
+"""Registration retry policy and operator messages during startup."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from uuid import UUID
 
@@ -139,42 +134,83 @@ async def test_rejected_credentials_are_not_retried(monkeypatch):
     assert calls["count"] == 1
 
 
-async def test_the_warnings_stop_once_local_mode_is_declared(monkeypatch, caplog):
-    """Three warnings, then quiet: the state is announced once, not repeated.
+def pending_health() -> GraphQLClientGraphQLMultiError:
+    """The platform has received registration and is checking runtime health."""
+    return GraphQLClientGraphQLMultiError(
+        [GraphQLClientGraphQLError(
+            message="Registration awaits runtime health confirmation.",
+            extensions={"code": "SERVICE_UNAVAILABLE"})],
+        None)
 
-    Nothing after the third attempt can say anything that line has not - the same
-    endpoint fails the same way for as long as it is down - and an hourly reminder
-    would only teach the reader to skip the level this service warns on.
-    """
+
+async def test_health_confirmation_on_fourth_attempt(monkeypatch, caplog):
+    """Several normal startup deferrals should produce no warning."""
     caplog.set_level(logging.DEBUG)
-    install_failing_client(
-        monkeypatch, httpx.ConnectTimeout(""), succeed_after=6)
+    install_failing_client(monkeypatch, pending_health(), succeed_after=4)
 
     assert await register_version.AionDeploymentRegisterVersionService().execute([])
 
-    levels = [record.levelno for record in caplog.records]
-    assert levels == [
-        logging.WARNING,  # a deployment the platform cannot reach is not ordinary
-        logging.WARNING,
-        logging.WARNING,  # ...and this one says what that has added up to
-        logging.DEBUG,    # from here the retrying is nobody's business
-        logging.DEBUG,
-        logging.INFO,     # the only line that revokes local mode
-    ]
-    assert "serve locally" in caplog.records[2].message
-    assert "no longer serving locally" in caplog.records[-1].message
+    assert [record.levelno for record in caplog.records] == [
+        logging.INFO, logging.DEBUG, logging.DEBUG, logging.INFO]
+    assert caplog.messages[0] == (
+        "Waiting for runtime health confirmation. Registration will retry automatically.")
+    assert caplog.messages[-1] == "Version registration completed successfully on attempt 4."
 
 
-async def test_a_run_that_never_reached_local_mode_says_nothing_about_it(
-        monkeypatch, caplog):
-    """The success line claims to end a state, so it must not invent one."""
+async def test_unrelated_outage_is_visible_immediately(monkeypatch, caplog):
+    """The same GraphQL code also covers failures unrelated to health checks."""
     caplog.set_level(logging.DEBUG)
     install_failing_client(
-        monkeypatch, httpx.ConnectTimeout(""), succeed_after=2)
+        monkeypatch, graphql_errors("SERVICE_UNAVAILABLE"), succeed_after=4)
 
-    await register_version.AionDeploymentRegisterVersionService().execute([])
+    assert await register_version.AionDeploymentRegisterVersionService().execute([])
 
-    assert "locally" not in caplog.records[-1].message
+    assert caplog.records[0].levelno == logging.WARNING
+    assert "SERVICE_UNAVAILABLE" in caplog.messages[0]
+    assert "locally" not in caplog.text
+
+
+async def test_slow_registration_warns_once_during_backoff(monkeypatch, caplog):
+    """A minute can elapse while the SDK sleeps between registration attempts."""
+    caplog.set_level(logging.WARNING, logger=register_version.__name__)
+    install_failing_client(monkeypatch, pending_health(), succeed_after=5)
+    loop = asyncio.get_running_loop()
+    call_later = loop.call_later
+
+    def advance_to_warning(delay, callback, *args):
+        assert delay == 60
+        return call_later(0, callback, *args)
+
+    monkeypatch.setattr(loop, "call_later", advance_to_warning)
+    assert await register_version.AionDeploymentRegisterVersionService().execute([])
+
+    assert len(caplog.records) == 1
+    assert caplog.records[0].levelno == logging.WARNING
+    assert "60 seconds" in caplog.messages[0]
+
+
+async def test_shutdown_cancels_pending_warning(monkeypatch, caplog):
+    """A deployment that stopped retrying must never report a late warning."""
+    caplog.set_level(logging.WARNING, logger=register_version.__name__)
+    install_failing_client(monkeypatch, pending_health(), succeed_after=3)
+    monkeypatch.setattr(register_version, "REGISTRATION_WARNING_SECONDS", 0)
+    task = asyncio.create_task(
+        register_version.AionDeploymentRegisterVersionService().execute([]))
+    await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0)
+    assert not caplog.records
+
+
+async def test_registration_refusal_is_an_immediate_error(monkeypatch, caplog):
+    calls = install_failing_client(monkeypatch, graphql_errors("BAD_USER_INPUT"))
+
+    assert not await register_version.AionDeploymentRegisterVersionService().execute([])
+
+    assert calls["count"] == 1
+    assert caplog.records[0].levelno == logging.ERROR
 
 
 async def test_retrying_is_not_capped(monkeypatch):

@@ -333,11 +333,10 @@ reserved and before any task, upload or push config. Nothing a current server
 writes takes that shape, so two servers reserving a new context cannot
 disagree about it.
 
-Upgrading follows one order: stop every process of the previous version,
-run the migration (`aion db migrate`, or a server starting against the
-database with `DB_MIGRATE_ON_START`), then start the new version. An old process still writing during or after the
-migration creates tasks and state no reservation knows about, and the check
-at first use cannot make up for it.
+Stop every process of the previous version, run `aion db migrate`, then
+start the new version. An old process writing during or after the migration
+creates tasks and state without reservations. The check at first use cannot
+recover those reservations.
 
 ### One turn at a time in a context
 

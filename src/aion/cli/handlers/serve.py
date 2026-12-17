@@ -222,10 +222,8 @@ class ServeHandler:
         registered = await AionDeploymentRegisterVersionService().execute(agent_ids)
         if not registered:
             logger.error(
-                "The agents are serving locally but the platform refused the "
-                "deployment version, so they will receive no platform traffic and "
-                "no connection to the platform was opened - restart once the cause "
-                "above is resolved")
+                "Platform registration was refused. Resolve the error above "
+                "and restart the deployment.")
             return
 
         self._websocket_manager = AionWebSocketManager(

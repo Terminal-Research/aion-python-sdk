@@ -148,8 +148,7 @@ class AppFactory:
             await self.token_verifier.load()
 
         with startup_phase("database.prepare"):
-            # 1. Initialize database, then migrate or check it as
-            #    DB_MIGRATE_ON_START says
+            # 1. Prepare the database before initializing extensions.
             if await self.db_factory.initialize():
                 await prepare_database(self.db_factory.db_manager)
 

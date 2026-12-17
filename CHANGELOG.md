@@ -15,6 +15,8 @@
 
 ### Features
 
+* **core:** expose optional `mention` and `direct` flags on incoming message events
+
 * **server:** give clients the agent's address behind the proxy in its agent card when `AION_PUBLIC_URL` names the proxy's public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id percent-encoded, as in every agent path the proxy and the CLI give. Without it the card keeps the address the server listens on
 
 * **cli:** restart an agent that stops while `aion serve` serves, on the same port, after a pause that doubles from 1 s up to 60 s; requests that reach it meanwhile wait for the new process. `aion serve` no longer exits when every agent has stopped
@@ -69,6 +71,8 @@
 * **models:** discover transcription and synthesis models, provider formats, and voice IDs
 
 ### Bug Fixes
+
+* **cli:** report pending runtime health checks at startup and warn if registration takes a minute
 
 * **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, with one user or a group, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. A gateway conversation that began on an earlier release starts a new ADK session: its earlier session and the shared `user:` state are not read
 * **proxy:** cancel the request to an agent when its client disconnects before the agent answers: an abandoned request to a hung or dead agent held its connection to the agent, and 100 of them made every other agent behind the proxy answer `504` after 30 s
@@ -131,6 +135,10 @@
 ### Miscellaneous Chores
 
 * **server:** run on a2a-sdk 1.4.1, pinned exactly: a task whose start is cancelled, such as by a client that disconnects meanwhile, no longer leaves its `ActiveTask` behind
+
+### Documentation
+
+* **cli:** describe database setup through `aion db migrate` and `aion db check`
 
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 

@@ -809,15 +809,15 @@ An ADK Workflow served as the agent.
 
 ### `tests/scenarios/persistence/test_database_migrations.py`
 
-Migrating the database: `aion db migrate`, `aion db check` and DB_MIGRATE_ON_START.
+Checking and applying database migrations with `aion db check` and `aion db migrate`.
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [A server migrates an empty database when it starts](persistence/test_database_migrations.py#L63 "test_a_server_migrates_an_empty_database_when_it_starts") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [A server that may not migrate refuses an empty database](persistence/test_database_migrations.py#L77 "test_a_server_that_may_not_migrate_refuses_an_empty_database") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [Every turn writes the task and the framework's conversation state.](persistence/test_database_migrations.py#L85 "test_a_server_without_schema_rights_serves_a_database_migrated_beforehand") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [What a rollback leaves behind: migrations only add, so the older code runs on it.](persistence/test_database_migrations.py#L106 "test_a_database_newer_than_the_code_is_reported_and_served") | `persistence` | `echo` | `default` | ✓ | ✓ |
-| [Aion db check finds an empty database behind until aion db migrate](persistence/test_database_migrations.py#L51 "test_aion_db_check_finds_an_empty_database_behind_until_aion_db_migrate") | `persistence` | — | `default` | any | any |
+| [A server migrates an empty database when it starts](persistence/test_database_migrations.py#L60 "test_a_server_migrates_an_empty_database_when_it_starts") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [A server that may not migrate refuses an empty database](persistence/test_database_migrations.py#L74 "test_a_server_that_may_not_migrate_refuses_an_empty_database") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [Every turn writes the task and the framework's conversation state.](persistence/test_database_migrations.py#L82 "test_a_server_without_schema_rights_serves_a_database_migrated_beforehand") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [What a rollback leaves behind: migrations only add, so the older code runs on it.](persistence/test_database_migrations.py#L103 "test_a_database_newer_than_the_code_is_reported_and_served") | `persistence` | `echo` | `default` | ✓ | ✓ |
+| [Aion db check finds an empty database behind until aion db migrate](persistence/test_database_migrations.py#L48 "test_aion_db_check_finds_an_empty_database_behind_until_aion_db_migrate") | `persistence` | — | `default` | any | any |
 
 ### `tests/scenarios/persistence/test_evolution.py`
 

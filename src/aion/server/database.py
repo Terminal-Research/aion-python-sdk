@@ -8,9 +8,8 @@ sessions. The frameworks are the installed plugins, not the agents'
 frameworks: no agent code runs.
 
 ``aion db migrate`` and ``aion db check`` call :func:`migrate_database` and
-:func:`check_database`. A starting server calls :func:`prepare_database`,
-which does one or the other as ``DB_MIGRATE_ON_START`` says. Agent build and
-the stores only connect to tables that exist.
+:func:`check_database`. A starting server calls :func:`prepare_database`
+before any agent stores connect.
 
 Migrations only add. A database migrated by a newer SDK version is reported
 ``AHEAD`` and left as it is, with a warning, and the server starts: the older
@@ -79,17 +78,13 @@ async def check_database(db_manager: DbManagerProtocol) -> list[SchemaCheck]:
 
 
 async def prepare_database(db_manager: DbManagerProtocol) -> None:
-    """Make the database ready for a starting server, as ``DB_MIGRATE_ON_START`` says.
-
-    With ``DB_MIGRATE_ON_START`` on (the default) the server migrates, as
-    ``aion db migrate`` does. With it off the server only checks, and the
-    database user needs no right to change the schema.
+    """Prepare the SDK and framework schemas before agent stores connect.
 
     Args:
         db_manager: An initialized database manager.
 
     Raises:
-        DatabaseBehindError: Migrations are off and the database lacks some.
+        DatabaseBehindError: The database lacks required migrations.
     """
     if db_settings.migrate_on_start:
         await migrate_database(db_manager)
@@ -104,7 +99,7 @@ async def prepare_database(db_manager: DbManagerProtocol) -> None:
     if behind:
         details = "; ".join(f"{check.name}: {check.detail}" for check in behind)
         raise DatabaseBehindError(
-            f"The database is not migrated ({details}). DB_MIGRATE_ON_START is false, so run "
+            f"The database is not migrated ({details}). Run "
             "`aion db migrate` before starting the server."
         )
     logger.info("Database migrations are applied")

@@ -78,6 +78,10 @@ This command reads your `aion.yaml` configuration and launches all configured AI
 * `--port-range-end INTEGER` - Ending port of the range for proxy and agents (default: port_range_start + 1000)
 * `--startup-timeout INTEGER` - Timeout in seconds to wait for startup confirmation from agents and proxy (0 to skip, default: 30)
 
+While Aion confirms runtime health, the server logs a notice and retries
+registration automatically. It warns after a minute if registration is still
+pending. A refusal is reported immediately and stops retries.
+
 **Configuration Requirements:**
 - At least one agent must be configured in your `aion.yaml` file
 - Proxy server is started automatically
@@ -369,11 +373,6 @@ database user may create one; otherwise the command fails with the
 nothing; it prints one line per set of tables and exits non-zero when the
 database is behind this SDK version. A database migrated by a newer SDK
 version is reported and accepted, since migrations only add.
-
-A server applies the migrations itself when it starts. With
-`DB_MIGRATE_ON_START=false` it only checks them and refuses to start while the
-database is behind; run `aion db migrate` before the servers start, and their
-database user needs no right to change the schema.
 
 **Usage:**
 
