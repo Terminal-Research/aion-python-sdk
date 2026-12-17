@@ -1,6 +1,7 @@
 """Per-call stream executor for LangGraph astream."""
 
 import logging
+import warnings
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Optional
@@ -59,6 +60,16 @@ def _internal_call_marker() -> Optional[tuple[str, Any]]:
     ``LLMToolEmulator`` call the model with it, and so may any middleware
     through ``internal_call_metadata()``; its value is a token of the process,
     so the user cannot set it. langchain before 1.3.15 marks no call.
+
+    From langchain 1.7 these middlewares also tag the call with LangGraph's
+    ``TAG_NOSTREAM``, so LangGraph keeps it out of the "messages" stream before
+    the server sees it, and ``internal_call_metadata()`` is deprecated. The
+    marker still recognizes a call that carries only the metadata, from a
+    middleware that uses the deprecated helper. Reading the token through that
+    helper would print langchain's deprecation warning wherever the server is
+    imported, the output of every ``aion`` command included, so the warning is
+    suppressed for this one read. Once langchain drops the module, the import
+    fails and no call is marked.
     """
     try:
         from langchain.agents.middleware.internal_call_transformer import (
@@ -67,7 +78,11 @@ def _internal_call_marker() -> Optional[tuple[str, Any]]:
         )
     except ImportError:
         return None
-    return INTERNAL_CALL_METADATA_KEY, internal_call_metadata()[INTERNAL_CALL_METADATA_KEY]
+    with warnings.catch_warnings():
+        # LangChainDeprecationWarning is a DeprecationWarning.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        metadata = internal_call_metadata()
+    return INTERNAL_CALL_METADATA_KEY, metadata[INTERNAL_CALL_METADATA_KEY]
 
 
 _INTERNAL_CALL = _internal_call_marker()
@@ -81,16 +96,20 @@ def is_internal_call(metadata: Any) -> bool:
     return metadata.get(key) == token
 
 
-class _ModelCallFailures(BaseCallbackHandler):
-    """Tells the converter which model call failed after it streamed chunks.
+class _ModelCalls(BaseCallbackHandler):
+    """Tells the converter which message ids a model call used, and which call failed after it streamed chunks.
 
     langchain-core ends a model call's stream with a chunk marked
     ``chunk_position="last"`` only when the call succeeds; a call that fails
     partway - one a retry or a fallback then makes again - just stops. This
     handler counts the chunks each call sends, under each message id, as
     LangGraph's "messages" stream gets them, and reports the counts when the
-    call fails (``LangGraphA2AConverter.call_failed``). It runs inline, as
-    the handler of that stream does.
+    call fails (``LangGraphA2AConverter.call_failed``).
+
+    A call can stream under more than one message id (the OpenAI Responses
+    API does); when it ends, the handler reports every id its chunks and its
+    finished message carried as one call (``LangGraphA2AConverter.same_call``).
+    It runs inline, as the handler of that stream does.
     """
 
     run_inline = True
@@ -106,7 +125,13 @@ class _ModelCallFailures(BaseCallbackHandler):
             sent[message.id] = sent.get(message.id, 0) + 1
 
     def on_llm_end(self, response: Any, *, run_id: UUID, **kwargs: Any) -> None:
-        self._streamed.pop(run_id, None)
+        ids = set(self._streamed.pop(run_id, {}))
+        for generations in getattr(response, "generations", None) or ():
+            for generation in generations:
+                message_id = getattr(getattr(generation, "message", None), "id", None)
+                if message_id:
+                    ids.add(message_id)
+        self._converter.same_call(ids)
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
         for message_id, chunks in self._streamed.pop(run_id, {}).items():
@@ -227,7 +252,7 @@ class StreamExecutor:
         if runtime_context is not None:
             kwargs["context"] = runtime_context
         if "messages" in self._stream_modes:
-            config = merge_configs(config, {"callbacks": [_ModelCallFailures(self._converter)]})
+            config = merge_configs(config, {"callbacks": [_ModelCalls(self._converter)]})
 
         stream = self._graph.astream(
             inputs, config, stream_mode=self._stream_modes, subgraphs=True, **kwargs

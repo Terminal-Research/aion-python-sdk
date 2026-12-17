@@ -165,9 +165,9 @@ aion.cli
 - Keep model helpers in the framework's authoring subpackage. Aion model
   service calls use request-scoped principal and usage attribution rather
   than a separate direct model client in a toolkit.
-- Keep `aion.mcp` importable in a base install: import its ASGI proxy only
-  through `load_proxy()`. Keep the `aion.cli` module importable without the
-  server extra; do not import `aion.server` at module load time.
+- Keep `aion.mcp` importable in a base install. Keep the `aion.cli` module
+  importable without the server extra; do not import `aion.server` at module
+  load time.
 - Treat the production proxy HTTP surface and A2A streaming behavior as
   public contracts. Preserve streaming responses and valid transfer framing;
   verify compatibility with scenario tests when changing them.

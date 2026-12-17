@@ -30,4 +30,9 @@ The numbered guarantees are asserted, one test each, in
     silently rather than raising to the caller.
 11. The upstream response stream is always closed after the downstream
     response completes, including when the downstream client disconnects.
+12. A client that disconnects before the agent answers cancels the request to
+    the agent, so it holds no connection; the handler answers 499 and leaves
+    no line of its own.
+13. Connections to the agents are not limited in number, so the open streams
+    of one agent never keep a request to another waiting.
 """

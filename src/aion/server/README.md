@@ -65,7 +65,7 @@ built with another, so the tasks table's `owner_scope` and the task's push
 notification configs always name the same owner.
 
 The framework state behind the tasks - LangGraph's checkpoint `thread_id`,
-ADK's session `user_id` - belongs to the conversation (`StateScope`). A
+ADK's session - belongs to the conversation (`StateScope`). A
 private conversation is its caller's, and its state owner is that same owner.
 A conversation Aion routes through its gateway, named by a verified
 invocation token, is shared: its state is keyed by the receiving agent
@@ -73,11 +73,12 @@ identity and the edge environment (`aion.gateway:<identity>:<edge>`) and the
 context, so every participant's turn sees the same conversation, while each
 task - reading, continuing, cancelling it, its push configs - stays its
 initiator's. What an agent keeps across conversations - a LangGraph store,
-an ADK memory service - is its caller's for a private conversation, in all
-of their conversations, and the conversation's own for a gateway one
-(`memory_owner`): every conversation of the receiving agent in its
-environment, with any user, shares that state owner. Context
-admission keeps a context private or shared, never both (see below).
+an ADK memory service, ADK's `user:` state and `user:` artifacts - is its
+caller's for a private conversation, in all of their conversations, and the
+conversation's own for a gateway one (`memory_owner`): every conversation of
+the receiving agent in its environment, with any user, shares that state
+owner. Context admission keeps a context private or shared, never both (see
+below).
 A custom resolver is passed to the agent:
 `AionAgent.from_adapter(..., owner_resolver=...)`; it receives the request's
 `ServerCallContext`, whose user is the caller described below.
@@ -96,7 +97,8 @@ and the agent never runs.
 
 A refusal is always `401` with an RFC 6750 `WWW-Authenticate: Bearer`
 challenge (`error="invalid_token"` when a token was presented), or `503` with
-`Retry-After` while the verification keys have not loaded. Its body is written
+`Retry-After` while the verification keys have not loaded or could not be
+fetched to look up the token's key. Its body is written
 in the error format of the transport the path belongs to:
 
 | Path | `401` body | `503` body |
@@ -207,17 +209,30 @@ The keys are the JWKS at `{AION_API_HOST}/runtime/a2a/verification-keys`, a
 public endpoint that needs no credentials (`JwksKeySource`). It has to be
 HTTPS, or plain HTTP to a loopback address for development:
 
-- The keys load at startup and are kept for the life of the process: no timer,
-  no refresh. A key endpoint outage after that changes nothing.
+- The keys load at startup. A token whose `kid` is loaded never causes a fetch,
+  and nothing is fetched on a timer.
 - Only EC P-256 keys for ES256 are kept, without a private part, and only under
   a `kid` that is the key's RFC 7638 thumbprint. A `kid` published twice is
-  ambiguous and used for neither. A token whose `kid` is not loaded is refused
-  without a fetch.
-- A fetch has 5 seconds in total, reads at most 64 KiB and follows no
-  redirect.
+  ambiguous and used for neither.
+- A token whose `kid` is not loaded is how a new Aion key shows up. If the
+  token could be valid - a `kid` in thumbprint form and, read without the
+  signature, this server's `iss` and `aud` and an `exp` that has not passed -
+  the request waits for a fetch that starts after it arrived, and is verified
+  with the key it brings. Otherwise it is refused at once, without a fetch.
+  Waiting requests share one fetch, and fetches start at least 5 seconds apart
+  (`REFETCH_INTERVAL_SECONDS`), so a stream of forged tokens costs at most one
+  request to Aion every 5 seconds and a real one waits at most about 10.
+- A successful fetch replaces the whole set: a key Aion no longer publishes no
+  longer verifies. A failed one keeps the keys there are; the request whose
+  key it was fetched for is answered `503` with `Retry-After`.
+- A fetch has 5 seconds in total, reads at most 64 KiB, follows no redirect and
+  sends `Cache-Control: no-cache`, so a cache on the way does not serve an old
+  set.
 - Until keys load, a request is answered `503` with `Retry-After`, never let
   through unchecked. It may start a new fetch, at most one a second; concurrent
-  requests share it. The first failure logs a warning, repeats log at debug.
+  requests share it. The first failure in a row logs a warning, repeats log at
+  debug. A change of the key set is logged at info with the `kid`s added and
+  removed.
 
 The startup log says whether the server is hosted on the Aion platform.
 
@@ -364,8 +379,13 @@ server or many:
   and in `TurnSessionService.append_event` and `append_events`), and a turn
   that lost it stops on `ContextTakenError` without writing.
 - A server that stops between taking the context and storing the task leaves
-  a turn with no task; it is ignored once it is `UNSTORED_TURN_SECONDS` (60)
-  old. A server that dies during a turn leaves the task `WORKING` and the
+  a turn with no task. A turn that ends waiting for input and does not release
+  the context - the server stops first, or the release fails - leaves a turn
+  of a task waiting for input. Either is ignored once it is
+  `LEFT_TURN_SECONDS` (60) old; until then a waiting task's turn may be its
+  reply's, which takes the context before the task is working again. The
+  reply of a task left holding the context that long takes it again with a
+  new time. A server that dies during a turn leaves the task `WORKING` and the
   context held until the task is cancelled or settled `task_abandoned` (see
   `AION_STALE_TASK_TIMEOUT`). A server that stops cleanly fails its running
   tasks with `server_shutdown`, which frees their contexts.
@@ -434,9 +454,11 @@ context holder's state scope, and the tasks, their messages, artifacts,
 versions, journal events (`task_events`), push configurations and the bindings
 are removed in one storage step. The reservation becomes `deleted`, and the next
 message with that context ID reserves it afresh: a new conversation, with
-nothing of the old one. What a framework keeps for the user rather than the
-conversation - a LangGraph graph's store, an ADK agent's memory and its
-`user:` state - stays.
+nothing of the old one. What a framework keeps under the memory owner
+(`memory_owner`) - a LangGraph graph's store, an ADK agent's memory and its
+`user:` state - stays. A gateway conversation's memory owner names its
+context, so a new conversation with that context ID finds what the deleted
+one kept there.
 
 **Retention.** A context keeps its whole history for as long as it lives:
 every task, with its messages, artifacts, versions and journal events, and
@@ -526,6 +548,15 @@ this section says otherwise.
   `SendStreamingMessage` receives the refusal as the error event of the
   stream it opened. Push notifications, `SendMessage` and `GetTask` work as
   for any agent.
+- **An error the server did not plan for** - the database refusing the
+  connection, a bug - answers `-32603` with `Internal error` and the
+  standard `google.rpc.ErrorInfo` detail (`reason` `INTERNAL_ERROR`),
+  without the exception's text: no database address, SQL or parameters
+  reach the client. This holds for every method, A2A 1.0 and 0.3 and the
+  Context extension's, in a plain response and as the last event of a
+  stream. The exception goes to the server log as an ERROR record with its
+  traceback. A2A errors (`TaskNotFoundError` and the others) keep their
+  text, and so does an `InternalError` raised with a message of its own.
 - **`message/send`** always answers with a `Task`, never a bare `Message`,
   and every stream - `SendStreamingMessage` and `SubscribeToTask` alike -
   closes with the stored `Task`, where a2a-sdk may close one with the last
@@ -549,6 +580,16 @@ this section says otherwise.
   PostgreSQL store also refuses one issued for different filters.
 - **The agent card** carries a weak `ETag`; a request with a matching
   `If-None-Match` answers `304`.
+- **The address in the agent card**, in both of its interfaces, is the
+  agent's address behind the proxy when `AION_PUBLIC_URL` gives the proxy's
+  public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id
+  percent-encoded by `build_agent_path` (`aion.server.constants`), the
+  builder the proxy's routes and the CLI use too. The variable always names
+  the proxy, also for a server started without one; a value that is not an
+  absolute `http` or `https` address, or that carries a query or a fragment,
+  stops the server at startup. Without it the card gives the address the
+  server listens on, `http://0.0.0.0:<port>`, which reaches the agent only
+  from the same machine.
 - **Push notifications** carry the config's `token` as
   `X-A2A-Notification-Token` and its `authentication` as `Authorization:
   <scheme> <credentials>`; credentials without a scheme are sent as
@@ -568,24 +609,32 @@ follows it through one of the methods below. The task stores everything the
 run produces - status changes with their messages, artifacts (the streamed
 answer and the agent's thoughts among them, see [The SDK's own
 artifacts](#the-sdks-own-artifacts)), the outcome - so every method sees the
-same task.
+same task. A streamed section of the answer or of the thoughts is stored once
+it ends: a stream of the server running the task and its push notifications
+get each chunk as it comes, while a read of the task, and a subscriber on
+another server, get the section once it has ended.
 
 | Method | How it is delivered | What arrives | Connection held |
 |---|---|---|---|
 | `SendStreamingMessage` | SSE on the request, opened and closed by the stored `Task` | every event of the run | until the task has an outcome or waits for input |
 | `SendMessage` | one JSON response: the `Task` once it has an outcome or waits for input; with `configuration.returnImmediately`, the task at once while the run goes on | the task | as for the stream; none with `returnImmediately` |
-| push notifications | `configuration.taskPushNotificationConfig` on a send, or `CreateTaskPushNotificationConfig`; the server POSTs each change the task stores to the webhook, an outcome or a wait for input as the full `Task` | every event of the run | none |
-| `SubscribeToTask` | SSE: the stored task, then the live events until the task stops; a task that already has an outcome is refused | every event of the run; on another server read from the task's journal | until the task stops |
-| `GetTask` | one JSON response: the stored task, its history cut to `historyLength` | the task | none |
+| push notifications | `configuration.taskPushNotificationConfig` on a send, or `CreateTaskPushNotificationConfig`; the server POSTs each event of the run to the webhook, an outcome or a wait for input as the full `Task` | every event of the run | none |
+| `SubscribeToTask` | SSE: the stored task, then the live events until the task stops; a task that already has an outcome is refused | every event of the run; on another server read from the task's journal, a streamed section in one event once it ends | until the task stops |
+| `GetTask` | one JSON response: the stored task, its history cut to `historyLength`; a streamed section still open is not in it | the task | none |
 
 Push carries every outcome the task stores, including those the run did not
 write itself: a cancel written by another server, the `FAILED` of an agent
-that raised, a task settled at shutdown or as abandoned. Each change is
-queued for every webhook of the task once it is stored, and a webhook
+that raised, a task settled at shutdown or as abandoned. Each event is
+queued for every webhook of the task once the server has applied it to the
+task, and a webhook
 receives the task's events one at a time, in order, in the background: the
 stream, the answers and a cancel do not wait for it, so a push can arrive
 after the same change reached a stream or an answer. Each attempt waits up
-to `PUSH_NOTIFICATION_TIMEOUT_SECONDS` (default 5 s) for the webhook.
+to `PUSH_NOTIFICATION_TIMEOUT_SECONDS` (default 5 s) for the webhook. The
+webhooks are the task's push configurations as the server read them at most
+a second before: a configuration created or deleted through this server
+counts at once, one created or deleted on another server within a second.
+An outcome goes to the configurations the task has when it is pushed.
 
 A delivery is acknowledged by a success status. A timeout, a connection
 that failed, or HTTP 408, 429 or 5xx is tried again after 1, 2, 4, 8 and
@@ -614,7 +663,15 @@ servers of one agent can share the database. The rules are a2a-sdk's:
 - Any server executes any request it receives. Each task has a version in
   `task_versions`; every write names the version it was derived from, and a
   stale one is refused. The event of each write goes to `task_events` in the
-  same transaction.
+  same transaction. The chunks of `aion:stream-delta` and
+  `aion:thinking-delta` are not written one by one: a section is written when
+  it ends - with its last chunk, or with the task's next write - and goes to
+  the journal as one event: a section of the answer whole, starting the
+  artifact over, a section of the thoughts as the thoughts it adds. A section
+  still open when the task is cancelled on another server, or when the
+  server running it dies, is not in the task; after such a cancel the server
+  running the turn goes on streaming and pushing its chunks until it reads
+  the cancel from the journal, within 0.5 s.
 - A subscriber on a server that is not running the task is served the stored
   task and then the task's journal, polled every 0.5 s, until the task stops
   again. The server running a turn follows its task's journal the same way
@@ -661,7 +718,8 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   versioned: a task written in the meantime keeps its state, and a turn
   still running somewhere is stopped as after a remote cancel. Keep the
   timeout above the longest a turn of the agent goes without writing a status
-  or an artifact.
+  or an artifact; a section of the streamed answer or of the thoughts is
+  written when it ends, not with each chunk.
 - An orderly shutdown stops accepting requests, then asks every turn it runs
   to stop (`TaskExecutor.cancel`) and waits together for the ones whose
   executor can stop them: the server closes such a turn's task `FAILED` with
@@ -679,9 +737,9 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   timeout of the platform running the server - Kubernetes
   `terminationGracePeriodSeconds`, `docker stop -t` - so the server's own
   shutdown finishes first.
-- The journal keeps every event of a task for as long as the task exists.
-  Deleting the task, or its context, removes its events in the same
-  transaction as the task.
+- The journal keeps the events of every write of a task for as long as the
+  task exists. Deleting the task, or its context, removes its events in the
+  same transaction as the task.
 
 Without a database the store is in memory and the server is a2a-sdk's single
 process: no versions, no journal, nothing shared, so one server only.
@@ -721,10 +779,12 @@ and push subscribers all get them:
 
 - `aion:stream-delta` is the answer the model streamed. A section's chunks
   arrive with `append` set (the first without it, which starts the artifact
-  over) and are stored and delivered as the agent produced them. The
-  section ends with `lastChunk` set: on its last chunk when the framework
-  marks it, or else on an empty chunk after it; the text is never sent
-  again. When the task stops (`COMPLETED`, `INPUT_REQUIRED`, `FAILED`,
+  over) and are delivered as the agent produced them. The section ends with
+  `lastChunk` set: on its last chunk when the framework marks it, or else on
+  an empty chunk after it; the text is never sent again. With PostgreSQL the
+  task stores the section once it ends, not each chunk (see [Several servers
+  of one agent](#several-servers-of-one-agent)); the in-memory store stores
+  each chunk. When the task stops (`COMPLETED`, `INPUT_REQUIRED`, `FAILED`,
   `CANCELED`), the task manager joins the text it holds into one part
   (`join_streamed_answer`), which the closing Task, `GetTask` and
   `GetContext` with `includeArtifacts: true` return. A later section of the task replaces the earlier
@@ -747,7 +807,9 @@ and push subscribers all get them:
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code
   sends (`emit_thinking`, `Thread.thinking`): one text part per thought, for
   the whole task. The pipeline makes the task's first thought create the
-  artifact and every later one extend it.
+  artifact and every later one extend it. A thought never ends its section:
+  with PostgreSQL the thoughts are stored with the task's next write - a
+  status, another artifact, the end of a section of the answer.
 - `aion:reaction` is the agent's latest reaction to a message.
 - `aion:assistant-answer` is given to a task that completes having produced
   no result in any of its turns - no artifact but its thoughts
@@ -817,7 +879,18 @@ and migration work dispatched with `asyncio.to_thread` retain that context.
 
 Readiness is acknowledged after lifespan initialization and socket binding.
 Startup spans finish at readiness or failure; the launcher records a failed
-startup if any required child fails. With `--startup-timeout 0`, the launcher
+startup if any required child fails.
+
+A failed startup is logged once, by the span that ends it:
+`agent.startup failed: <reason>`. A `ConfigurationError` is logged without a
+traceback, since its message says what to change: an unreachable
+`POSTGRES_URL` (`DatabaseUnavailableError`, with the driver's reason), a
+database behind its migrations, a user without the rights to migrate, wrong
+authentication or file storage settings, an agent `path` that names nothing.
+An `AgentCodeError`, raised when the agent's module fails while it is
+imported, is logged with the traceback of the module's own exception; any
+other exception with its own. The agent process sends the reason to the
+launcher, and `aion serve` ends with `Agent '<id>' did not start: <reason>`. With `--startup-timeout 0`, the launcher
 records `application.startup launched`, without claiming readiness, while each
 child still records its own eventual outcome. A later managed-process restart
 captures fresh launch context instead of replaying the original carrier: when

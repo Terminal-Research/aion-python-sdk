@@ -29,8 +29,10 @@ from .generated.graphql_client import (
     A2AServiceParametersGQLInput,
     CapabilitySubjectGQLInput,
     A2AStream,
+    ValidateAgentRegistration,
     VersionLogs,
 )
+from .generated.graphql_client.base_model import UNSET
 from .generated.graphql_client.client import GqlClient
 from .generated.graphql_client.custom_mutations import Mutation
 
@@ -357,6 +359,36 @@ class AionGqlClient:
         )
         return await self._execute_mutation(
             register_field, operation_name="RegisterVersion"
+        )
+
+    async def validate_agent_registration(
+        self,
+        manifest: dict[str, Any],
+        behaviors: dict[str, Any],
+        version_id: Optional[str] = None,
+    ) -> ValidateAgentRegistration:
+        """Ask the control plane whether it would register these agent declarations.
+
+        Args:
+            manifest (dict[str, Any]): The deployment manifest, as served at
+                ``/.well-known/manifest.json``.
+            behaviors (dict[str, Any]): For each agent id of the manifest, an
+                object with its ``agentCard`` and its ``configuration`` document.
+            version_id (Optional[str]): A version whose registered agents the
+                declarations are compared with. Omit it for a first deployment.
+
+        Returns:
+            ValidateAgentRegistration: ``valid`` and the ``issues`` found.
+
+        Raises:
+            GraphQLClientError: Authorization and service failures, which the
+                control plane reports as GraphQL errors.
+        """
+        self._validate_client_before_execute()
+        return await self.client.validate_agent_registration(
+            manifest=manifest,
+            behaviors=behaviors,
+            version_id=UNSET if version_id is None else version_id,
         )
 
     async def get_current_deployment_version(self) -> Optional[str]:

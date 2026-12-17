@@ -58,8 +58,3 @@ aion:
     # A second agent is a second entry. Only `path` is required.
     onboarding:
       path: "./agents/onboarding.py:create_agent"
-
-  # Optional. Mounts a proxy at `/mcp` forwarding to an MCP server running on
-  # this port. Without this section, no proxy is mounted.
-  mcp:
-    port: 9000

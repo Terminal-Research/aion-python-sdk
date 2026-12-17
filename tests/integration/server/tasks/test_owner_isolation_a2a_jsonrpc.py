@@ -45,6 +45,8 @@ from starlette.middleware.authentication import AuthenticationMiddleware
 from aion.server.core.middlewares.aion_context import AionContextMiddleware
 from aion.server.tasks.stores import TaskOwnerUndefinedError
 
+from tests.support.subscriptions import subscriptions_attached
+
 from .jsonrpc_harness import (
     TASK_NOT_CANCELABLE,
     TASK_NOT_FOUND,
@@ -192,12 +194,13 @@ async def test_a_live_task_can_be_subscribed_to_and_cancelled_only_by_its_owner(
 
 async def test_the_owners_subscription_follows_the_live_task_to_its_end(server) -> None:
     held = task_of(await _send(server, "alice", "hold", str(uuid.uuid4()), returnImmediately=True))
-    subscription = asyncio.create_task(_call(server, "alice", "SubscribeToTask", {"id": held["id"]}))
-    await asyncio.sleep(0.2)
-    assert not subscription.done(), subscription.result()
+    with subscriptions_attached(server.handler) as attached:
+        subscription = asyncio.create_task(_call(server, "alice", "SubscribeToTask", {"id": held["id"]}))
+        await asyncio.wait_for(attached.wait(), timeout=20)
+        assert not subscription.done(), subscription.result()
 
-    server.agent.release.set()
-    events = await asyncio.wait_for(subscription, timeout=20)
+        server.agent.release.set()
+        events = await asyncio.wait_for(subscription, timeout=20)
 
     # Attached while the task was live, then carried to its end: the stream
     # opens and closes with the task (see the streaming terminal contract).

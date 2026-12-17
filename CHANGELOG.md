@@ -1,106 +1,115 @@
 # Changelog
 
-## Unreleased
+## [0.2.3](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.2...v0.2.3) (2026-12-17)
 
 ### ⚠ BREAKING CHANGES
 
+* **adk:** a conversation through Aion's gateway that an ADK agent keeps in PostgreSQL starts a new session after the upgrade: the agent does not see the turns before it, a reply to a task of it that waits for input runs as a new turn, `user:` state no longer reaches the agent's other gateway conversations, and the memory kept for a conversation whose context ID is longer than 41 characters is not found. Conversations outside the gateway keep their sessions, their `user:` data and their memory ([#287](https://github.com/Terminal-Research/aion-python-sdk/pull/287)) ([cddf7c21](https://github.com/Terminal-Research/aion-python-sdk/commit/cddf7c21e4b1c9f118ab313af4e0f547cdb03087))
+* **cli:** `aion serve` serves only when every agent of `aion.yaml` started: an agent that does not start ends the command with its reason, where the other agents used to serve without it ([#281](https://github.com/Terminal-Research/aion-python-sdk/pull/281)) ([0fe8696d](https://github.com/Terminal-Research/aion-python-sdk/commit/0fe8696d1552f4921ec0bce69a30b527dd9cb080))
+* **mcp:** remove `aion.mcp.load_proxy` and the `aion.mcp` section of `aion.yaml`: `aion serve` never mounted the proxy. The server extras no longer install `asgi-proxy-lib`. MCP endpoints of Aion servers are unchanged ([#266](https://github.com/Terminal-Research/aion-python-sdk/pull/266)) ([e777a728](https://github.com/Terminal-Research/aion-python-sdk/commit/e777a72810d316a3fe1c57275b252d38f6b68955))
 * **authoring:** use `aion_runtime_context_mcp_endpoints` outside the server to forward an explicit context. MCP connection configs omit the endpoint snapshot’s usage attribution and trace ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
-
 * **core:** supply usage attribution per request. Model and MCP clients reject a fixed carrier that the current request does not confirm ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
-
 * **core:** pass `base_url` to model request hooks for a custom service origin. Requests to other origins lose authorization, attribution and trace headers ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
-
 * **core:** use `async_openai_kwargs()` for `AsyncOpenAI` and `openai_kwargs()` for `OpenAI`. Pass a custom `http_client` to the matching helper ([f586b92a](https://github.com/Terminal-Research/aion-python-sdk/commit/f586b92a9180b70a2fe3107e48e9361b89ba0acc))
-
-* **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request.
-
-* **files:** set `ttl_seconds` on `create_read_grant` to expire a public link. The default is until revoked. Agent reply links keep their one-hour limit.
+* **files:** handle attachment preparation errors and model refusals in the caller. Both adapters propagate the error on the complete request ([ecc10cd8](https://github.com/Terminal-Research/aion-python-sdk/commit/ecc10cd835edd70412bbf72afa98967163610bd0))
 
 ### Features
 
-* **core:** expose optional `mention` and `direct` flags on incoming message events
-
-* **core:** open speech and video links as single-pass streams with shared HTTP errors
-
-* **core:** poll a video by receipt or URL with optional bounded waiting
-
-* **core:** build video frames and references from file IDs and conversation images
-
-* **core:** type video rates, routing preferences and completed clips
-
-* **core:** submit and track video generations and stream protected or shared media downloads
-
-* **core:** request speech download links and handle direct audio in the same call
-
-* **core:** read the remaining bytes of a sync or async speech response
-
-* **core:** select whole or streaming chat and Responses results with the native client
-
-* **adk:** normalize inline recordings for audio-capable chat models
-
-* **langgraph:** send canonical audio formats in chat messages
-
-* **files:** transcribe conversation recordings and report versioned file errors
-
-* **core:** build chat audio parts from recording bytes and MIME types
-
-* **core:** attach current attribution to sync and async OpenAI clients at send time
-
-* **core:** validate agent registration documents with the generated GraphQL client
-* **core:** expose the allowed caller types for each SDK GraphQL operation
-
-* **models:** stream synthesized speech with its media type and close the response on early exit
-
-* **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings
-
-* **models:** discover transcription and synthesis models, provider formats, and voice IDs
+* **core:** expose optional `mention` and `direct` flags on incoming message events ([bb6bbe5a](https://github.com/Terminal-Research/aion-python-sdk/commit/bb6bbe5a14ff01f79abbb99e483032622880bf50))
+* **server:** give clients the agent's address behind the proxy in its agent card when `AION_PUBLIC_URL` names the proxy's public address: `<AION_PUBLIC_URL>/agents/<agent id>`, the id percent-encoded, as in every agent path the proxy and the CLI give. Without it the card keeps the address the server listens on ([#279](https://github.com/Terminal-Research/aion-python-sdk/pull/279)) ([84cd1a18](https://github.com/Terminal-Research/aion-python-sdk/commit/84cd1a1869070765df2b311519a8beb7220c7d58))
+* **cli:** restart an agent that stops while `aion serve` serves, on the same port, after a pause that doubles from 1 s up to 60 s; requests that reach it meanwhile wait for the new process. `aion serve` no longer exits when every agent has stopped ([#281](https://github.com/Terminal-Research/aion-python-sdk/pull/281)) ([0fe8696d](https://github.com/Terminal-Research/aion-python-sdk/commit/0fe8696d1552f4921ec0bce69a30b527dd9cb080))
+* **core:** open speech and video links as single-pass streams with shared HTTP errors ([217c626f](https://github.com/Terminal-Research/aion-python-sdk/commit/217c626f1f7789440875e83af2be359f42174786))
+* **core:** poll a video by receipt or URL with optional bounded waiting ([696bcd00](https://github.com/Terminal-Research/aion-python-sdk/commit/696bcd000b6e59f004cefb8859b7d6344c890541))
+* **core:** build video frames and references from file IDs and conversation images ([371a501e](https://github.com/Terminal-Research/aion-python-sdk/commit/371a501e23e2ac48034cedad0c81d50e9adec232))
+* **core:** type video rates, routing preferences and completed clips ([43d62259](https://github.com/Terminal-Research/aion-python-sdk/commit/43d622595ba35e586c7e1452b3e371b806c3f68f))
+* **core:** submit and track video generations and stream protected or shared media downloads ([ba3d7b8b](https://github.com/Terminal-Research/aion-python-sdk/commit/ba3d7b8bb9fab5c4ceb9e5175601a7f8a7ae69ec))
+* **core:** request speech download links and handle direct audio in the same call ([ba3d7b8b](https://github.com/Terminal-Research/aion-python-sdk/commit/ba3d7b8bb9fab5c4ceb9e5175601a7f8a7ae69ec))
+* **core:** read the remaining bytes of a sync or async speech response ([779dc326](https://github.com/Terminal-Research/aion-python-sdk/commit/779dc326bcd45d4e7d31902ddfbd7bcf37c2ccac))
+* **core:** select whole or streaming chat and Responses results with the native client ([57e73bb8](https://github.com/Terminal-Research/aion-python-sdk/commit/57e73bb84a8c48f2ab5277c0751b6cdf3bfa96bd))
+* **adk:** normalize inline recordings for audio-capable chat models ([209ede4f](https://github.com/Terminal-Research/aion-python-sdk/commit/209ede4f9e4c4bfa87b713278b29dbf47edc63c8))
+* **langgraph:** send canonical audio formats in chat messages ([9c3d5981](https://github.com/Terminal-Research/aion-python-sdk/commit/9c3d59811808bd8ff4d1adb239ab28706e5ac33b))
+* **files:** transcribe conversation recordings and report versioned file errors ([0e620297](https://github.com/Terminal-Research/aion-python-sdk/commit/0e6202973a678de30a12fb6b964da204f00fbb13))
+* **core:** build chat audio parts from recording bytes and MIME types ([704ca158](https://github.com/Terminal-Research/aion-python-sdk/commit/704ca158189987634196473c892d2573cc43341d))
+* **core:** attach current attribution to sync and async OpenAI clients at send time ([f586b92a](https://github.com/Terminal-Research/aion-python-sdk/commit/f586b92a9180b70a2fe3107e48e9361b89ba0acc))
+* **core:** validate agent registration documents with the generated GraphQL client ([53bafeaf](https://github.com/Terminal-Research/aion-python-sdk/commit/53bafeafe49fe3ba930bc4caf5931ddbfcb91092))
+* **core:** expose the allowed caller types for each SDK GraphQL operation ([2115c299](https://github.com/Terminal-Research/aion-python-sdk/commit/2115c2999936ad08026a646dfc67fbbe901be3b9))
+* **files:** set the lifetime of a public link from `create_read_grant` in seconds with `ttl_seconds`; `ttl_minutes` still works, and only one of them can be given. Without a lifetime the link lasts until it is revoked. Links in agent replies last one hour ([26812472](https://github.com/Terminal-Research/aion-python-sdk/commit/268124725d9eb6246c7331e36f8a14e28267bbc4))
+* **cli:** sign in from the shell with `aion chat login`, optionally to another environment with `--env`; it shares the login of `/login` inside `aion chat` ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* **cli:** put the command that fixes a problem on its own indented line in every hint of `aion` and its chat: sign-in and workspace hints, `aion db check`, `aion validate` and the missing extras ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* **cli:** name the environment by its address in `aion chat login`, and always print the link to the sign-in page and to the Aion app ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* **cli:** attach a file to `aion chat run` with `--file <path>`, repeatable; the files follow the message text ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+* **cli:** check the agents of `aion.yaml` before a deployment with `aion validate`: what `aion serve` would refuse, then whether the platform would register them; `--local` checks the file only, `--json` prints the issues ([#262](https://github.com/Terminal-Research/aion-python-sdk/pull/262))
+* **server:** start with an `aion.yaml` that has keys this SDK version does not support: they are ignored and listed in one warning, `Unsupported keys in aion.yaml (ignored by aionto-sdk <version>)`. A wrong value or a missing required key still stops the start, listed under `Invalid keys in aion.yaml` with each key's path, such as `aion.agents.echo.version`. `aion validate` prints both lists and reports the unsupported keys in `warnings` of `--json`; they do not fail the check ([#266](https://github.com/Terminal-Research/aion-python-sdk/pull/266)) ([e777a728](https://github.com/Terminal-Research/aion-python-sdk/commit/e777a72810d316a3fe1c57275b252d38f6b68955))
+* **models:** stream synthesized speech with its media type and close the response on early exit ([d05bab12](https://github.com/Terminal-Research/aion-python-sdk/commit/d05bab129e746ad4a3b3999c8240c137407c33c8))
+* **models:** transcribe a WAV or MP3 upload or a versioned Aion file, with optional word and segment timings ([1fcfa3ba](https://github.com/Terminal-Research/aion-python-sdk/commit/1fcfa3bae9e38e18eccd04ea9aed45407c39476c))
+* **models:** discover transcription and synthesis models, provider formats, and voice IDs ([58ac6ce9](https://github.com/Terminal-Research/aion-python-sdk/commit/58ac6ce9502ed0cf7be0bedcf6187d2ef2d229dc))
 
 ### Bug Fixes
 
-* **cli:** report pending runtime health checks at startup and warn if registration takes a minute
-
-* **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials
-
-* **core:** validate usage attribution and caller headers on model and MCP requests
-
-* **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage
-
-* **server:** preserve the A2A parent sampling decision and trace state on agent turns
-
-* **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions
-
-* **adk:** reuse MCP sessions across token refreshes and explicit trace changes
-
-* **core:** keep MCP notifications and stream resumptions separate from session maintenance
-
-* **core:** isolate MCP session credentials during nested tool discovery
-
-* **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions
-
-* **core:** continue the active trace on model service and MCP gateway requests
-
-* **core:** accept fractional progress in video job status
-
-* **server:** select the configured PostgreSQL schema through Supabase's session pooler
-
-* **core:** forward explicit speech streaming requests and preserve provider throttling errors
-
-* **core:** allow longer pauses in signed media streams and support per-download timeouts
-
-* **core:** preserve media download errors and let callers handle retryable conflicts
-
-* **core:** redact signed media links from download errors and HTTP request logs
-
-* **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types
-* **langgraph:** propagate Aion callback failures once when model retries are enabled
-* **core:** preserve the original callback error for compressed Model Service responses
-* **core:** surface callback configuration errors once on older OpenAI clients
-* **files:** preserve file service size errors and keep attachment details private in failed tasks
-* **files:** retain the conversation media type in model file errors
+* **server:** write a streamed answer and the agent's thoughts to PostgreSQL once per section instead of once per chunk, and read a task's push configurations at most once a second, but afresh for its outcome: every chunk cost a transaction that wrote the whole artifact again. Clients and push receivers still get every chunk; `GetTask`, and a subscriber on another server, see a section once it ends. When another server cancels a task or settles it as abandoned, the server running its turn learns of it within 0.5 s and streams the answer until then, so a webhook can get a few chunks after the cancelled `Task` ([#289](https://github.com/Terminal-Research/aion-python-sdk/pull/289)) ([73f20083](https://github.com/Terminal-Research/aion-python-sdk/commit/73f20083e0cc68a530ff6e147026e36b74691b2c))
+* **cli:** report pending runtime health checks at startup and warn if registration takes a minute ([abdf8800](https://github.com/Terminal-Research/aion-python-sdk/commit/abdf8800f8088b7217de7044b3225e854620cbd8))
+* **adk:** keep the `user:` state and `user:` artifacts of a conversation through Aion's gateway to that conversation, as its memory already was: every conversation of an agent in one environment, with one user or a group, shared them, so a turn read what the agent kept in another user's conversation. A private caller's `user:` data is still theirs in all of their conversations. A gateway conversation that began on an earlier release starts a new ADK session: its earlier session and the shared `user:` state are not read ([#287](https://github.com/Terminal-Research/aion-python-sdk/pull/287)) ([cddf7c21](https://github.com/Terminal-Research/aion-python-sdk/commit/cddf7c21e4b1c9f118ab313af4e0f547cdb03087))
+* **proxy:** cancel the request to an agent when its client disconnects before the agent answers: an abandoned request to a hung or dead agent held its connection to the agent, and 100 of them made every other agent behind the proxy answer `504` after 30 s ([#282](https://github.com/Terminal-Research/aion-python-sdk/pull/282)) ([32628cb2](https://github.com/Terminal-Research/aion-python-sdk/commit/32628cb2c242eb0381698bcd48fcdab7305d3514))
+* **proxy:** do not limit the number of connections to the agents: 100 open streams to one agent made a request to any other agent wait 30 s and answer `504` ([#282](https://github.com/Terminal-Research/aion-python-sdk/pull/282)) ([32628cb2](https://github.com/Terminal-Research/aion-python-sdk/commit/32628cb2c242eb0381698bcd48fcdab7305d3514))
+* **langgraph:** with langchain 1.7, keep langchain's deprecation warning for `internal_call_metadata()` out of the output of every `aion` command and of the server: the server read the token that marks a middleware's own model call through that helper as it was imported ([#280](https://github.com/Terminal-Research/aion-python-sdk/pull/280)) ([71dc0dde](https://github.com/Terminal-Research/aion-python-sdk/commit/71dc0ddeb1901b8a9228c3343c23ed167b017e59))
+* **adk:** run a synchronous function tool in ADK's tool thread pool (four threads) with google-adk 2.11 and later: it ran on the server's event loop and held up every other conversation of the process until it returned, and the messages it sent with `emit_*` reached the client only after it. The synchronous tools of one model response run at the same time, so they must be thread-safe ([#278](https://github.com/Terminal-Research/aion-python-sdk/pull/278)) ([0d111fa1](https://github.com/Terminal-Research/aion-python-sdk/commit/0d111fa1f2439cf9de75a30f63ac1d8bc01de9c7))
+* **server:** answer an unexpected server error with a bare `Internal error` (`-32603`) in every A2A method, 1.0 and 0.3, in a plain response and in a stream; the exception's text, with the database's address and user, the SQL statement and its parameters, reached the client. The exception is logged with its traceback ([#276](https://github.com/Terminal-Research/aion-python-sdk/pull/276)) ([3e2fb765](https://github.com/Terminal-Research/aion-python-sdk/commit/3e2fb7652aa98e4c9aa16cb8041a8fa17051ffa8))
+* **server:** take a conversation that became free while a message was being admitted: a message sent as a turn ended or was cancelled on another server got `context_busy` with no task named ([#272](https://github.com/Terminal-Research/aion-python-sdk/pull/272)) ([b0766f6d](https://github.com/Terminal-Research/aion-python-sdk/commit/b0766f6da55b849d18d36129c123fbab26f9db13))
+* **server:** report why `aion serve` did not start in one log line, and end the command with it: `Agent '<id>' did not start: <reason>`. A setting to change is reported without a traceback: an unreachable `POSTGRES_URL` with the driver's reason (a refused connection, a rejected password, a missing database), a database behind its migrations, a database user that may not create the SDK's schema, wrong authentication or file storage settings, an agent `path` that names nothing. An agent module that fails while it is imported shows its own traceback once. These failures printed the SDK's tracebacks, some twice, and the command ended with `No agent started; the errors above say why` ([#260](https://github.com/Terminal-Research/aion-python-sdk/pull/260)) ([065f07e1](https://github.com/Terminal-Research/aion-python-sdk/commit/065f07e1f75615f389480d91cdfff4b6b693b4e5))
+* **cli:** report an invalid environment variable in one error line that names it and leaves its value out; the command printed a traceback ([#257](https://github.com/Terminal-Research/aion-python-sdk/pull/257)) ([08da9ae1](https://github.com/Terminal-Research/aion-python-sdk/commit/08da9ae12dc56bba0ff4b905a33ae29e8423da5a))
+* **server:** free a conversation a minute after a turn that asked the user a question failed to release it, as when the server stopped first; other participants' messages got `context_busy` until the task's author answered or cancelled it ([#265](https://github.com/Terminal-Research/aion-python-sdk/pull/265)) ([98d67b57](https://github.com/Terminal-Research/aion-python-sdk/commit/98d67b57a07f257bb74311b111887dffe2f38e7d))
+* **server:** report a YAML syntax error in `aion.yaml` by line and column, without repeating the file's path in every position ([#263](https://github.com/Terminal-Research/aion-python-sdk/pull/263)) ([b05a59f5](https://github.com/Terminal-Research/aion-python-sdk/commit/b05a59f5cd4a2be2e92ff12c91c48dbf6299e713))
+* **cli:** attach only a file marked with `#` in `aion chat` and `aion chat run`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+* **cli:** print the error of an `aion chat run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+* **cli:** exit with an error that names `aion chat run` when `aion chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0 ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* **cli:** print A2A JSON in `aion chat run --response-mode a2a`: a `SendMessageResponse` for a send and a `StreamResponse` per stream event, with proto JSON names such as `"state":"TASK_STATE_FAILED"` and `"parts":[{"text":…}]`; it printed the JS client's objects, with numeric enums and `$case` wrappers ([#284](https://github.com/Terminal-Research/aion-python-sdk/pull/284)) ([f7b1184c](https://github.com/Terminal-Research/aion-python-sdk/commit/f7b1184c5df596dea33520a525c96d50fc24a7ba))
+* **cli:** exit `aion chat run` with a code that says how the agent's task ended: 0 completed, 1 failed, rejected, canceled or cut off before a final state, with a stderr line that names the task, 3 waiting for input or a sign-in; it exited with 0 whatever the task did ([#283](https://github.com/Terminal-Research/aion-python-sdk/pull/283)) ([64edc62b](https://github.com/Terminal-Research/aion-python-sdk/commit/64edc62b1144070183293567e0a4fc5919a9a6e0))
+* **cli:** exit with 2 on a wrong command line in `aion chat run` and the other commands of the Node client, with the reason and the command that prints the usage on stderr and nothing on stdout; they exited with 1 and printed the general help on stdout ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* **cli:** show the help with `-h` in `aion` and in every command; `aion -h` answered `No such option '-h'` ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* **cli:** end `aion logs` without `AION_CLIENT_ID` and `AION_CLIENT_SECRET` with one error line that names them; the command printed a traceback ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* **cli:** say on stderr since when `aion logs` waits and how to stop it; the command printed nothing until a log event arrived ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* **cli:** name the cause when `aion chat`, `aion workspace`, `aion files` or `aion skills` cannot start the Node client: no `node` on `PATH`, or a `node` older than 22, with its version. The commands asked to build the client with `npm run prepare:python`, `aion skills` printed a traceback, and an older `node` failed inside the client ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* **adk:** build an agent's ADK `Runner` when the server loads the agent: the `App`'s plugins are closed when the server stops even if it served no turn, and an `App` ADK refuses to run, such as one with two plugins of one name, fails the agent's load. The plugins of a server that served no turn were never closed, and such an `App` failed every turn ([#259](https://github.com/Terminal-Research/aion-python-sdk/pull/259)) ([93304d28](https://github.com/Terminal-Research/aion-python-sdk/commit/93304d2844d13a017e3131d5f5f2e75394321c52))
+* **langgraph:** call the handler of `create_event_router` that was passed for the event's kind even when another handler has the same function name, as closures made by one factory or lambdas do; the last of them answered every such event. A `functools.partial` or an object with `__call__`, sync or async, is accepted as a handler; it failed the graph's build ([#268](https://github.com/Terminal-Research/aion-python-sdk/pull/268)) ([59e046fa](https://github.com/Terminal-Research/aion-python-sdk/commit/59e046fa873ee9dae15ba0fc3ff484de46baecf3))
+* **langgraph:** stream an answer of an OpenAI model on the Responses API as the model produces it, and send it once; the client got the whole answer as a message when the call ended, then the same answer as a stream with an empty chunk in it. A text block without text produces no part ([#258](https://github.com/Terminal-Research/aion-python-sdk/pull/258)) ([f6570ae4](https://github.com/Terminal-Research/aion-python-sdk/commit/f6570ae4a23f7a09b90cbc0f8eacbe83be0c21c9))
+* **langgraph:** send an OpenAI model's refusal as text: the refusal block of the Responses API, and the `refusal` of a Chat Completions answer that is not streamed. A refusal of a `with_structured_output(...)` call fails the task with the reason `The model refused to answer: <refusal>`. The Responses refusal went out as a data part, the Chat Completions one was lost, and the structured-output refusal failed the task with the reason of an unexpected error ([#258](https://github.com/Terminal-Research/aion-python-sdk/pull/258)) ([f6570ae4](https://github.com/Terminal-Research/aion-python-sdk/commit/f6570ae4a23f7a09b90cbc0f8eacbe83be0c21c9))
+* **authoring:** use invocation-scoped MCP sessions when a transport cannot safely reuse credentials ([aea96766](https://github.com/Terminal-Research/aion-python-sdk/commit/aea96766ee62458b96e6119749fe3da4bb87a155))
+* **mcp:** connect to Aion MCP servers with `langchain-mcp-adapters` 0.1.11 to 0.1.14: `load_aion_mcp_tools`, `aion_langgraph_mcp_client` and a `MultiServerMCPClient` built from `as_langchain_config()` failed on every connection with `Unsupported transport: http`. For those releases the config names the transport `streamable_http`; from 0.2.0 on it stays `http` ([#285](https://github.com/Terminal-Research/aion-python-sdk/pull/285)) ([b729103f](https://github.com/Terminal-Research/aion-python-sdk/commit/b729103fb152eae577aba563c14a23a5af997235))
+* **core:** validate usage attribution and caller headers on model and MCP requests ([f7aaab8b](https://github.com/Terminal-Research/aion-python-sdk/commit/f7aaab8b38918e95a869cf6279a03a185bd6858f))
+* **core:** align MCP trace metadata with HTTP overrides and omit ambient baggage ([03473fe9](https://github.com/Terminal-Research/aion-python-sdk/commit/03473fe9ec273306dcabf1fc8fdb022bdaf1119c))
+* **server:** preserve the A2A parent sampling decision and trace state on agent turns ([03473fe9](https://github.com/Terminal-Research/aion-python-sdk/commit/03473fe9ec273306dcabf1fc8fdb022bdaf1119c))
+* **langgraph:** preserve deferred initialization and cleanup on persistent MCP sessions ([baf5dcff](https://github.com/Terminal-Research/aion-python-sdk/commit/baf5dcfff1759aeecf4802bfd68f3c0ef07e40b0))
+* **adk:** reuse MCP sessions across token refreshes and explicit trace changes ([a3bdbf6f](https://github.com/Terminal-Research/aion-python-sdk/commit/a3bdbf6f0556bc902ff2ca7a4d59316915e8be9b))
+* **core:** keep MCP notifications and stream resumptions separate from session maintenance ([83c19941](https://github.com/Terminal-Research/aion-python-sdk/commit/83c19941462e2ead00d3e015af981a4e37477271))
+* **core:** isolate MCP session credentials during nested tool discovery ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
+* **core:** resolve credentials, usage attribution and trace context per call on reused MCP clients and sessions ([d33a3284](https://github.com/Terminal-Research/aion-python-sdk/commit/d33a3284faa6a15f7932861ce2e9b13fb444ab99))
+* **core:** continue the active trace on model service and MCP gateway requests ([58f0c7c3](https://github.com/Terminal-Research/aion-python-sdk/commit/58f0c7c36a2d0cb768e1a4d460ec27ca2b6e31cd))
+* **core:** accept fractional progress in video job status ([c54a2e12](https://github.com/Terminal-Research/aion-python-sdk/commit/c54a2e12f9f312c5af10fa743ecabc030c9fb4a6))
+* **server:** select the configured PostgreSQL schema through Supabase's session pooler ([8a640ea7](https://github.com/Terminal-Research/aion-python-sdk/commit/8a640ea7b0d7128dff919d9acd4bcf8c4653fbd2))
+* **core:** forward explicit speech streaming requests and preserve provider throttling errors ([c29dd4c9](https://github.com/Terminal-Research/aion-python-sdk/commit/c29dd4c9f896c7a31396fdc8bccfdd92d81e23a1))
+* **core:** allow longer pauses in signed media streams and support per-download timeouts ([6003a1c0](https://github.com/Terminal-Research/aion-python-sdk/commit/6003a1c01c83c2410dfc6dda27c7e47cdf3fcec2))
+* **core:** preserve media download errors and let callers handle retryable conflicts ([05b2c814](https://github.com/Terminal-Research/aion-python-sdk/commit/05b2c814da931eda86562585d50476e67a264b0d))
+* **core:** redact signed media links from download errors and HTTP request logs ([430fbafa](https://github.com/Terminal-Research/aion-python-sdk/commit/430fbafa1649cbaa9ab9539ad2582e914b7c8dba))
+* **authoring:** accept mixed-case ADK and whitespace-padded LangGraph audio media types ([a9ef0ab3](https://github.com/Terminal-Research/aion-python-sdk/commit/a9ef0ab3d6113f5c58aba12468f8069de1f7e0d8))
+* **langgraph:** propagate Aion callback failures once when model retries are enabled ([0ef86a03](https://github.com/Terminal-Research/aion-python-sdk/commit/0ef86a037e23282bf8be43ff98729a4e5e93c6b4))
+* **core:** preserve the original callback error for compressed Model Service responses ([f44ad635](https://github.com/Terminal-Research/aion-python-sdk/commit/f44ad6352b68b5b3fda07c77171220c81d1c11cc))
+* **core:** surface callback configuration errors once on older OpenAI clients ([7bd2886d](https://github.com/Terminal-Research/aion-python-sdk/commit/7bd2886d055c8275bbdbd2dc64a8d2889d1ebfe3))
+* **files:** preserve file service size errors and keep attachment details private in failed tasks ([89893a38](https://github.com/Terminal-Research/aion-python-sdk/commit/89893a3861a46185082246a71b04781ae7ff2173))
+* **files:** retain the conversation media type in model file errors ([e70fbee2](https://github.com/Terminal-Research/aion-python-sdk/commit/e70fbee2ea75dec5a85c179189660e3ef65c8416))
+* **server:** verify the tokens of a new Aion signing key without a restart: a request whose key is not loaded waits for a fresh fetch of the key set and is verified with it, and a key Aion no longer publishes stops verifying. Only a token that could be valid - a `kid` in thumbprint form, this server's `iss` and `aud`, an `exp` that has not passed - causes a fetch, at most one every 5 seconds. After Aion changed its key, every request was refused with `401` "the bearer token is signed with an unknown key" until the server restarted ([#277](https://github.com/Terminal-Research/aion-python-sdk/pull/277)) ([d747b815](https://github.com/Terminal-Research/aion-python-sdk/commit/d747b815eddaae36df0b583397abb24fc961754a))
 
 ### Documentation
 
-* **cli:** describe database setup through `aion db migrate` and `aion db check`
+* **cli:** name every command that needs Node.js 22 in the README's prerequisites: `aion chat`, `aion workspace`, `aion files` and `aion skills`; it named `aion chat` only ([#288](https://github.com/Terminal-Research/aion-python-sdk/pull/288)) ([3794eff0](https://github.com/Terminal-Research/aion-python-sdk/commit/3794eff0b56bcbbee7eea555219197c17bb1129b))
+* **cli:** describe database setup through `aion db migrate` and `aion db check` ([a521bc85](https://github.com/Terminal-Research/aion-python-sdk/commit/a521bc85bff1d85abc8de37af9e6462e151f1960))
+
+### Code Refactoring
+
+* **proxy:** run the proxy's logging and Swagger middlewares as plain ASGI, which takes about 0.4 ms off each proxied request and passes large bodies through faster ([#282](https://github.com/Terminal-Research/aion-python-sdk/pull/282)) ([32628cb2](https://github.com/Terminal-Research/aion-python-sdk/commit/32628cb2c242eb0381698bcd48fcdab7305d3514))
+
+### Miscellaneous Chores
+
+* **server:** run on a2a-sdk 1.4.1, pinned exactly: a task whose start is cancelled, such as by a client that disconnects meanwhile, no longer leaves its `ActiveTask` behind ([#261](https://github.com/Terminal-Research/aion-python-sdk/pull/261)) ([b9357af0](https://github.com/Terminal-Research/aion-python-sdk/commit/b9357af0c58acf4853056c25d16ba74ce6de2d0c))
 
 ## [0.2.2](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.1...v0.2.2) (2026-12-08)
 

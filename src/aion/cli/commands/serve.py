@@ -171,11 +171,11 @@ async def serve(
             logger.exception(f"AION system stopped on an error: {str(ex)}")
             raise click.ClickException(f"AION system stopped on an error: {str(ex)}")
         if startup is None:
-            logger.exception(f"Failed to start server: {str(ex)}")
+            # A configuration error says what to change; its traceback adds nothing.
+            logger.error(f"Failed to start server: {str(ex)}",
+                         exc_info=not isinstance(ex, ConfigurationError))
         elif not startup.finished:
-            with startup.activate():
-                logger.error(f"Failed to start server: {str(ex)}")
-            # Logs the traceback once, with the failed outcome.
+            # Logs the cause once, with the failed outcome.
             startup.finish("failed", ex)
         # A startup the handler finished as failed has already logged its cause.
         raise click.ClickException(f"Unable to start AION system: {str(ex)}")
@@ -185,12 +185,24 @@ async def serve(
             startup.finish("failed", ex)
         raise
 
-    # A deployment none of whose agents started has failed, whatever stopped
-    # them - a wrong DEPLOYMENT_ID among other settings - and a supervisor has
-    # to see that in the exit status, not a clean exit.
+    # A deployment with an agent that did not start has failed, whatever
+    # stopped it - a wrong DEPLOYMENT_ID among other settings - and a
+    # supervisor has to see that in the exit status, not a clean exit.
     if outcome is ServeOutcome.NOT_STARTED:
-        raise click.ClickException("No agent started; the errors above say why")
-    # Agents that exit by themselves end a deployment that was serving. The
-    # startup keeps its outcome; the exit status reports the failure.
-    if outcome is ServeOutcome.AGENTS_STOPPED:
-        raise click.ClickException("All agents stopped while serving; the errors above say why")
+        raise click.ClickException(_not_started_message(handler.failure_reasons))
+
+
+def _not_started_message(failure_reasons: dict[str, str]) -> str:
+    """The command's error when an agent did not start, with each failed agent's reason.
+
+    Args:
+        failure_reasons: Agent ID -> why it did not start; empty when the
+            deployment stopped before any agent could say.
+    """
+    if not failure_reasons:
+        return "Not every agent started; the errors above say why"
+    if len(failure_reasons) == 1:
+        (agent_id, reason), = failure_reasons.items()
+        return f"Agent '{agent_id}' did not start: {reason}"
+    lines = [f"  {agent_id}: {reason}" for agent_id, reason in failure_reasons.items()]
+    return "Agents did not start:\n" + "\n".join(lines)

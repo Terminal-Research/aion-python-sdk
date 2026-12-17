@@ -73,12 +73,13 @@ class _HandlerInvoker:
     parameters it declares. At invocation time, filters the available dependencies
     down to only what the handler actually declared, then calls it.
 
-    Supports both sync and async handlers transparently.
+    The handler may be any callable: a function, a lambda, a ``functools.partial``
+    or an object with ``__call__``. A result that is awaitable is awaited, so sync
+    and async handlers of every kind behave the same.
     """
 
     def __init__(self, handler: Callable) -> None:
-        self._handler = handler
-        self._is_async = inspect.iscoroutinefunction(handler)
+        self.handler = handler
         # Cached at construction — inspect is never called again after this.
         self._declared_params: Set[str] = set(inspect.signature(handler).parameters)
         # True if the handler declared any context-derived or runtime params,
@@ -104,9 +105,10 @@ class _HandlerInvoker:
             for name, value in dependencies.items()
             if name in self._declared_params
         }
-        if self._is_async:
-            return await self._handler(**handler_kwargs)
-        return self._handler(**handler_kwargs)
+        result = self.handler(**handler_kwargs)
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
 
 class AionEventRouter:
@@ -136,6 +138,10 @@ class AionEventRouter:
     Any other declared parameter (e.g. config, store) is forwarded to LangGraph
     for native injection, making the router forward-compatible with new
     LangGraph-injectable params without code changes.
+
+    A handler is any callable, sync or async. Each one is bound to the role it
+    was passed for, so handlers that share a ``__name__`` (lambdas, closures made
+    by one factory) never stand in for each other.
 
     Routing priority:
         1. ``on_message``, ``on_reaction``, ``on_command``, or
@@ -180,26 +186,25 @@ class AionEventRouter:
             on_event: Optional[Callable] = None,
             on_invoke: Optional[Callable] = None,
     ) -> None:
-        self._kind_map: Dict[EventKind, Callable] = {}
-        if on_message:
-            self._kind_map[EventKind.MESSAGE] = on_message
-        if on_reaction:
-            self._kind_map[EventKind.REACTION] = on_reaction
-        if on_command:
-            self._kind_map[EventKind.COMMAND] = on_command
-        if on_card_action:
-            self._kind_map[EventKind.CARD_ACTION] = on_card_action
+        # Each role gets its own invoker, so a handler is found by the role it was
+        # registered for and never by its name.
+        self._kind_map: Dict[EventKind, _HandlerInvoker] = {}
+        if on_message is not None:
+            self._kind_map[EventKind.MESSAGE] = _HandlerInvoker(on_message)
+        if on_reaction is not None:
+            self._kind_map[EventKind.REACTION] = _HandlerInvoker(on_reaction)
+        if on_command is not None:
+            self._kind_map[EventKind.COMMAND] = _HandlerInvoker(on_command)
+        if on_card_action is not None:
+            self._kind_map[EventKind.CARD_ACTION] = _HandlerInvoker(on_card_action)
 
-        self._on_event = on_event
-        self._on_invoke = on_invoke
+        self._on_event = _HandlerInvoker(on_event) if on_event is not None else None
+        self._on_invoke = _HandlerInvoker(on_invoke) if on_invoke is not None else None
 
         all_handlers: List[Callable] = [
             handler for handler in [on_message, on_reaction, on_command, on_card_action, on_event, on_invoke]
             if handler is not None
         ]
-        self._invokers: Dict[str, _HandlerInvoker] = {
-            handler.__name__: _HandlerInvoker(handler) for handler in all_handlers
-        }
 
         # __signature__ tells LangGraph which parameters to inject when calling
         # this node. We set it to the union of what all registered handlers need,
@@ -234,8 +239,8 @@ class AionEventRouter:
 
         return inspect.Signature(params)
 
-    def _select_handler(self, context: Optional[AionRuntimeContext]) -> Optional[Callable]:
-        """Select which handler to invoke based on the inbound event kind."""
+    def _select_handler(self, context: Optional[AionRuntimeContext]) -> Optional[_HandlerInvoker]:
+        """Select the invoker of the handler for the inbound event kind."""
         if not isinstance(context, AionRuntimeContext):
             return self._on_invoke
 
@@ -250,12 +255,12 @@ class AionEventRouter:
         runtime = langgraph_kwargs.get("runtime")
         context = runtime.context if runtime else None
 
-        handler = self._select_handler(context)
-        if handler is None:
+        invoker = self._select_handler(context)
+        if invoker is None:
             logger.warning("No handler matched for this invocation")
             return None
 
-        return await self._invokers[handler.__name__].invoke(state, **langgraph_kwargs)
+        return await invoker.invoke(state, **langgraph_kwargs)
 
 
 def create_event_router(

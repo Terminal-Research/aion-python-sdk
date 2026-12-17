@@ -9,6 +9,7 @@ import { fetchRegistryAccount, fetchRegistryAgentIdentities, type RegistryAccoun
 import { registryAccountScope, registryAgentKey, resolveWorkspace, WorkspaceSelectionError } from "../workspaces.js";
 import { CredentialDestinationError } from "../credentialErrors.js";
 import { AccountRequests, AccountSessionError, registryTokenScopes, type AccessTokenProvider } from "../accountRequests.js";
+import { signInHint } from "../hints.js";
 import type { ChatSessionLogger } from "../sessionLogger.js";
 import {
 	createAgentKey,
@@ -24,7 +25,7 @@ const MANIFEST_PATH = "/.well-known/manifest.json";
 const AGENT_CARD_PATH = "/.well-known/agent-card.json";
 const AGENT_PROXY_PREFIX = "/agents/";
 const REGISTRY_LOGIN_REQUIRED_MESSAGE = "/login to authenticate.";
-const REGISTRY_AUTH_FAILED_MESSAGE = "Authentication failed. Run /login to sign in again.";
+const registryAuthFailedMessage = (): string => signInHint("Authentication failed. Sign in again");
 const REGISTRY_CONTROL_PLANE_UNAVAILABLE_MESSAGE = "Aion Control Plane did not respond.";
 const REGISTRY_UNEXPECTED_ERROR_MESSAGE = "Unexpected error.";
 
@@ -406,7 +407,7 @@ function registryDiscoveryErrorMessage(error: unknown): string {
 	if (error instanceof AccountSessionError || error instanceof CredentialDestinationError || error instanceof WorkspaceSelectionError || error instanceof RegistryLookupError) return error.message;
 	const message = error instanceof Error ? error.message : String(error);
 	if (/workos|token|auth|login|credential|jwt|expired|unauthorized|forbidden/iu.test(message)) {
-		return REGISTRY_AUTH_FAILED_MESSAGE;
+		return registryAuthFailedMessage();
 	}
 	if (
 		error instanceof TypeError ||
@@ -477,7 +478,7 @@ async function discoverRegistrySource(
 			sourceKey: source.sourceKey,
 			error
 		});
-		return registryUnavailableResult(source, now, error instanceof AccountSessionError ? error.message : REGISTRY_AUTH_FAILED_MESSAGE);
+		return registryUnavailableResult(source, now, error instanceof AccountSessionError ? error.message : registryAuthFailedMessage());
 	}
 
 	if (!accessToken || !options) {

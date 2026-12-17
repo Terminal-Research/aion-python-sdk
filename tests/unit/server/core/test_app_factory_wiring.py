@@ -11,6 +11,7 @@ from a2a.utils.push_url_validator import validate_push_notification_url
 from fastapi import FastAPI
 
 import aion.server.core.app.factory as factory_module
+from aion.db.postgres.errors import DatabaseUnavailableError
 from aion.server.auth import AuthConfigurationError
 from aion.server.core.app.factory import AppFactory
 from aion.server.core.middlewares.aion_context import AionContextMiddleware
@@ -154,6 +155,21 @@ async def test_wrong_authentication_settings_stop_startup_before_anything_else(m
         await factory.initialize()
 
     factory.db_factory.initialize.assert_not_called()
+
+
+async def test_a_failure_while_initializing_is_raised_after_cleaning_up(monkeypatch) -> None:
+    """The server reports it once and stops; initialize never hands back a factory that failed."""
+    factory, _, _ = _factory()
+    monkeypatch.setattr(factory_module, "build_token_verifier", Mock(return_value=Mock(load=AsyncMock())))
+    unreachable = DatabaseUnavailableError("Cannot connect to the database POSTGRES_URL names")
+    factory.db_factory.initialize = AsyncMock(side_effect=unreachable)
+    factory.shutdown = AsyncMock()
+
+    with pytest.raises(DatabaseUnavailableError) as caught:
+        await factory.initialize()
+
+    assert caught.value is unreachable
+    factory.shutdown.assert_awaited_once()
 
 
 @pytest.fixture

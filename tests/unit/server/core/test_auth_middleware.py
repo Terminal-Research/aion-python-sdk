@@ -30,7 +30,7 @@ from aion.server.core.middlewares.auth import AionAuthMiddleware
 from tests.unit.support.distribution import distribution_metadata
 from tests.unit.support.request_path import ELSEWHERE, Probe, send_message
 from tests.support.aion_tokens import SigningKey, subject
-from tests.unit.support.tokens import AION_KEY, ControlPlane, hosted_verifier, verifier
+from tests.unit.support.tokens import AION_KEY, Clock, ControlPlane, hosted_verifier, verifier
 
 USER_ID = "7a9e2b1c-1111-4d2e-8f3a-6b5c4d3e2f10"
 SESSION_ID = "f9d7daea-df95-4111-8533-5d6f043edaf9"
@@ -343,7 +343,8 @@ async def test_outside_the_platform_the_applications_user_is_served_without_an_a
 )
 async def test_an_aion_token_that_does_not_verify_never_falls_back_to_the_applications_user(token) -> None:
     probe = Probe()
-    async with probe.client(*_remote()) as client:
+    # On a hand-moved clock, the fetch an unknown key waits for takes no time.
+    async with probe.client(*_remote(verifier_=verifier(clock=Clock()))) as client:
         response = await send_message(client, headers=_bearer(token()))
 
     assert response.status_code == 401

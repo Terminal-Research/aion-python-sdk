@@ -1,4 +1,4 @@
-"""How ``JwksKeySource`` gets Aion's keys and keeps them: once loaded, for the life of the process."""
+"""How ``JwksKeySource`` gets Aion's keys, keeps them, and fetches them again when Aion changes its key."""
 
 import asyncio
 import logging
@@ -6,7 +6,7 @@ import logging
 import httpx
 import pytest
 
-from aion.server.auth.jwks import COLD_RETRY_SECONDS, MAX_DOCUMENT_BYTES, JwksKeySource
+from aion.server.auth.jwks import COLD_RETRY_SECONDS, MAX_DOCUMENT_BYTES, REFETCH_INTERVAL_SECONDS, JwksKeySource
 from tests.support.aion_tokens import SigningKey
 from tests.unit.support.tokens import AION_KEY, JWKS_URL, Clock, ControlPlane
 
@@ -36,7 +36,8 @@ async def test_loaded_keys_are_kept_without_another_fetch_however_long_it_runs()
     assert control_plane.requests == 1
 
 
-async def test_an_unknown_kid_is_refused_without_a_fetch_once_keys_are_loaded() -> None:
+async def test_looking_up_an_unknown_kid_fetches_nothing_by_itself() -> None:
+    """Only ``refresh`` fetches once keys are loaded; the verifier decides when a token is worth one."""
     clock = Clock()
     control_plane = ControlPlane()
     source = control_plane.key_source(clock)
@@ -45,6 +46,193 @@ async def test_an_unknown_kid_is_refused_without_a_fetch_once_keys_are_loaded() 
 
     assert (await source.key_for("unknown")) is None
     assert control_plane.requests == 1
+
+
+async def test_a_refresh_picks_up_the_key_aion_moved_to_and_drops_the_old_one() -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+    moved_to = SigningKey()
+    control_plane.document = moved_to.jwks()
+    clock.advance(3600)
+
+    assert await source.refresh()
+
+    assert (await source.key_for(moved_to.kid)) is not None
+    assert (await source.key_for(AION_KEY.kid)) is None
+    assert control_plane.requests == 2
+    assert clock.slept == []
+
+
+async def test_a_refresh_soon_after_a_fetch_waits_out_the_interval_instead_of_failing() -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+    moved_to = SigningKey()
+    control_plane.document = moved_to.jwks()
+    clock.advance(2)
+
+    assert await source.refresh()
+
+    assert clock.slept == [REFETCH_INTERVAL_SECONDS - 2]
+    assert (await source.key_for(moved_to.kid)) is not None
+
+
+async def test_callers_that_arrive_while_a_refresh_waits_share_its_fetch() -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+
+    results = await asyncio.gather(*(source.refresh() for _ in range(50)))
+
+    assert all(results)
+    assert control_plane.requests == 2
+
+
+class _HeldEndpoint:
+    """A key endpoint whose answers a test releases one at a time, serving whatever document is current then."""
+
+    def __init__(self, document: dict) -> None:
+        self.document = document
+        self.requests = 0
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests += 1
+        served = self.document
+        self.started.set()
+        await self.release.wait()
+        self.release.clear()
+        return httpx.Response(200, json=served)
+
+
+async def test_a_fetch_that_started_before_a_caller_arrived_does_not_answer_it() -> None:
+    """It may have left before Aion published the key the caller's token names."""
+    clock = Clock()
+    endpoint = _HeldEndpoint(AION_KEY.jwks())
+    source = JwksKeySource(
+        JWKS_URL, client=httpx.AsyncClient(transport=httpx.MockTransport(endpoint.handle)), clock=clock,
+        sleep=clock.sleep,
+    )
+    endpoint.release.set()
+    await source.load()
+    clock.advance(3600)
+
+    endpoint.started.clear()
+    first = asyncio.create_task(source.refresh())
+    await endpoint.started.wait()
+    moved_to = SigningKey()
+    endpoint.document = moved_to.jwks()
+    second = asyncio.create_task(source.refresh())
+    endpoint.release.set()
+    assert await first
+    assert (await source.key_for(moved_to.kid)) is None
+
+    endpoint.release.set()
+    assert await second
+    assert (await source.key_for(moved_to.kid)) is not None
+    assert endpoint.requests == 3
+
+
+async def test_a_stream_of_refreshes_starts_a_fetch_at_most_once_an_interval() -> None:
+    clock = Clock()
+    started_at: list[float] = []
+    control_plane = ControlPlane()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        started_at.append(clock.now)
+        return control_plane.handle(request)
+
+    source = JwksKeySource(
+        JWKS_URL, client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), clock=clock, sleep=clock.sleep
+    )
+    await source.load()
+    for _ in range(40):
+        clock.advance(0.5)
+        await asyncio.gather(*(source.refresh() for _ in range(3)))
+
+    gaps = [later - earlier for earlier, later in zip(started_at, started_at[1:])]
+    assert gaps and min(gaps) >= REFETCH_INTERVAL_SECONDS
+
+
+async def test_a_caller_that_goes_away_does_not_cancel_the_refresh_others_wait_for() -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+
+    leaving = asyncio.create_task(source.refresh())
+    staying = asyncio.create_task(source.refresh())
+    await asyncio.sleep(0)
+    leaving.cancel()
+
+    assert await staying
+    assert control_plane.requests == 2
+
+
+async def test_a_failed_refresh_keeps_the_keys_there_are(caplog) -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+    control_plane.failing = True
+    clock.advance(3600)
+
+    with caplog.at_level(logging.WARNING, logger="aion.server.auth.jwks"):
+        assert not await source.refresh()
+
+    assert (await source.key_for(AION_KEY.kid)) is not None
+    assert "the keys loaded earlier stay in use" in caplog.text
+
+
+async def test_an_outage_after_a_recovery_warns_again(caplog) -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    control_plane.failing = True
+    source = control_plane.key_source(clock)
+
+    with caplog.at_level(logging.WARNING, logger="aion.server.auth.jwks"):
+        await source.load()
+        control_plane.failing = False
+        clock.advance(COLD_RETRY_SECONDS)
+        await source.key_for(AION_KEY.kid)
+        control_plane.failing = True
+        clock.advance(3600)
+        await source.refresh()
+
+    assert caplog.text.count("could not fetch") == 2
+
+
+async def test_a_changed_set_is_logged_and_an_unchanged_one_is_not(caplog) -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+    # The first load logs too when an earlier test left the logger at INFO.
+    caplog.clear()
+
+    with caplog.at_level(logging.INFO, logger="aion.server.auth.jwks"):
+        await source.refresh()
+        assert caplog.text == ""
+        moved_to = SigningKey()
+        control_plane.document = moved_to.jwks()
+        await source.refresh()
+
+    assert f"added: {moved_to.kid}; removed: {AION_KEY.kid}" in caplog.text
+
+
+async def test_every_fetch_asks_caches_on_the_way_to_revalidate() -> None:
+    clock = Clock()
+    control_plane = ControlPlane()
+    source = control_plane.key_source(clock)
+    await source.load()
+    await source.refresh()
+
+    assert control_plane.cache_control == ["no-cache", "no-cache"]
 
 
 async def test_a_failed_startup_fetch_is_retried_by_a_later_request_at_most_once_a_second(caplog) -> None:

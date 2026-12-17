@@ -51,7 +51,7 @@ async def test_check_fails_a_database_behind_and_says_what_to_run(database) -> N
     result = await CliRunner().invoke(cli, ["db", "check"])
 
     assert result.exit_code == 1
-    assert "aion db migrate" in result.output
+    assert "Apply the migrations with:\n\n  aion db migrate" in result.output
 
 
 async def test_check_accepts_a_database_newer_than_the_code(database) -> None:

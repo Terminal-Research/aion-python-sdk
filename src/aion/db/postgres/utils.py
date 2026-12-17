@@ -14,6 +14,8 @@ from aion.db.schema_names import qualified, quote_identifier, sdk_schema
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "connection_error",
+    "connection_location",
     "convert_pg_url",
     "verify_connection",
     "validate_permissions",
@@ -76,28 +78,57 @@ async def verify_connection(url: str) -> bool:
     Returns:
         ``True`` if the connection succeeds, ``False`` otherwise.
     """
-    try:
-        async with await psycopg.AsyncConnection.connect(url) as conn:
-            # Parse connection info for more helpful logging
-            try:
-                from urllib.parse import urlparse
-
-                parsed = urlparse(url)
-                host = parsed.hostname or ""
-                port = f":{parsed.port}" if parsed.port else ""
-                dbname = parsed.path.lstrip("/") if parsed.path else ""
-                dbpart = f"/{dbname}" if dbname else ""
-                details = f"{host}{port}{dbpart}" if (host or dbpart) else ""
-            except Exception:
-                details = ""
-            if details:
-                logger.info("Successfully connected to Postgres at %s", details)
-            else:
-                logger.info("Successfully connected to Postgres")
-        return True
-    except Exception as exc:  # pragma: no cover - connection failures
-        logger.error("Could not connect to Postgres: %s", exc)
+    error = await connection_error(url)
+    if error is not None:
+        logger.error("Could not connect to Postgres: %s", error)
         return False
+    return True
+
+
+async def connection_error(url: str) -> Optional[str]:
+    """Connect to Postgres once, and say why that failed.
+
+    Args:
+        url: Connection URL.
+
+    Returns:
+        ``None`` if the connection succeeds; otherwise the driver's reason in
+        one line, such as ``connection to server at "127.0.0.1", port 5432
+        failed: Connection refused``. It names the server, never the password.
+    """
+    try:
+        async with await psycopg.AsyncConnection.connect(url):
+            logger.info("Successfully connected to Postgres at %s", connection_location(url) or "POSTGRES_URL")
+        return None
+    except Exception as exc:
+        return _first_line(exc)
+
+
+def connection_location(url: str) -> str:
+    """``host:port/database`` of a connection URL, without its credentials; empty when it has none."""
+    try:
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        port = f":{parsed.port}" if parsed.port else ""
+        dbname = parsed.path.lstrip("/") if parsed.path else ""
+        dbpart = f"/{dbname}" if dbname else ""
+        return f"{host}{port}{dbpart}" if (host or dbpart) else ""
+    except Exception:
+        return ""
+
+
+def _first_line(exc: Exception) -> str:
+    """The first line of a connection error, without psycopg's generic prefix.
+
+    psycopg follows that line with one line per address it tried, each
+    repeating the same failure.
+    """
+    lines = str(exc).strip().splitlines()
+    first = lines[0].strip() if lines else ""
+    first = first.removeprefix("connection failed: ")
+    return first or type(exc).__name__
 
 
 async def validate_permissions(url: str, schema: Optional[str] = None) -> dict:

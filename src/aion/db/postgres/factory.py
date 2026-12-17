@@ -5,9 +5,11 @@ resource cleanup. Migrations are ``aion.server.database``'s.
 """
 
 import logging
+
 from aion.db.settings import db_settings
 
-from aion.db.postgres.utils import verify_connection
+from aion.db.postgres.errors import DatabaseUnavailableError
+from aion.db.postgres.utils import connection_error, connection_location
 from aion.db.postgres.manager import DbManager
 
 logger = logging.getLogger(__name__)
@@ -38,32 +40,33 @@ class DbFactory:
                 is absent - the explicit single-process configuration.
 
         Raises:
-            RuntimeError: ``POSTGRES_URL`` is set but the connection cannot be
-                verified, or the manager fails to initialize.
-                A configured PostgreSQL that turns out unreachable must stop
-                startup rather than silently degrade to an in-memory store
-                that one server instance alone can serve.
+            DatabaseUnavailableError: ``POSTGRES_URL`` is set but the database
+                does not accept a connection. A configured PostgreSQL that
+                turns out unreachable must stop startup rather than silently
+                degrade to an in-memory store that one server instance alone
+                can serve.
+            RuntimeError: The manager fails to initialize on a database that
+                accepted the connection.
         """
         pg_url = db_settings.pg_url
         if not pg_url:
             logger.debug("POSTGRES_URL environment variable not set, using in-memory data store")
             return False
 
-        # Verify connection
-        is_connection_verified = await verify_connection(pg_url)
-        if not is_connection_verified:
-            logger.error("POSTGRES_URL is set but the connection cannot be verified")
+        error = await connection_error(pg_url)
+        if error is not None:
             await self.cleanup()
-            raise RuntimeError(
-                "Configured PostgreSQL is unreachable; refusing to fall back "
-                "to an in-memory store"
+            location = connection_location(pg_url)
+            target = f"the database POSTGRES_URL names ({location})" if location else "the database POSTGRES_URL names"
+            raise DatabaseUnavailableError(
+                f"Cannot connect to {target}: {error}. "
+                "Start or fix the database, or unset POSTGRES_URL to run without one"
             )
 
         # Initialize database manager
         try:
             await self.db_manager.initialize(pg_url)
         except Exception as exc:
-            logger.error("Failed to initialize database", exc_info=exc)
             await self.cleanup()
             raise RuntimeError(
                 "Configured PostgreSQL failed to initialize; refusing to "
@@ -93,4 +96,4 @@ class DbFactory:
         return self.db_manager.is_initialized
 
 
-__all__ = ["DbFactory"]
+__all__ = ["DatabaseUnavailableError", "DbFactory"]

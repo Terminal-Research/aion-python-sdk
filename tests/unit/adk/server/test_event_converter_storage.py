@@ -35,6 +35,7 @@ from aion.server.files.storage import (
     FileUploadErrorCode,
     FileUploadManager,
 )
+from google.adk.agents import BaseAgent
 from google.adk.events import Event, EventActions
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
@@ -205,8 +206,9 @@ class TestUndeliveredArtifact:
 
     def _executor(self, service) -> ADKExecutor:
         return ADKExecutor(
-            agent=object(),
+            agent=BaseAgent(name="agent"),
             config=AgentConfig(path="m:agent"),
+            agent_id="agent",
             session_service=InMemorySessionService(),
             artifact_service=service,
         )

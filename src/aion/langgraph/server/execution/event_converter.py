@@ -31,7 +31,7 @@ from aion.langgraph.authoring.events.custom_events import (
     ThinkingCustomEvent,
 )
 from aion.server.agent.adapters.history import StateMessage
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from google.protobuf import json_format, struct_pb2
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langgraph.types import Interrupt
@@ -71,6 +71,13 @@ class LangGraphA2AConverter:
     reaches the client whole, and the task keeps the section that ended
     last, as it does after model calls made one after another.
 
+    A stream starts with its first chunk that has something to show. A
+    model call can stream under more than one message id: the OpenAI
+    Responses API sends its first chunk, which carries no content, under the
+    response's id, the rest under the id langchain-core gives the call, and
+    the finished message under the response's id again. The ids of one call
+    are one stream (``same_call``).
+
     A model call that fails partway ends its stream as well, once every
     chunk it sent has arrived (``call_failed``). Its section gets no end
     mark: what it streamed is not an answer, and the next section - the
@@ -100,6 +107,8 @@ class LangGraphA2AConverter:
         # as counted in `_chunks_seen`.
         self._failed_calls: dict[str, int] = {}
         self._chunks_seen: dict[str, int] = {}
+        # The message ids of one model call, by each of them (`same_call`).
+        self._call_ids: dict[str, frozenset[str]] = {}
         # Ids of the messages that ended a section. A node that keeps such a
         # message in the graph's state makes LangGraph send it again on the
         # "messages" stream; that copy is the same answer, not a new reply.
@@ -244,7 +253,7 @@ class LangGraphA2AConverter:
                 if automatic:
                     following_ids.append(message.id)
                 events.extend(self._saved_explicit_reply(message, explicit))
-        events.extend(self._state_replies.write(automatic, self._stream_delivery.keys(), tuple(following_ids)))
+        events.extend(self._state_replies.write(automatic, self._streamed_ids(), tuple(following_ids)))
         return events
 
     def _saved_explicit_reply(self, message: AIMessage, explicit: MessageCustomEvent) -> list[A2AAgentEvent]:
@@ -283,6 +292,35 @@ class LangGraphA2AConverter:
         many of them arrived.
         """
         self._failed_calls[message_id] = chunks
+
+    def same_call(self, message_ids: Collection[str]) -> None:
+        """Note that ``message_ids`` are the ids one model call's chunks and finished message carried.
+
+        Reported from the call's callbacks when it ends, before the node
+        that made the call writes the finished message: that message, under
+        whichever of the ids, closes the call's stream and is not sent again.
+        """
+        ids = frozenset(message_ids)
+        if len(ids) > 1:
+            for message_id in ids:
+                self._call_ids[message_id] = ids
+
+    def _stream_key(self, message_id: str) -> str:
+        """The id the stream of ``message_id``'s model call went out under, or ``message_id`` itself."""
+        if message_id in self._stream_delivery:
+            return message_id
+        for other in self._call_ids.get(message_id, ()):
+            if other in self._stream_delivery or other in self._waiting:
+                return other
+        return message_id
+
+    def _streamed_ids(self) -> set[str]:
+        """The ids of the messages whose text went out in a stream, with every id of their model calls."""
+        streamed = set(self._stream_delivery)
+        streamed.update(
+            message_id for message_id, ids in self._call_ids.items() if not ids.isdisjoint(self._stream_delivery)
+        )
+        return streamed
 
     def _held(self) -> bool:
         """Whether a stream is live and has not ended, so that another has to wait.
@@ -338,11 +376,13 @@ class LangGraphA2AConverter:
         where the next model call starts: the earlier section ends, and the
         new call opens a new one. A chunk under a new id while the live
         stream has not ended is a call running beside it: it waits its turn
-        (see the class docstring). A finished message
-        under the open section's id is that call's own closing message: it
-        ends the section, and its text, which the chunks carried already, is
-        not sent again. A finished message of a call that did not stream is
-        a message.
+        (see the class docstring). A chunk with nothing to show - a chunk of
+        a call that only calls a tool, the content-less first chunk of the
+        OpenAI Responses API - does not start a stream. A finished message
+        under the open section's id, or under another id of the same call
+        (``same_call``), is that call's own closing message: it ends the
+        section, and its text, which the chunks carried already, is not sent
+        again. A finished message of a call that did not stream is a message.
 
         ``Thread.reply()`` with an async iterator streams its chunks through
         the "custom" stream and ends the section with the whole message. A
@@ -355,14 +395,17 @@ class LangGraphA2AConverter:
         if not isinstance(message, AIMessage):
             return []
         is_chunk = isinstance(message, AIMessageChunk)
+        has_content = bool(LcToA2AConverter.from_message(message))
         if is_chunk and message.id:
             self._graph_call_ids.add(message.id)
-            if message.id not in self._stream_delivery and LcToA2AConverter.from_message(message):
+            if message.id not in self._stream_delivery and has_content:
                 self._stream_delivery[message.id] = (None, None)
-        if not is_chunk and message.id in self._section_closer_ids:
-            return []
-
         key = message.id or ""
+        if not is_chunk:
+            key = self._stream_key(key)
+            if key in self._section_closer_ids:
+                return []
+
         if key in self._waiting:
             self._waiting[key].append(message)
             return []
@@ -370,6 +413,8 @@ class LangGraphA2AConverter:
         if is_chunk:
             if self._live == key:
                 return self._convert_live_chunk(message)
+            if not has_content:
+                return []
             if self._held():
                 self._waiting[key] = [message]
                 return []
@@ -634,12 +679,13 @@ class LangGraphA2AConverter:
         message = event.message
         if isinstance(message, AIMessageChunk):
             return []
-        if message.id in self._waiting:
-            self._waiting[message.id].append(message)
+        key = self._stream_key(message.id)
+        if key in self._waiting:
+            self._waiting[key].append(message)
             return []
-        if self._live == message.id:
+        if self._live == key:
             return self._close_section_with(message, routing=event.routing)
-        if message.id in self._section_closer_ids:
+        if key in self._section_closer_ids:
             return []
         self._section_closer_ids.add(message.id)
         rest = [part for part in LcToA2AConverter.from_message(message) if part.WhichOneof("content") != "text"]

@@ -19,6 +19,8 @@ the rules for raising it are written down.
 
 from __future__ import annotations
 
+from aion.core.utils.hints import format_hint
+
 from aion.core.exceptions import MissingOptionalDependency
 
 __all__ = [
@@ -59,8 +61,10 @@ def missing_extra_error(
     failure with ``raise missing_extra_error(...) from exc``.
     """
     return MissingOptionalDependency(
-        f"{feature} requires optional dependencies.\n"
-        f'Install them with: pip install "{DISTRIBUTION}[{extra}]"',
+        format_hint(
+            f"{feature} requires optional dependencies. Install them with",
+            f'pip install "{DISTRIBUTION}[{extra}]"',
+        ),
         name=getattr(cause, "name", None),
     )
 
@@ -93,10 +97,10 @@ def server_extras_hint() -> str:
         for extra, framework in _SERVER_EXTRA_FRAMEWORKS
     ]
     width = max(len(command) for command, _ in commands)
-    lines = [
-        f"  {command.ljust(width)}  # {framework}" for command, framework in commands
-    ]
-    return "Install one of the agent server extras:\n" + "\n".join(lines)
+    return format_hint(
+        "Install one of the agent server extras",
+        *(f"{command.ljust(width)}  # {framework}" for command, framework in commands),
+    )
 
 
 def missing_server_extra_error(

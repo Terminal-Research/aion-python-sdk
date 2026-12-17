@@ -101,13 +101,32 @@ def _run_async(coro) -> None:
     help="Append structured log properties as key=value pairs.",
 )
 def logs(since: Optional[str], include_properties: bool) -> None:
-    """Tail logs for the authenticated deployment version."""
+    """Tail logs for the authenticated deployment version.
+
+    Authenticates with AION_CLIENT_ID and AION_CLIENT_SECRET and waits for log
+    events until interrupted. Log lines go to stdout; the line that says since
+    when the command waits goes to stderr.
+    """
+    from aion.core.settings import api_settings
+
     try:
         start_time = parse_since(since)
     except ValueError as exc:
         raise click.ClickException(
             "--since must be an RFC 3339/ISO-8601 datetime."
         ) from exc
+
+    # Checked before any request: without credentials the subscription cannot
+    # authenticate, and the client's own error for that is a traceback.
+    if not api_settings.has_credentials:
+        raise click.ClickException(
+            "aion logs needs AION_CLIENT_ID and AION_CLIENT_SECRET, "
+            "the credentials of the deployment whose logs it reads."
+        )
+
+    # A tail prints nothing until an event arrives. This line says the command
+    # is working, on stderr so that stdout carries log lines only.
+    click.echo(f"Waiting for logs since {start_time}. Press Ctrl+C to stop.", err=True)
 
     try:
         _run_async(

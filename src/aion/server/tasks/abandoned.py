@@ -2,11 +2,12 @@
 
 A task in ``SUBMITTED`` or ``WORKING`` is presented as running, so something
 must be executing it. An execution writes every status and artifact it
-produces; when the server running it dies or hangs, the task keeps its active
-state and nothing will ever write it again. A task whose last durable write is
-older than ``AION_STALE_TASK_TIMEOUT`` is taken for such a task - abandoned -
-and settled ``FAILED`` with ``aion:settledReason=task_abandoned``, the
-settlement ``aion.server.tasks.settlement`` describes. A task of an
+produces, a streamed section once it ends; when the server running it dies or
+hangs, the task keeps its active state and nothing will ever write it again.
+A task whose last durable write is older than ``AION_STALE_TASK_TIMEOUT`` is
+taken for such a task - abandoned - and settled ``FAILED`` with
+``aion:settledReason=task_abandoned``, the settlement
+``aion.server.tasks.settlement`` describes. A task of an
 executable extension also gets the error its failed turn closes with, coded
 ``task_abandoned`` (``aion.core.a2a.codes``), so its client reads it the same
 way.
@@ -56,6 +57,7 @@ from aion.db.postgres.repositories import TasksRepository
 from aion.server.a2a.constants import ACTIVE_TASK_STATES
 from aion.server.a2a.utils import record_closing_message, routed_extension_of
 
+from .push_sender import send_with_link_scope
 from .settlement import settled_task
 from .stores.in_memory_task_store import InMemoryTaskStore
 
@@ -306,7 +308,7 @@ class AbandonedTasks:
         )
         if self._push_sender is not None:
             try:
-                await self._push_sender.send_notification(task_id, settled)
+                await send_with_link_scope(self._push_sender, task_id, settled, None)
             except Exception:
                 logger.exception("Could not push the settlement of task %s", task_id)
         return settled

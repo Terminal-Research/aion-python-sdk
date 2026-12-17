@@ -4,6 +4,7 @@ import { AnonymousSession, trustedUrl, type AnonymousSessionStore } from "./anon
 import { defaultCredentialStore } from "./credentialStore.js";
 import { CredentialDestinationError } from "./credentialErrors.js";
 import { mergeRequestHeaders } from "./requestHeaders.js";
+import { signInHint } from "./hints.js";
 import { getControlPlaneApiBaseUrl, type AionEnvironmentId } from "./environment.js";
 import { hashValue, isTransientAgentSource, normalizeSourceUrl, type RuntimeAgentSource } from "./agents/model.js";
 
@@ -102,7 +103,7 @@ export class SourceCredentials {
 			if (this.isRegistry(source)) {
 				const token = await this.options.accountToken();
 				lifetime.throwIfAborted();
-				if (!token) throw new Error("This registry requires an account. Run /login to sign in.");
+				if (!token) throw new Error(signInHint("This registry requires an account. Sign in"));
 				const scopes = registryTokenScopes(token, this.options.controlPlaneOrigin &&
 					getControlPlaneApiBaseUrl(this.options.environmentId, this.options.controlPlaneOrigin));
 				if (expectedWorkspace && scopes.workspace !== expectedWorkspace) {
@@ -146,7 +147,7 @@ export class SourceCredentials {
 				await response.body?.cancel();
 				lifetime.throwIfAborted();
 				if (guest) { guest.reject(); await guest.token(); }
-				throw new Error("Authentication failed. Run /login to sign in again or check the explicit source credentials.");
+				throw new Error(signInHint("Authentication failed. Sign in again, or check the source's explicit credentials"));
 			}
 			return response;
 		};

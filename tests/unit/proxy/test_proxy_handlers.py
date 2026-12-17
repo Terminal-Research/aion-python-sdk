@@ -398,3 +398,85 @@ async def test_g11_downstream_disconnect_closes_upstream_stream() -> None:
             )
 
     assert stream.closed
+
+
+# -- G12: a client that leaves cancels the request to the agent -----------
+
+
+class _NeverAnswers(httpx.AsyncBaseTransport):
+    """An agent that accepts the request and never answers, like a hung or dead one."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cancelled = False
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        raise AssertionError("unreachable")
+
+
+def _request_then_disconnect(left: asyncio.Event) -> Request:
+    """A request whose client sends its body, then disconnects once ``left`` is set."""
+    messages = [{"type": "http.request", "body": b"{}", "more_body": False}]
+
+    async def receive() -> dict:
+        if messages:
+            return messages.pop(0)
+        await left.wait()
+        return {"type": "http.disconnect"}
+
+    scope = {"type": "http", "method": "POST", "path": "/", "query_string": b"", "headers": []}
+    return Request(scope, receive)
+
+
+async def test_g12_a_client_that_leaves_cancels_the_request_to_the_agent() -> None:
+    agent = _NeverAnswers()
+    handler = RequestHandler({AGENT_ID: AGENT_URL}, httpx.AsyncClient(transport=agent))
+    left = asyncio.Event()
+    request = _request_then_disconnect(left)
+
+    forwarding = asyncio.ensure_future(handler.forward_request(AGENT_ID, "", request))
+    await asyncio.wait_for(agent.started.wait(), timeout=5)
+    left.set()
+    response = await asyncio.wait_for(forwarding, timeout=5)
+
+    assert agent.cancelled
+    assert response.status_code == 499
+    assert request.state.logged_elsewhere is True
+
+
+async def test_g12_a_client_that_stays_gets_the_answer() -> None:
+    """Waiting for the agent has no time limit while the client waits too."""
+    answered = asyncio.Event()
+
+    async def upstream(request: httpx.Request) -> httpx.Response:
+        await answered.wait()
+        return httpx.Response(200)
+
+    handler = _make_handler(upstream)
+    forwarding = asyncio.ensure_future(handler.forward_request(AGENT_ID, "", _request_then_disconnect(asyncio.Event())))
+    await asyncio.sleep(0.05)
+    assert not forwarding.done()
+    answered.set()
+    response = await asyncio.wait_for(forwarding, timeout=5)
+
+    assert response.status_code == 200
+
+
+# -- G13: no limit on connections to the agents ----------------------------
+
+
+async def test_g13_the_proxys_client_has_no_connection_limit() -> None:
+    import sys
+
+    from aion.proxy.client import ProxyHttpClient
+
+    manager = ProxyHttpClient()
+    async with manager.lifespan() as client:
+        # httpcore stands for "no limit" with the largest size.
+        assert client._transport._pool._max_connections == sys.maxsize

@@ -47,7 +47,8 @@ async def available_speech_models():
 ### Prerequisites
 
 - Python 3.12, 3.13 or 3.14
-- Node.js 22+ — only for the bundled `aion chat` client
+- Node.js 22+ — only for `aion chat`, `aion workspace`, `aion files` and
+  `aion skills`, which run the bundled terminal client
 
 ### 🔧 Installation
 

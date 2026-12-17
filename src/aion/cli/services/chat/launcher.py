@@ -8,22 +8,40 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 from typing import Callable, Optional
 
 from aion.core.exceptions import AionError
+from aion.core.utils.hints import format_hint
 
 
 # RuntimeError stays a base: this was one before the SDK grew a common
 # root, and code outside this repository may still catch it as one.
 class BinaryResolutionError(AionError, RuntimeError):
-    """Raised when the standalone chat UI entrypoint cannot be located."""
+    """Raised when nothing on this machine can run the standalone chat UI."""
 
 
 AION_CHAT_SKIP_UPDATE_CHECK_ENV = "AION_CHAT_SKIP_UPDATE_CHECK"
 AION_CHAT_CREDENTIAL_HELPER_ENV = "AION_CHAT_CREDENTIAL_HELPER"
+
+# The bundle's supported range, as `engines.node` of libs/aion-chat-ui/package.json.
+MIN_NODE_MAJOR = 22
+NODE_VERSION_TIMEOUT_SECONDS = 10
+
+# The `aion` command behind each first argument the launcher passes to the
+# bundle, for messages that name the command the user ran.
+_AION_COMMANDS = {
+    "chat": "aion chat",
+    "run": "aion chat run",
+    "login": "aion chat login",
+    "env": "aion chat login",
+    "workspace": "aion workspace",
+    "skills": "aion skills",
+    "files": "aion files",
+}
 
 
 @dataclass(frozen=True)
@@ -90,6 +108,7 @@ class ChatRunLaunchOptions:
         request_mode: A2A request mode to use.
         response_mode: Output rendering mode to use.
         message: Message text, or ``-`` to read from standard input.
+        files: Paths of files to attach after the message text, in order.
         new_session: Explicitly replace the endpoint's guest identity and access.
     """
 
@@ -106,6 +125,7 @@ class ChatRunLaunchOptions:
     new_session: bool = False
     environment_id: Optional[str] = None
     control_plane_origin: Optional[str] = None
+    files: tuple[str, ...] = ()
 
     def to_args(self) -> list[str]:
         """Convert the options to CLI arguments for the standalone UI."""
@@ -133,6 +153,8 @@ class ChatRunLaunchOptions:
             args.extend(["--push-receiver", self.push_receiver])
         args.extend(["--request-mode", self.request_mode])
         args.extend(["--response-mode", self.response_mode])
+        for path in self.files:
+            args.extend(["--file", path])
         if self.message:
             args.extend([self.message] if self.message == "-" else ["--", self.message])
 
@@ -185,21 +207,73 @@ def _repo_root_from_checkout() -> Optional[Path]:
     return None
 
 
-def resolve_chat_command() -> list[str]:
+def _node_version(node_binary: str) -> Optional[str]:
+    """Return what ``node --version`` prints, or ``None`` when it cannot be read."""
+    try:
+        result = subprocess.run(
+            [node_binary, "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=NODE_VERSION_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def _node_major(version: str) -> Optional[int]:
+    """Return the major number of a ``node --version`` line such as ``v22.3.0``."""
+    match = re.match(r"v?(\d+)\.", version)
+    return int(match.group(1)) if match else None
+
+
+def resolve_chat_command(command: str = "aion chat") -> list[str]:
     """Resolve the best available command for running the standalone UI.
 
     Resolution order:
-    1. Source-checkout bundle in ``libs/aion-chat-ui/dist/cli.mjs`` when ``node`` exists.
-    2. Packaged macOS binary inside ``aion.cli.bin``.
-    3. Packaged Node bundle ``cli.mjs`` inside ``aion.cli.bin`` when ``node`` exists.
+    1. Source-checkout bundle in ``libs/aion-chat-ui/dist/cli.mjs``, run by ``node``.
+    2. Packaged macOS binary inside ``aion.cli.bin``, which needs no Node.js.
+    3. Packaged Node bundle ``cli.mjs`` inside ``aion.cli.bin``, run by ``node``.
+
+    A bundle runs on Node.js ``MIN_NODE_MAJOR`` or newer, the range the npm
+    package declares. ``node`` on PATH is asked for its version once; an older
+    one cannot run a bundle and is reported by its version rather than left
+    to fail inside the bundle. A version that cannot be read does not stop
+    the launch.
+
+    Args:
+        command: The ``aion`` command being run, named in the error.
+
+    Returns:
+        The argv prefix that starts the standalone UI.
+
+    Raises:
+        BinaryResolutionError: No bundle or binary can run. The message is one
+            of three: ``node`` is not on PATH, ``node`` is older than
+            ``MIN_NODE_MAJOR``, or the checkout has no built bundle.
     """
 
     node_binary = shutil.which("node")
+    node_version: Optional[str] = None
+    node_checked = False
+
+    def node_runs_bundles() -> bool:
+        nonlocal node_version, node_checked
+        if node_binary is None:
+            return False
+        if not node_checked:
+            node_version = _node_version(node_binary)
+            node_checked = True
+        major = _node_major(node_version) if node_version else None
+        return major is None or major >= MIN_NODE_MAJOR
+
     repo_root = _repo_root_from_checkout()
-    if repo_root and node_binary:
-        checkout_bundle = repo_root / "libs" / "aion-chat-ui" / "dist" / "cli.mjs"
-        if checkout_bundle.exists():
-            return [node_binary, str(checkout_bundle)]
+    checkout_bundle = (
+        repo_root / "libs" / "aion-chat-ui" / "dist" / "cli.mjs" if repo_root else None
+    )
+    if checkout_bundle and checkout_bundle.exists() and node_runs_bundles():
+        return [node_binary, str(checkout_bundle)]
 
     resource_root = _packaged_resource_root()
     try:
@@ -211,12 +285,23 @@ def resolve_chat_command() -> list[str]:
         return [str(binary_path)]
 
     packaged_js_bundle = resource_root / "cli.mjs"
-    if node_binary and packaged_js_bundle.exists():
+    if packaged_js_bundle.exists() and node_runs_bundles():
         return [node_binary, str(packaged_js_bundle)]
 
+    if not packaged_js_bundle.exists() and not (checkout_bundle and checkout_bundle.exists()):
+        raise BinaryResolutionError(
+            format_hint(
+                f"{command} has no built chat bundle to run. "
+                "Build and stage it from libs/aion-chat-ui with",
+                "npm run prepare:python",
+            )
+        )
+    if node_binary is None:
+        raise BinaryResolutionError(
+            f"{command} needs Node.js {MIN_NODE_MAJOR} or newer on PATH; none was found."
+        )
     raise BinaryResolutionError(
-        "Unable to locate the standalone chat artifact. "
-        "Build and stage it with 'npm run prepare:python' from libs/aion-chat-ui."
+        f"{command} needs Node.js {MIN_NODE_MAJOR} or newer; node on PATH is {node_version}."
     )
 
 
@@ -260,8 +345,13 @@ def launch_chat_command(
 
     Returns:
         The command's exit code.
+
+    Raises:
+        BinaryResolutionError: Nothing on this machine can run the bundle; see
+            ``resolve_chat_command``.
     """
-    command = [*resolve_chat_command(), *arguments]
+    aion_command = _AION_COMMANDS.get(arguments[0] if arguments else "chat", "aion chat")
+    command = [*resolve_chat_command(aion_command), *arguments]
     return int(runner(command, check=False, env=build_chat_environment()).returncode)
 
 

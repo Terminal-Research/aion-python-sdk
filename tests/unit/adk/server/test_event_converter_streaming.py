@@ -27,7 +27,7 @@ import uuid
 from unittest.mock import MagicMock, patch
 
 from a2a.types import Role, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
-from google.adk.agents import LlmAgent
+from google.adk.agents import BaseAgent, LlmAgent
 from google.adk.events import Event
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_response import LlmResponse
@@ -276,7 +276,10 @@ async def test_finalize_stream_without_an_open_section_produces_nothing() -> Non
 async def test_the_executor_closes_the_section_before_the_terminal_status() -> None:
     converter = _converter()
     await _convert(_text("It "), _text("is sunny."), converter=converter)
-    executor = ADKExecutor(agent=object(), config=MagicMock(), session_service=MagicMock(), artifact_service=MagicMock())
+    executor = ADKExecutor(
+        agent=BaseAgent(name="agent"), config=MagicMock(), agent_id="agent", session_service=MagicMock(),
+        artifact_service=MagicMock(),
+    )
     session = MagicMock()
     session.state = {}
 

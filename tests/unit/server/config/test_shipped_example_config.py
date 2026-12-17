@@ -67,26 +67,25 @@ def test_the_minimal_agent_is_a_path_and_defaults(config) -> None:
     assert onboarding.skills == []
 
 
-def test_the_mcp_section_is_read(config) -> None:
-    """`aion.mcp.port` is a declared key, not a second parser's private one."""
-    assert config.mcp is not None
-    assert config.mcp.port == 9000
+def test_every_key_of_the_example_is_supported() -> None:
+    """The reader drops nothing from the example: each key in it is one the SDK acts on."""
+    reader = AionConfigReader(config_path=EXAMPLE)
+    reader.load_and_validate_config()
+    assert reader.unsupported_keys == []
 
 
-def test_an_unknown_key_added_to_the_example_would_fail(tmp_path) -> None:
+def test_an_unknown_key_added_to_the_example_would_be_reported(tmp_path) -> None:
     """The guarantee behind all of the above: nothing here is silently dropped.
 
     Without this, every assertion in this module would still hold for a file
     that had grown a key the SDK ignores - which is exactly the state the
-    example was in.
+    example was in. Such a key does not stop the server, but it is named.
     """
-    from aion.core.config.exceptions import ConfigurationError
-
     copy = tmp_path / "aion.yaml"
     shutil.copy(EXAMPLE, copy)
     copy.write_text(copy.read_text() + "\n  http:\n    /api/custom: 'my_project.web:app'\n")
 
-    with pytest.raises(ConfigurationError) as failure:
-        AionConfigReader(config_path=copy).load_and_validate_config()
+    reader = AionConfigReader(config_path=copy)
+    reader.load_and_validate_config()
 
-    assert "http" in str(failure.value.details)
+    assert reader.unsupported_keys == ["aion.http"]

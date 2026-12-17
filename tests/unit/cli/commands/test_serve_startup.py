@@ -6,8 +6,10 @@ Focus areas:
   - Agents that stop while serving fail the command, and the startup keeps
     its outcome.
   - A startup failure is logged once with its traceback, whether the command
-    or the handler finishes the attempt.
+    or the handler finishes the attempt; a configuration error is logged
+    without one.
   - A cancellation before serving still ends the startup attempt.
+  - When no agent starts, the command's error says why each did not.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from opentelemetry.sdk.trace import TracerProvider
 import aion.core.logging
 import aion.server.logging
 from aion.cli.handlers.serve import ServeOutcome
+from aion.core.exceptions import ConfigurationError
 from aion.server.logging.filters import ServerAionContextFilter
 
 serve_module = importlib.import_module("aion.cli.commands.serve")
@@ -57,7 +60,7 @@ def records(monkeypatch, caplog):
     logging.getLogger().removeHandler(handler)
 
 
-def _configure(monkeypatch, load=None, run=None):
+def _configure(monkeypatch, load=None, run=None, failure_reasons=None):
     """Stand in for the configuration reader and the serve handler."""
 
     class _Reader:
@@ -67,6 +70,9 @@ def _configure(monkeypatch, load=None, run=None):
             return SimpleNamespace(agents={"agent": object()})
 
     class _Handler:
+        def __init__(self):
+            self.failure_reasons = failure_reasons or {}
+
         async def run(self, **kwargs):
             return await run(kwargs["startup_span"])
 
@@ -103,19 +109,6 @@ async def test_error_while_serving_stays_out_of_the_startup_trace(monkeypatch, r
     assert not any("Failed to start server" in message for message in _messages(records))
 
 
-async def test_agents_stopping_while_serving_fail_the_command_not_the_startup(monkeypatch, records):
-    async def run(startup):
-        startup.finish("ready")
-        return ServeOutcome.AGENTS_STOPPED
-
-    _configure(monkeypatch, run=run)
-    with pytest.raises(click.ClickException, match="All agents stopped while serving"):
-        await _serve()
-
-    assert "application.startup ready" in _messages(records)
-    assert "application.startup failed" not in _messages(records)
-
-
 async def test_requested_shutdown_ends_the_command_cleanly(monkeypatch, records):
     async def run(startup):
         startup.finish("ready")
@@ -136,7 +129,7 @@ async def test_handler_startup_failure_is_logged_once(monkeypatch, records):
         await _serve()
 
     assert [record.getMessage() for record in records if record.exc_info] == [
-        "application.startup failed"]
+        "application.startup failed: RuntimeError: agents did not start"]
 
 
 async def test_command_startup_failure_is_logged_once_in_the_startup_trace(monkeypatch, records):
@@ -147,10 +140,24 @@ async def test_command_startup_failure_is_logged_once_in_the_startup_trace(monke
     with pytest.raises(click.ClickException, match="Unable to start AION system"):
         await _serve()
 
-    cause, = [record for record in records if record.getMessage().startswith("Failed to start server")]
-    failed, = [record for record in records if record.getMessage() == "application.startup failed"]
-    assert cause.trace_id and cause.trace_id == failed.trace_id
-    assert [record for record in records if record.exc_info] == [failed]
+    failed, = [record for record in records if record.levelno >= logging.ERROR]
+    assert failed.getMessage() == "application.startup failed: ValueError: broken aion.yaml"
+    assert failed.trace_id
+    assert failed.exc_info
+
+
+async def test_configuration_error_is_logged_without_a_traceback(monkeypatch, records):
+    """Its message says what to change, and the command's error line repeats it."""
+    def load():
+        raise ConfigurationError("POSTGRES_SCHEMA_PREFIX must be letters, digits, _ and -")
+
+    _configure(monkeypatch, load=load)
+    with pytest.raises(click.ClickException, match="POSTGRES_SCHEMA_PREFIX must be letters"):
+        await _serve()
+
+    assert _messages(records) == [
+        "application.startup failed: POSTGRES_SCHEMA_PREFIX must be letters, digits, _ and -"]
+    assert not [record for record in records if record.exc_info]
 
 
 async def test_cancellation_before_serving_ends_the_startup(monkeypatch, records):
@@ -161,4 +168,32 @@ async def test_cancellation_before_serving_ends_the_startup(monkeypatch, records
     with pytest.raises(asyncio.CancelledError):
         await _serve()
 
-    assert "application.startup failed" in _messages(records)
+    assert "application.startup failed: CancelledError" in _messages(records)
+
+
+async def _not_started(startup):
+    startup.finish("failed")
+    return ServeOutcome.NOT_STARTED
+
+
+async def test_the_reason_an_agent_did_not_start_ends_the_command(monkeypatch, records):
+    reason = "Cannot connect to the database POSTGRES_URL names: connection refused"
+    _configure(monkeypatch, run=_not_started, failure_reasons={"probe": reason})
+    with pytest.raises(click.ClickException) as caught:
+        await _serve()
+
+    assert caught.value.message == f"Agent 'probe' did not start: {reason}"
+
+
+async def test_each_agent_that_did_not_start_is_named_with_its_reason(monkeypatch, records):
+    _configure(monkeypatch, run=_not_started, failure_reasons={"a": "first reason", "b": "second reason"})
+    with pytest.raises(click.ClickException) as caught:
+        await _serve()
+
+    assert caught.value.message == "Agents did not start:\n  a: first reason\n  b: second reason"
+
+
+async def test_without_a_reported_reason_the_command_points_at_the_log(monkeypatch, records):
+    _configure(monkeypatch, run=_not_started)
+    with pytest.raises(click.ClickException, match="the errors above say why"):
+        await _serve()

@@ -101,12 +101,14 @@ class LangGraphAdapter(AgentAdapter):
         _note_input_without_messages(compiled)
         return compiled
 
-    async def create_executor(self, agent: Any, config: AgentConfig) -> AgentFrameworkExecutor:
+    async def create_executor(self, agent: Any, config: AgentConfig, agent_id: str) -> AgentFrameworkExecutor:
         """Create executor for the agent.
 
         Args:
             agent: Compiled graph from initialize_agent
             config: Agent configuration
+            agent_id: The Aion agent id; a turn carries it in its state
+                scope, which keys the graph's thread
 
         Returns:
             Executor adapter for running the agent

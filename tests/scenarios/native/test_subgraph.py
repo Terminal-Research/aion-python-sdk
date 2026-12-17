@@ -13,6 +13,7 @@ import pytest
 import pytest_asyncio
 from a2a.types import TaskState
 
+from tests.scenarios.agents.langgraph_subgraph.graph import ask_question, asked_answer
 from tests.scenarios.agents.native_script import BRANCHES, THOUGHT, branch_answer
 from tests.scenarios.conftest import serve_for
 from tests.scenarios.frameworks import SUBGRAPH_AGENTS, Framework
@@ -93,3 +94,33 @@ async def test_two_subgraphs_streaming_at_once_each_arrive_whole(nested: Scenari
     assert sorted(section_texts(events)) == sorted(branch_answer(branch) for branch in BRANCHES)
     assert reply_texts(events) == []
     assert final_task(events).state == "COMPLETED"
+
+
+async def test_interrupt_inside_a_subgraph_pauses_the_task_for_input(nested: ScenarioClient) -> None:
+    """``interrupt()`` in a node of a subgraph: INPUT_REQUIRED with the question, as from the parent graph."""
+    opened = final_task(await nested.send("ask deploy"))
+
+    assert opened.state == "INPUT_REQUIRED"
+    assert opened.text == ask_question("deploy")
+
+
+async def test_the_reply_resumes_the_subgraph_where_it_asked(nested: ScenarioClient) -> None:
+    """The reply reaches the node that asked, one level down, and its answer finishes the task."""
+    opened = final_task(await nested.send("ask deploy"))
+
+    events = await nested.send("yes", task_id=opened.task_id, context_id=opened.context_id)
+
+    closing = final_task(events)
+    assert closing.state == "COMPLETED"
+    stored = await nested.get_task(closing.task_id)
+    assert stored.history[-1].parts[0].text == asked_answer("deploy", "yes")
+
+
+async def test_the_next_turn_after_a_resumed_subgraph_starts_afresh(nested: ScenarioClient) -> None:
+    """The resumed turn leaves no question pending: a new message in the context runs the graph again."""
+    opened = final_task(await nested.send("ask deploy"))
+    done = final_task(await nested.send("yes", task_id=opened.task_id, context_id=opened.context_id))
+
+    again = final_task(await nested.send("say alpha beta gamma", context_id=done.context_id))
+
+    assert again.state == "COMPLETED"

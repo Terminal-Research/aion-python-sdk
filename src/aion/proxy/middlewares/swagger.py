@@ -10,69 +10,103 @@ import logging
 
 import json
 import re
-from typing import Callable
 
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.requests import Request
+from starlette.datastructures import Headers
 from starlette.responses import Response, HTMLResponse, JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from aion.core.deployment import RUNTIME_ATTEMPT_HEADER
 from ..constants import AGENT_PATH_PATTERN, build_agent_path
 
 logger = logging.getLogger(__name__)
 
-class ProxySwaggerUIFixMiddleware(BaseHTTPMiddleware):
+class _BufferedResponse:
+    """An agent's whole response, as the rewriting below reads it."""
+
+    def __init__(self, start: Message, body: bytes):
+        self._start = start
+        self.status_code = start["status"]
+        self.headers = Headers(raw=start.get("headers", []))
+        self._body = body
+
+    @property
+    async def body_iterator(self):
+        yield self._body
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Send the agent's response on exactly as it came, when it is not rewritten."""
+        await send(self._start)
+        await send({"type": "http.response.body", "body": self._body, "more_body": False})
+
+
+class ProxySwaggerUIFixMiddleware:
     """
     Middleware to fix Swagger UI paths for proxied agents.
 
     When proxying requests to agents, this middleware:
     1. Modifies /docs HTML to load OpenAPI schema from correct proxy path
     2. Modifies /openapi.json to include correct server URLs
+
+    A pure ASGI middleware: every other request and its response pass through
+    untouched, streamed as the application sends them; only those two
+    responses are read whole to be rewritten.
     """
 
-    async def dispatch(
-            self,
-            request: Request,
-            call_next: Callable
-    ) -> Response:
-        """
-        Process request and fix Swagger UI paths if needed.
+    def __init__(self, app: ASGIApp):
+        self.app = app
 
-        Args:
-            request: Incoming HTTP request
-            call_next: Next middleware/handler in chain
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Rewrite an agent's docs page or OpenAPI schema; pass anything else on as is."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
 
-        Returns:
-            Response with fixed paths if applicable
-        """
         # Check if this is a proxied agent request
-        match = AGENT_PATH_PATTERN.match(request.url.path)
+        match = AGENT_PATH_PATTERN.match(scope["path"])
         if not match:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
         agent_id = match.group(1)
         # None when the request addresses an agent's root with no trailing slash,
         # which the pattern matches too because that form is routed as well.
         agent_path = (match.group(2) or '').rstrip('/')
-        response = await call_next(request)
 
         # Fix paths based on endpoint type
         if agent_path == 'docs' or agent_path.endswith('/docs'):
-            rewritten = await self._fix_docs_html(response, agent_id)
+            fix = self._fix_docs_html
         elif agent_path == 'openapi.json' or agent_path.endswith('/openapi.json'):
-            rewritten = await self._fix_openapi_schema(response, agent_id)
+            fix = self._fix_openapi_schema
         else:
-            return response
+            await self.app(scope, receive, send)
+            return
+
+        start: Message | None = None
+        chunks: list[bytes] = []
+
+        async def capture(message: Message) -> None:
+            nonlocal start
+            if message["type"] == "http.response.start":
+                start = message
+            elif message["type"] == "http.response.body":
+                chunks.append(message.get("body", b""))
+
+        await self.app(scope, receive, capture)
+        if start is None:
+            return
+
+        response = _BufferedResponse(start, b"".join(chunks))
+        rewritten = await fix(response, agent_id)
 
         # Rewriting presentation must keep the producing agent's identity.
         # Never substitute the proxy's identity when the upstream omitted it.
         attempt = response.headers.get(RUNTIME_ATTEMPT_HEADER)
-        if attempt is not None:
+        if attempt is not None and rewritten is not response:
             rewritten.headers[RUNTIME_ATTEMPT_HEADER] = attempt
-        return rewritten
+        await rewritten(scope, receive, send)
 
     @staticmethod
-    async def _read_response_body(response: Response) -> bytes:
+    async def _read_response_body(response: _BufferedResponse) -> bytes:
         """Read full response body from iterator."""
         body = b''
         async for chunk in response.body_iterator:
@@ -80,7 +114,7 @@ class ProxySwaggerUIFixMiddleware(BaseHTTPMiddleware):
         return body
 
     @staticmethod
-    def _create_error_response(body: bytes, response: Response) -> Response:
+    def _create_error_response(body: bytes, response: _BufferedResponse) -> Response:
         """Create error response preserving original content."""
         headers = dict(response.headers)
         headers.pop('content-length', None)
@@ -93,9 +127,9 @@ class ProxySwaggerUIFixMiddleware(BaseHTTPMiddleware):
 
     async def _fix_docs_html(
             self,
-            response: Response,
+            response: _BufferedResponse,
             agent_id: str
-    ) -> Response:
+    ) -> Response | _BufferedResponse:
         """
         Fix Swagger UI HTML to use correct OpenAPI URL.
 
@@ -145,9 +179,9 @@ class ProxySwaggerUIFixMiddleware(BaseHTTPMiddleware):
 
     async def _fix_openapi_schema(
             self,
-            response: Response,
+            response: _BufferedResponse,
             agent_id: str
-    ) -> Response:
+    ) -> Response | _BufferedResponse:
         """
         Fix OpenAPI schema servers section.
 

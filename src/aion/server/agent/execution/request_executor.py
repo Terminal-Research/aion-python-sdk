@@ -443,7 +443,7 @@ class AionAgentRequestExecutor(AgentExecutor):
         finally:
             try:
                 await turns.end(context_id, task_id)
-            except Exception:  # noqa: BLE001 - the context frees itself once the task has its outcome
+            except Exception:  # noqa: BLE001 - a context left with a turn that does not run frees itself (aion.server.tasks.turns)
                 logger.warning("Could not release context %s after the turn of task %s", context_id, task_id, exc_info=True)
 
     def _taken_turn(self, context: RequestContext) -> Optional[Tuple[ConversationTurns, str, str]]:

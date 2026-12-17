@@ -4,7 +4,8 @@ import path from "node:path";
 
 import lockfile from "proper-lockfile";
 import { resolveAionConfigDirectory } from "./chatSettings.js";
-import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./credentialStore.js";
+import { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./credentialStore.js";
+import { signInHint } from "./hints.js";
 
 interface SavedLogin {
 	loginId: string;
@@ -57,7 +58,7 @@ export async function withWorkOSSessionState<T>(
 					};
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code === "ENOENT") return { loginId: tokenHash };
-					throw new Error(`Could not read the saved workspace for this session. ${loginInstruction()} to sign in again.`, { cause: error });
+					throw new Error(signInHint("Could not read the saved workspace for this session. Sign in again"), { cause: error });
 				}
 			},
 			async save(token, workspaceScope, organizationId, previous) {

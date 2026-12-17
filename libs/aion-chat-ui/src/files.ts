@@ -8,7 +8,9 @@ import mime from "mime";
 import { chooseUploadDestination, pickUploadChoice, uuidPattern as uuid } from "./fileUploadChoice.js";
 import { AccountRequests } from "./lib/accountRequests.js";
 import { loadChatSettings } from "./lib/chatSettings.js";
-import { AION_CHAT_CREDENTIAL_HELPER_ENV, loginInstruction } from "./lib/credentialStore.js";
+import { AION_CHAT_CREDENTIAL_HELPER_ENV } from "./lib/credentialStore.js";
+import { formatHint, signInHint } from "./lib/hints.js";
+import { CliUsageError, readArguments } from "./lib/usageError.js";
 import { getControlPlaneApiBaseUrl, getGraphQLHttpUrl } from "./lib/environment.js";
 import { runLoginBootstrap } from "./lib/graphql/authBootstrap.js";
 import { getStoredAccessToken } from "./lib/workosAuth.js";
@@ -66,14 +68,15 @@ function destinationName(path: string, override?: string): string {
 	return name;
 }
 
+function checkMediaType(override?: string): void {
+	if (override !== undefined && !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
+		throw new Error("--media-type requires a MIME type such as application/json.");
+	}
+}
+
 /** Use the local extension for inference. A destination rename only changes the stored name. */
 function uploadMediaType(path: string, override?: string): string {
-	if (override !== undefined) {
-		if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(override)) {
-			throw new Error("--media-type requires a MIME type such as application/json.");
-		}
-		return override.toLowerCase();
-	}
+	if (override !== undefined) return override.toLowerCase();
 	const inferred = mime.getType(extname(path).slice(1));
 	if (inferred) return inferred;
 	console.warn(`No recognized extension in ${JSON.stringify(basename(path))}. Using application/octet-stream. Use --media-type to specify the type.`);
@@ -101,24 +104,32 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const command = process.env[AION_CHAT_CREDENTIAL_HELPER_ENV] ? "aion" : "aio";
 	const [action, ...rest] = argv;
 	if (!action || action === "--help" || action === "-h") return uploadHelp(command);
-	if (action !== "upload") throw new Error(`Expected ${command} files upload PATH.`);
-	const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-		"file-name": { type: "string" }, "media-type": { type: "string" }, "keep-both": { type: "boolean" },
-		replace: { type: "string" }, tag: { type: "string", multiple: true },
-		"agent-identity-id": { type: "string" }, ttl: { type: "string" }, "expires-at": { type: "string" },
-		"operation-id": { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" }
-	} });
-	if (values.help) return uploadHelp(command);
-	if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
-	const [path] = positionals;
-	const agentId = values["agent-identity-id"];
-	const operationId = values["operation-id"] ?? randomUUID();
-	if (values["keep-both"] && values.replace !== undefined) throw new Error("Choose either --keep-both or --replace FILE_ID.");
-	if (values.replace !== undefined && !uuid.test(values.replace)) throw new Error("--replace requires a file UUID.");
-	if (agentId !== undefined && !uuid.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
-	if (!uuid.test(operationId)) throw new Error("--operation-id requires a UUID.");
-	const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
-	const name = destinationName(path, values["file-name"]);
+	if (action !== "upload") throw new CliUsageError(formatHint(`${command} files has one action. Upload a file with`, [`${command} files upload PATH`]));
+	// Everything read from the arguments alone is checked here, before the file, the
+	// login or the network: what it rejects is a wrong command line.
+	const upload = readArguments(`${command} files upload --help`, () => {
+		const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
+			"file-name": { type: "string" }, "media-type": { type: "string" }, "keep-both": { type: "boolean" },
+			replace: { type: "string" }, tag: { type: "string", multiple: true },
+			"agent-identity-id": { type: "string" }, ttl: { type: "string" }, "expires-at": { type: "string" },
+			"operation-id": { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" }
+		} });
+		if (values.help) return undefined;
+		if (positionals.length !== 1 || !positionals[0]) throw new Error(`Supply one local file: ${command} files upload PATH.`);
+		const [path] = positionals;
+		const agentId = values["agent-identity-id"];
+		const operationId = values["operation-id"] ?? randomUUID();
+		if (values["keep-both"] && values.replace !== undefined) throw new Error("Choose either --keep-both or --replace FILE_ID.");
+		if (values.replace !== undefined && !uuid.test(values.replace)) throw new Error("--replace requires a file UUID.");
+		if (agentId !== undefined && !uuid.test(agentId)) throw new Error("--agent-identity-id requires a UUID.");
+		if (!uuid.test(operationId)) throw new Error("--operation-id requires a UUID.");
+		const expiresAt = retentionDeadline(values.ttl, values["expires-at"]);
+		const name = destinationName(path, values["file-name"]);
+		checkMediaType(values["media-type"]);
+		return { values, path, agentId, operationId, expiresAt, name };
+	});
+	if (!upload) return uploadHelp(command);
+	const { values, path, agentId, operationId, expiresAt, name } = upload;
 	if (!(await stat(path)).isFile()) throw new Error("PATH must be a regular file.");
 	const file = await openAsBlob(path, { type: uploadMediaType(path, values["media-type"]) });
 
@@ -127,7 +138,7 @@ export async function runFiles(argv: string[], pick = process.stdin.isTTY && pro
 	const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
 	const origin = getControlPlaneApiBaseUrl(environmentId, controlPlaneOrigin);
 	const token = await getStoredAccessToken(environmentId, { controlPlaneOrigin });
-	if (!token) throw new Error(`${loginInstruction()} before uploading a file.`);
+	if (!token) throw new Error(signInHint("Sign in before uploading a file"));
 	const requests = new AccountRequests(token, rejectedAccessToken => getStoredAccessToken(environmentId,
 		{ controlPlaneOrigin, forceRefresh: true, rejectedAccessToken }));
 	const { activeOrganizationId: workspace } = await runLoginBootstrap({

@@ -179,7 +179,9 @@ def _create_schemas_for(prefix: str, role: str) -> None:
 
 
 def _assert_current(output: str) -> None:
-    states = [line for line in output.splitlines() if ": " in line and "(" in line]
+    # Only the report's own lines: stderr is merged in, and a library warning
+    # printed there has ": " and "(" too.
+    states = [line for line in output.splitlines() if " tables: " in line]
     assert states, output
     assert all(": current (" in line for line in states), output
 

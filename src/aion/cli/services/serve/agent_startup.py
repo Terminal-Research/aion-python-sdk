@@ -6,7 +6,7 @@ import os
 from aion.core.config import AionConfig, AgentConfig
 from aion.server.services import BaseExecuteService
 from aion.server.utils.processes import ProcessManager
-from aion.server.opentelemetry.startup import StartupSpan
+from aion.server.opentelemetry.startup import StartupSpan, failure_reason
 
 from aion.cli.utils.port_manager import AionPortManager
 
@@ -38,10 +38,13 @@ class ServeAgentStartupService(BaseExecuteService):
             startup_timeout: Timeout in seconds for startup confirmation (0 to skip)
 
         Returns:
-            tuple: (successful_agents, failed_agents) - lists of agent IDs
+            tuple: (successful_agents, failed_agents) - lists of agent IDs.
+            Why each failed agent did not start is in :attr:`failure_reasons`.
         """
         successful_agents = []
         failed_agents = []
+        # Agent ID -> why it did not start, as the agent reported it.
+        self.failure_reasons: dict[str, str] = {}
 
         self.logger.debug(f"Starting {len(config.agents)} AION agents in parallel...")
 
@@ -58,6 +61,7 @@ class ServeAgentStartupService(BaseExecuteService):
         for agent_id, result in zip(config.agents.keys(), results):
             if isinstance(result, Exception):
                 self.logger.error(f"Agent '{agent_id}' failed with exception: {result}")
+                self.failure_reasons.setdefault(agent_id, str(result))
                 failed_agents.append(agent_id)
             elif result:
                 successful_agents.append(agent_id)
@@ -65,6 +69,32 @@ class ServeAgentStartupService(BaseExecuteService):
                 failed_agents.append(agent_id)
 
         return successful_agents, failed_agents
+
+    async def start_agent(
+            self,
+            agent_id: str,
+            agent_config: AgentConfig,
+            process_manager: ProcessManager,
+            port_manager: AionPortManager,
+            startup_timeout: int = 30
+    ) -> bool:
+        """Start one agent on its reserved port, as :meth:`execute` starts each.
+
+        Used to restart an agent that stopped while the deployment served. Why
+        it did not start, when it did not, is in :attr:`failure_reasons`.
+
+        Args:
+            agent_id: Unique identifier for the agent
+            agent_config: Agent configuration
+            process_manager: ProcessManager instance
+            port_manager: AionPortManager instance with the agent's port reserved
+            startup_timeout: Timeout in seconds for startup confirmation (0 to skip)
+
+        Returns:
+            bool: True if the agent confirmed its startup
+        """
+        self.failure_reasons = {}
+        return await self._start_agent(agent_id, agent_config, process_manager, port_manager, startup_timeout)
 
     async def _start_agent(
             self,
@@ -134,9 +164,15 @@ class ServeAgentStartupService(BaseExecuteService):
         if startup_message and startup_message.get("status") == "started":
             self.logger.debug(f"Agent '{agent_id}' started successfully")
             return True
-        else:
-            self.logger.error(f"Agent '{agent_id}' failed to send startup confirmation")
+        if startup_message and startup_message.get("status") == "error":
+            # The agent has logged the failure itself; the command reports
+            # the reason when it gives up.
+            self.failure_reasons[agent_id] = startup_message.get("error") or "unknown error"
             return False
+        reason = f"the agent process did not confirm its startup within {startup_timeout}s"
+        self.logger.error(f"Agent '{agent_id}' did not start: {reason}")
+        self.failure_reasons[agent_id] = reason
+        return False
 
     @staticmethod
     def _send_startup_event(agent_id: str, conn):
@@ -207,21 +243,41 @@ class ServeAgentStartupService(BaseExecuteService):
 
         except Exception as e:
             if not startup.finished:
-                with startup.activate():
-                    logger.error(f"Agent '{agent_id}' crashed: {str(e)}")
+                # Logged once, with the traceback only where it helps.
                 startup.finish("failed", e)
-            else:
+            elif startup.outcome != "failed":
+                # Startup was over: this stopped a serving agent.
                 logger.error(f"Agent '{agent_id}' crashed: {str(e)}")
-            # The launcher may terminate us as soon as it sees failure.
-            # Drain the failure logs before handing it that permission.
-            logging.shutdown()
-            # Send error status to parent process if connection exists
-            if conn is not None:
-                try:
-                    conn.send({"status": "error", "error": str(e), "agent_id": agent_id})
-                except Exception:
-                    pass
-            raise
+                raise
+            # The failed startup is logged. Leave with a failed status but
+            # without the traceback multiprocessing prints for an exception
+            # that ends the process.
+            raise SystemExit(1) from None
         finally:
             if not startup.finished:
                 startup.finish("failed")
+            if startup.outcome == "failed":
+                ServeAgentStartupService._report_failure(agent_id, conn, startup.error)
+
+    @staticmethod
+    def _report_failure(agent_id: str, conn, error: BaseException | None) -> None:
+        """Tell the launching process why this agent did not start.
+
+        Args:
+            agent_id: Agent identifier
+            conn: Pipe connection to parent process (optional)
+            error: Exception the startup failed on, when there was one.
+        """
+        # The launcher may terminate us as soon as it sees failure.
+        # Drain the failure logs before handing it that permission.
+        logging.shutdown()
+        if conn is None:
+            return
+        reason = (
+            failure_reason(error) if error is not None
+            else "the agent server did not become ready; its log says why"
+        )
+        try:
+            conn.send({"status": "error", "error": reason, "agent_id": agent_id})
+        except Exception:
+            pass

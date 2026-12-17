@@ -35,7 +35,14 @@ from a2a.types import TaskState
 from google.protobuf.json_format import MessageToDict
 
 from tests.scenarios.frameworks import Framework
-from tests.scenarios.harness import ScenarioClient, ServeProcess, run_until_working
+from tests.scenarios.harness import (
+    CallbackServer,
+    ScenarioClient,
+    ServeProcess,
+    eventually,
+    final_task,
+    run_until_working,
+)
 from tests.scenarios.harness.pg import postgres_env
 from tests.scenarios.evolution import (
     COMPLETED,
@@ -174,9 +181,20 @@ async def test_an_abandoned_task_frees_its_context_and_takes_no_message(
     task_id, stream = await start_working(owner, context_id=context_id)
     with contextlib.suppress(Exception):
         await stream.aclose()
-    await asyncio.sleep(STALE_SECONDS + 0.5)
 
-    into_the_task = await rpc_script(other, task_id=task_id, outputs=[COMPLETED])
+    async def refused_as_finished():
+        """The answer to a message into the task once the task is past the timeout; None while it is still running.
+
+        The timeout counts from the task's last write, which may come after
+        the stream closed; a message into a task still within it is refused
+        as one into a running task, and changes nothing.
+        """
+        answer = await rpc_script(other, task_id=task_id, outputs=[COMPLETED])
+        if "still running" in answer.get("error", {}).get("message", ""):
+            return None
+        return answer
+
+    into_the_task = await eventually(refused_as_finished, what="the task settled as abandoned", timeout=SETTLED_WITHIN)
     after = await run_script(other, context_id=context_id, outputs=[COMPLETED])
 
     assert "terminal state" in into_the_task["error"]["message"], into_the_task
@@ -204,3 +222,35 @@ async def test_the_tasks_of_a_server_killed_mid_turn_are_settled_by_the_survivor
     assert_abandoned(await settled(survivor, framework_task), extension=False)
     after = await run_script(survivor, context_id=context_id, outputs=[COMPLETED])
     assert after.status.state == TaskState.TASK_STATE_COMPLETED
+
+
+@pytest.mark.command("slow")
+async def test_the_task_the_survivor_settles_is_pushed_to_its_callback(
+    fresh_pair: tuple[ServeProcess, ServeProcess],
+    fresh_clients: tuple[ScenarioClient, ScenarioClient],
+) -> None:
+    """The FAILED ``task_abandoned`` the survivor writes reaches the push callback the dead server's task was given."""
+    dead_server, _ = fresh_pair
+    owner, _survivor = fresh_clients
+    callback = await CallbackServer.start()
+    try:
+        opened = final_task(
+            await owner.send(
+                f"slow {SLOW_SECONDS}", push_notification_url=callback.url, stream=False, return_immediately=True
+            )
+        )
+
+        async def working():
+            stored = await owner.get_task(opened.task_id)
+            return stored if stored.status.state == TaskState.TASK_STATE_WORKING else None
+
+        await eventually(working, what="the task working")
+        dead_server.kill()
+        pushed = await callback.terminal_task(timeout=SETTLED_WITHIN)
+    finally:
+        await callback.stop()
+
+    assert pushed is not None, "no terminal notification arrived"
+    assert pushed["id"] == opened.task_id
+    assert pushed["status"]["state"] == "TASK_STATE_FAILED"
+    assert pushed["metadata"][SETTLED_REASON_KEY] == "task_abandoned"

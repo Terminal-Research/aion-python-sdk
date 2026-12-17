@@ -1,3 +1,4 @@
+import functools
 from unittest.mock import Mock, patch
 
 from langgraph.constants import END, START
@@ -147,7 +148,7 @@ class TestSelectHandler:
         def on_invoke(state): pass
 
         dispatcher = AionEventRouter(on_invoke=on_invoke)
-        assert dispatcher._select_handler(None) is on_invoke
+        assert dispatcher._select_handler(None).handler is on_invoke
 
     def test_context_none_no_fallback_returns_none(self):
         # no context and no fallback handler → None
@@ -160,7 +161,7 @@ class TestSelectHandler:
 
         dispatcher = AionEventRouter(on_message=on_message)
         ctx = make_mock_context(event=make_mock_event(kind=EventKind.MESSAGE))
-        assert dispatcher._select_handler(ctx) is on_message
+        assert dispatcher._select_handler(ctx).handler is on_message
 
     def test_routes_reaction_kind(self):
         # EventKind.REACTION routes to on_reaction
@@ -168,7 +169,7 @@ class TestSelectHandler:
 
         dispatcher = AionEventRouter(on_reaction=on_reaction)
         ctx = make_mock_context(event=make_mock_event(kind=EventKind.REACTION))
-        assert dispatcher._select_handler(ctx) is on_reaction
+        assert dispatcher._select_handler(ctx).handler is on_reaction
 
     def test_routes_command_kind(self):
         # EventKind.COMMAND routes to on_command
@@ -176,7 +177,7 @@ class TestSelectHandler:
 
         dispatcher = AionEventRouter(on_command=on_command)
         ctx = make_mock_context(event=make_mock_event(kind=EventKind.COMMAND))
-        assert dispatcher._select_handler(ctx) is on_command
+        assert dispatcher._select_handler(ctx).handler is on_command
 
     def test_routes_card_action_kind(self):
         # EventKind.CARD_ACTION routes to on_card_action
@@ -184,7 +185,7 @@ class TestSelectHandler:
 
         dispatcher = AionEventRouter(on_card_action=on_card_action)
         ctx = make_mock_context(event=make_mock_event(kind=EventKind.CARD_ACTION))
-        assert dispatcher._select_handler(ctx) is on_card_action
+        assert dispatcher._select_handler(ctx).handler is on_card_action
 
     def test_unregistered_kind_falls_back_to_on_event(self):
         # event kind with no specific handler falls back to on_event
@@ -192,7 +193,7 @@ class TestSelectHandler:
 
         dispatcher = AionEventRouter(on_event=on_event)
         ctx = make_mock_context(event=make_mock_event(kind=EventKind.REACTION))
-        assert dispatcher._select_handler(ctx) is on_event
+        assert dispatcher._select_handler(ctx).handler is on_event
 
     def test_no_event_with_inbox_message_routes_to_invoke(self):
         # direct A2A inbox message without an Aion event routes to on_invoke.
@@ -201,7 +202,7 @@ class TestSelectHandler:
         inbox = make_mock_inbox(message=Mock())
         ctx = make_mock_context(event=None, inbox=inbox)
         dispatcher = AionEventRouter(on_invoke=on_invoke)
-        assert dispatcher._select_handler(ctx) is on_invoke
+        assert dispatcher._select_handler(ctx).handler is on_invoke
 
     def test_no_event_no_inbox_message_routes_to_invoke(self):
         # no event and no inbox message also routes to on_invoke.
@@ -209,7 +210,7 @@ class TestSelectHandler:
 
         ctx = make_mock_context(event=None, inbox=make_mock_inbox(message=None))
         dispatcher = AionEventRouter(on_invoke=on_invoke)
-        assert dispatcher._select_handler(ctx) is on_invoke
+        assert dispatcher._select_handler(ctx).handler is on_invoke
 
     def test_no_handlers_and_unknown_kind_returns_none(self):
         # dispatcher with no handlers registered → None for any kind
@@ -268,6 +269,93 @@ class TestAionEventRouterCall:
 
         await dispatcher({}, runtime=runtime)
         assert results == ["on_event"]
+
+
+class TestHandlerIdentity:
+    """Each handler answers for the role it was passed for, whatever its name."""
+
+    @staticmethod
+    def _runtime(kind):
+        return make_mock_runtime(make_mock_context(event=make_mock_event(kind=kind, payload=None)))
+
+    async def test_handlers_made_by_one_factory_keep_their_roles(self):
+        # Both closures are named "handler"; each still answers its own event kind.
+        def make_reply(text):
+            async def handler(state):
+                return {"reply": text}
+            return handler
+
+        router = AionEventRouter(
+            on_message=make_reply("Got your message"),
+            on_reaction=make_reply("Thanks for the reaction"),
+        )
+
+        assert await router({}, runtime=self._runtime(EventKind.MESSAGE)) == {"reply": "Got your message"}
+        assert await router({}, runtime=self._runtime(EventKind.REACTION)) == {"reply": "Thanks for the reaction"}
+
+    async def test_lambdas_keep_their_roles(self):
+        # Every lambda is named "<lambda>".
+        router = AionEventRouter(
+            on_message=lambda state: {"reply": "message"},
+            on_command=lambda state: {"reply": "command"},
+            on_invoke=lambda state: {"reply": "invoke"},
+        )
+
+        assert await router({}, runtime=self._runtime(EventKind.MESSAGE)) == {"reply": "message"}
+        assert await router({}, runtime=self._runtime(EventKind.COMMAND)) == {"reply": "command"}
+        assert await router({}) == {"reply": "invoke"}
+
+    async def test_one_handler_for_two_roles(self):
+        calls = []
+
+        async def handle(state, event):
+            calls.append(event.kind)
+
+        router = AionEventRouter(on_message=handle, on_event=handle)
+        await router({}, runtime=self._runtime(EventKind.MESSAGE))
+        await router({}, runtime=self._runtime(EventKind.REACTION))
+
+        assert calls == [EventKind.MESSAGE, EventKind.REACTION]
+
+    async def test_partial_handler(self):
+        async def reply(state, text):
+            return {"reply": text}
+
+        router = AionEventRouter(on_message=functools.partial(reply, text="hi"))
+
+        assert await router({}, runtime=self._runtime(EventKind.MESSAGE)) == {"reply": "hi"}
+
+    async def test_async_callable_object_is_awaited(self):
+        class Escalate:
+            async def __call__(self, state, event):
+                return {"reply": f"escalated {event.kind.value}"}
+
+        router = AionEventRouter(on_command=Escalate())
+        result = await router({}, runtime=self._runtime(EventKind.COMMAND))
+
+        assert result == {"reply": f"escalated {EventKind.COMMAND.value}"}
+
+    async def test_sync_callable_object(self):
+        class Echo:
+            def __call__(self, state):
+                return {"echo": state["input"]}
+
+        router = AionEventRouter(on_invoke=Echo())
+
+        assert await router({"input": "ping"}) == {"echo": "ping"}
+
+    async def test_partial_handler_in_a_compiled_graph(self):
+        # The partial's bound keyword appears in the node signature; LangGraph
+        # must still run the node and leave the bound value in place.
+        async def reply(state, text):
+            return {"reply": text}
+
+        builder = StateGraph(dict)
+        builder.add_node("aion_events", create_event_router(on_invoke=functools.partial(reply, text="hi")))
+        builder.add_edge(START, "aion_events")
+        builder.add_edge("aion_events", END)
+
+        assert await builder.compile().ainvoke({}) == {"reply": "hi"}
 
 
 class TestBuildSignature:
@@ -336,7 +424,8 @@ class TestCreateEventRouter:
         router = create_event_router(on_message=on_message)
 
         assert isinstance(router, AionEventRouter)
-        assert router._select_handler(make_mock_context(event=make_mock_event(kind=EventKind.MESSAGE))) is on_message
+        selected = router._select_handler(make_mock_context(event=make_mock_event(kind=EventKind.MESSAGE)))
+        assert selected.handler is on_message
 
     def test_router_compiles_with_explicit_edges(self):
         # Event routers are ordinary LangGraph nodes; callers own the topology.

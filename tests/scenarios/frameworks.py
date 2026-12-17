@@ -19,6 +19,7 @@ __all__ = [
     "NATIVE_AGENTS",
     "NATIVE_AGENTS_BY_NAME",
     "PREBUILT_AGENTS",
+    "APPROVAL_AGENTS",
     "STRUCTURED_RESPONSE_AGENTS",
     "SUBGRAPH_AGENTS",
     "PARALLEL_AGENTS",
@@ -26,6 +27,7 @@ __all__ = [
     "REFUSED_FILES_AGENTS",
     "ASYNC_FACTORY_AGENTS",
     "SEQUENCE_AGENTS",
+    "LOOP_AGENTS",
     "TRANSFER_AGENTS",
     "APP_AGENTS",
     "WORKFLOW_AGENTS",
@@ -130,6 +132,20 @@ PREBUILT_AGENTS: dict[str, Framework] = {
         name="langgraph",
         agent_package="tests.scenarios.agents.langgraph_native",
         agent_entry="graph.py:create_prebuilt_agent",
+        sdk_extras=("langgraph-server",),
+    ),
+}
+
+
+APPROVAL_AGENTS: dict[str, Framework] = {
+    # The prebuilt agent with langchain's HumanInTheLoopMiddleware, served as
+    # its own agent: `native/test_approval_middleware.py`. The middleware asks
+    # with interrupt() for a decision whose schema the server derives and
+    # checks the reply against.
+    "langgraph": Framework(
+        name="langgraph",
+        agent_package="tests.scenarios.agents.langgraph_native",
+        agent_entry="graph.py:create_approval_agent",
         sdk_extras=("langgraph-server",),
     ),
 }
@@ -281,6 +297,20 @@ SEQUENCE_AGENTS: dict[str, Framework] = {
 }
 
 
+LOOP_AGENTS: dict[str, Framework] = {
+    # A loop of agents whose first step asks the user, served as its own
+    # agent: `native/test_loop_pause.py`. A loop starts its steps again after
+    # the last one, so resuming a pause in it has to carry on the round and
+    # the rounds after it.
+    "adk": Framework(
+        name="adk",
+        agent_package="tests.scenarios.agents.adk_loop",
+        agent_entry="agent.py:create_agent",
+        sdk_extras=("adk-server",),
+    ),
+}
+
+
 TRANSFER_AGENTS: dict[str, Framework] = {
     # A router that hands the conversation to its sub-agents, served as its
     # own agent: `native/test_agent_transfer.py`. Who answers the next
@@ -367,6 +397,9 @@ NATIVE_UNSUPPORTED: dict[tuple[str, str], str] = {
     ("langgraph", "agent-sequence"): (
         "LangGraph has no workflow agent; a graph's edges are its sequence, and an "
         "interrupt between its nodes is `core/test_interrupts`"
+    ),
+    ("langgraph", "agent-loop"): (
+        "LangGraph has no loop agent; a graph loops with an edge back to an earlier node"
     ),
     ("langgraph", "agent-transfer"): (
         "LangGraph has no transfer between agents of its own; a graph routes with its "

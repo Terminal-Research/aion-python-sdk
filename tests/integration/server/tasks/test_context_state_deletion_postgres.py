@@ -13,12 +13,13 @@ from typing import TypedDict
 
 import pytest
 import pytest_asyncio
+from google.adk.agents import BaseAgent
 from google.adk.sessions import BaseSessionService
 from langgraph.graph import END, START, StateGraph
 
 from .postgres_support import POSTGRES_TEST_URL, prepared_database
 
-from aion.adk.server.execution.adk_executor import ADKExecutor
+from aion.adk.server.execution.adk_executor import ADKExecutor, adk_user_id
 from aion.adk.server.session.backends.postgres import PostgresBackend as AdkSessions
 from aion.core.config.models import AgentConfig
 from aion.langgraph.server.checkpoint.backends.postgres import PostgresBackend as LangGraphCheckpoints
@@ -75,17 +76,21 @@ async def test_langgraph_checkpoints_of_the_context_are_deleted(db):
 
 async def test_adk_sessions_of_the_context_are_deleted(db):
     sessions: BaseSessionService = await AdkSessions(db).create()
-    executor = ADKExecutor(agent=object(), config=AgentConfig(path="m:agent"), session_service=sessions)
     deleted, kept = _scopes()
-    for scope in (deleted, kept):
-        await sessions.create_session(app_name=scope.agent_id, user_id=scope.state_owner, session_id="ctx")
+    executor = ADKExecutor(
+        agent=BaseAgent(name="agent"), config=AgentConfig(path="m:agent"), agent_id=deleted.agent_id,
+        session_service=sessions,
+    )
+    # The deleted gateway conversation has its session and one under its state owner alone.
+    owners = [(deleted, adk_user_id(deleted, "ctx")), (deleted, deleted.state_owner), (kept, adk_user_id(kept, "ctx"))]
+    for scope, user_id in owners:
+        await sessions.create_session(app_name=scope.agent_id, user_id=user_id, session_id="ctx")
 
     await executor.delete_state(ExecutionConfig(context_id="ctx", state_scope=deleted))
     await executor.delete_state(ExecutionConfig(context_id="ctx", state_scope=deleted))
 
-    async def exists(scope: StateScope) -> bool:
-        found = await sessions.get_session(app_name=scope.agent_id, user_id=scope.state_owner, session_id="ctx")
+    async def exists(scope: StateScope, user_id: str) -> bool:
+        found = await sessions.get_session(app_name=scope.agent_id, user_id=user_id, session_id="ctx")
         return found is not None
 
-    assert not await exists(deleted)
-    assert await exists(kept)
+    assert [await exists(scope, user_id) for scope, user_id in owners] == [False, False, True]

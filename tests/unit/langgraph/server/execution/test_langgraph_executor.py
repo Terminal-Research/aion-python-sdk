@@ -97,6 +97,28 @@ class TestStream:
             [event async for event in executor.stream(make_context(), make_config())]
 
 
+    async def test_a_models_refusal_of_a_structured_answer_fails_the_task_with_its_words(self):
+        """``with_structured_output`` on ``ChatOpenAI`` raises the refusal; the agent did not crash."""
+        from langchain_openai.chat_models.base import OpenAIRefusalError
+
+        from aion.core.exceptions import TaskFailedError
+        from aion.server.agent.execution.request_executor import public_reason_of
+
+        async def refuses(*args, **kwargs):
+            raise ValueError("the node failed") from OpenAIRefusalError("I can't help with that.")
+            yield
+
+        graph = Mock()
+        graph.astream.return_value = refuses()
+        graph.aget_state = AsyncMock(return_value=make_graph_snapshot())
+        executor = LangGraphExecutor(compiled_graph=graph, config=Mock())
+
+        with pytest.raises(TaskFailedError) as raised:
+            [event async for event in executor.stream(make_context(), make_config())]
+
+        assert public_reason_of(raised.value) == "The model refused to answer: I can't help with that."
+
+
 class TestResume:
     async def test_resume_requires_context_id(self):
         executor = LangGraphExecutor(compiled_graph=Mock(), config=Mock())

@@ -34,11 +34,9 @@ class ServeOutcome(Enum):
     """How :meth:`ServeHandler.run` ended; the command's exit status follows it."""
 
     NOT_STARTED = "not_started"
-    """No agent started."""
+    """An agent of the configuration did not start."""
     STOPPED = "stopped"
     """A shutdown was requested while the deployment served."""
-    AGENTS_STOPPED = "agents_stopped"
-    """Every agent exited while the deployment served."""
 
 
 class ServeHandler:
@@ -57,6 +55,8 @@ class ServeHandler:
         self.env_context: Optional[EnvironmentContext] = None
         self.successful_agents: list[str] = []
         self.failed_agents: list[str] = []
+        # Agent ID -> why it did not start, as the agent reported it.
+        self.failure_reasons: dict[str, str] = {}
         self.proxy_started: bool = False
         # What a restarted proxy needs: its reserved port, the agents it
         # routes to, and the startup confirmation timeout.
@@ -141,10 +141,11 @@ class ServeHandler:
             startup_span: Attempt opened by the CLI before importing the application.
 
         Returns:
-            ``NOT_STARTED`` when no agent started; ``AGENTS_STOPPED`` when the
-            deployment started and every agent exited while it served;
-            ``STOPPED`` once a requested shutdown ended it. The command fails
-            on the first two.
+            ``NOT_STARTED`` when an agent did not start, which the command
+            fails on;
+            ``STOPPED`` once a requested shutdown ended it. An agent that stops
+            while the deployment serves is restarted (see
+            :class:`ServeMonitoringService`), so it does not end the run.
         """
         try:
             self._setup_signal_handlers()
@@ -170,8 +171,9 @@ class ServeHandler:
                 startup.finish("failed", error)
                 raise
 
-            # Exit if no agents started successfully
-            if not successful_agents:
+            # The configuration is the deployment: it serves only when every
+            # agent of it started. An agent that stops later is restarted.
+            if failed_agents or not successful_agents:
                 return ServeOutcome.NOT_STARTED
 
             # Announce this deployment to the platform, in the background so the
@@ -184,8 +186,7 @@ class ServeHandler:
             self._track_background_task(self._platform_link_task, "platform link")
 
             # Monitor processes (blocking call until shutdown)
-            if await self._monitor():
-                return ServeOutcome.AGENTS_STOPPED
+            await self._monitor()
             return ServeOutcome.STOPPED
 
         finally:
@@ -275,6 +276,7 @@ class ServeHandler:
         """
         # Store config for later use
         self.config = config
+        self.startup_timeout = startup_timeout
 
         # Prepare environment BEFORE starting agents
         self.env_context = env_context = await ServeEnvironmentPreparerService().execute()
@@ -334,19 +336,18 @@ class ServeHandler:
         self.process_manager = ProcessManager()
 
         # Start all configured agents with reserved ports
-        self.successful_agents, self.failed_agents = await ServeAgentStartupService().execute(
+        agent_startup = ServeAgentStartupService()
+        self.successful_agents, self.failed_agents = await agent_startup.execute(
             config=config,
             process_manager=self.process_manager,
             port_manager=self.port_manager,
             startup_timeout=startup_timeout
         )
+        self.failure_reasons = agent_startup.failure_reasons
 
-        # Report agent startup results
-        if self.failed_agents:
-            logger.error(f"Failed to start agents: {', '.join(self.failed_agents)}")
-
-        if not self.successful_agents:
-            logger.error("No agents started successfully, exiting...")
+        if self.failed_agents or not self.successful_agents:
+            # The deployment does not serve without every agent; the command
+            # ends with each failed agent's reason.
             return self.successful_agents, self.failed_agents, False
 
         # Start proxy server if port was specified
@@ -362,7 +363,6 @@ class ServeHandler:
 
             self.proxy_port = proxy_port
             self.proxy_agents = agents
-            self.startup_timeout = startup_timeout
             self.proxy_started = await ServeProxyStartupService().execute(
                 port=proxy_port,
                 agents=agents,
@@ -400,21 +400,37 @@ class ServeHandler:
             startup_timeout=self.startup_timeout,
         )
 
-    async def _monitor(self) -> bool:
-        """
-        Monitor running processes and handle restarts.
+    async def _restart_agent(self, agent_id: str) -> bool:
+        """Start the agent of ``agent_id`` again on its reserved port.
 
-        This is a blocking call that runs until all agents stop or shutdown is requested.
-        Uses internal state from startup() call.
-
-        Returns as soon as either the monitoring service finishes on its own or
-        a shutdown signal arrives (see :meth:`_setup_signal_handlers`). The
-        actual teardown is left to the caller's ``finally``, so it happens once
-        and on the event loop rather than inside a signal handler.
+        The launcher keeps every agent's port reserved for the life of the
+        deployment, so the new process receives the same listening socket and
+        serves the connections that queued on it while no process did. A
+        process that does not confirm its startup is stopped, so that the next
+        attempt starts from a free key and a socket nobody else serves.
 
         Returns:
-            bool: True when monitoring ended because every agent stopped,
-            False when a shutdown was requested
+            bool: True once the restarted agent confirms its startup
+        """
+        started = await ServeAgentStartupService().start_agent(
+            agent_id,
+            self.config.agents[agent_id],
+            process_manager=self.process_manager,
+            port_manager=self.port_manager,
+            startup_timeout=self.startup_timeout,
+        )
+        if not started and self.process_manager.get_process_info(agent_id) is not None:
+            self.process_manager.remove_process(agent_id)
+        return started
+
+    async def _monitor(self) -> None:
+        """
+        Monitor running processes and handle restarts until shutdown is requested.
+
+        Uses internal state from startup() call. Returns once a shutdown signal
+        arrives (see :meth:`_setup_signal_handlers`). The actual teardown is
+        left to the caller's ``finally``, so it happens once and on the event
+        loop rather than inside a signal handler.
 
         Raises:
             RuntimeError: If called before startup()
@@ -428,6 +444,7 @@ class ServeHandler:
                 proxy_started=self.proxy_started,
                 process_manager=self.process_manager,
                 restart_proxy=self._restart_proxy,
+                restart_agent=self._restart_agent,
             )
         )
         signalled = asyncio.ensure_future(self._shutdown_requested.wait())
@@ -445,9 +462,6 @@ class ServeHandler:
                     await task
                 except asyncio.CancelledError:
                     pass
-        # A requested shutdown wins when both finished together: the agents
-        # stopping is then part of that shutdown.
-        return not self._shutdown_requested.is_set()
 
     async def shutdown(self, timeout: Optional[float] = None) -> bool:
         """

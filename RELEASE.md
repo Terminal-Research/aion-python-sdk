@@ -295,6 +295,6 @@ bad `0.2.0`, there is no second `0.2.0`.
   described in `tests/scenarios/README.md`.
 
 TestPyPI is deliberately not part of this. Several dependencies (`a2a-sdk`,
-`google-adk`, `asgi-proxy-lib`) do not exist there, so an install would need
+`google-adk`) do not exist there, so an install would need
 mixed indexes and a second publisher, and would prove less than the nine local
 environments already do.

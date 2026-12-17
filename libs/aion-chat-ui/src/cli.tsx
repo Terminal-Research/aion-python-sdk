@@ -3,7 +3,7 @@
 import React from "react";
 import { render } from "ink";
 
-import { parseCliArgs, printHelp } from "./args.js";
+import { parseCliArgs, printHelp, printRunHelp, printVersion } from "./args.js";
 import { ChatApp } from "./app.js";
 import { openUrlInDefaultBrowser } from "./lib/browser.js";
 import {
@@ -29,24 +29,23 @@ import { getControlPlaneApiBaseUrl } from "./lib/environment.js";
 
 import { runSkills } from "./skills/commands.js";
 import { runFiles } from "./files.js";
+import { chatCannotOpen } from "./lib/terminal.js";
+import { setHintPlace, shellCommand } from "./lib/hints.js";
+import { RUN_EXIT_FAILURE, RUN_EXIT_USAGE } from "./lib/exitCodes.js";
+import { CliUsageError, usageError } from "./lib/usageError.js";
+import { browserPageMessage, loginTarget } from "./lib/loginOutput.js";
 import { runWorkspaceCommand } from "./workspace.js";
 
 async function runLoginCommand(): Promise<void> {
 	const { settings } = loadChatSettings();
 	const environmentId = settings.selectedEnvironment;
 	const controlPlaneOrigin = settings.environments[environmentId].controlPlaneOrigin;
-	process.stdout.write(`Starting Aion login for ${environmentId}...\n`);
+	process.stdout.write(`Signing in to ${loginTarget(environmentId, controlPlaneOrigin)}...\n`);
 	const session = await loginWithWorkOS(environmentId, {
 		onDeviceAuthorization: async (prompt) => {
 			const url = prompt.verificationUriComplete ?? prompt.verificationUri;
-			if (await openUrlInDefaultBrowser(url)) {
-				process.stdout.write("Opening login screen in default browser.\n");
-				process.stdout.write(`Code: ${prompt.userCode}\n`);
-				return;
-			}
-
-			process.stdout.write(`Open this URL to continue login:\n${url}\n`);
-			process.stdout.write(`Code: ${prompt.userCode}\n`);
+			const opened = await openUrlInDefaultBrowser(url);
+			process.stdout.write(`${browserPageMessage("the sign-in page", url, opened)}\n\nCode: ${prompt.userCode}\n`);
 		},
 		onPending: () => {
 			process.stdout.write(".");
@@ -62,11 +61,8 @@ async function runLoginCommand(): Promise<void> {
 	});
 	if (postAuthPath) {
 		const postAuthUrl = buildWebAppRouteUrl(environmentId, postAuthPath);
-		if (await openUrlInDefaultBrowser(postAuthUrl)) {
-			process.stdout.write("\nOpening Aion app in default browser.\n");
-		} else {
-			process.stdout.write(`\nOpen this URL to continue:\n${postAuthUrl}\n`);
-		}
+		const opened = await openUrlInDefaultBrowser(postAuthUrl);
+		process.stdout.write(`\n${browserPageMessage("the Aion app", postAuthUrl, opened)}\n`);
 	}
 	if (workspace) {
 		const warning = updateChatSettings((current) => selectLoginWorkspace(current, environmentId, workspace));
@@ -135,7 +131,10 @@ async function runHeadlessCommand(
 		(!options.message && !process.stdin.isTTY);
 	const message = shouldReadStdin ? await readStdin() : options.message;
 	if (!message?.trim()) {
-		throw new Error("Missing message for run command.");
+		throw usageError(
+			"Missing message for run command",
+			shellCommand("aio run --help", "aion chat run --help")
+		);
 	}
 
 	process.exitCode = await runHeadless({
@@ -144,11 +143,16 @@ async function runHeadlessCommand(
 	});
 }
 
+/**
+ * Runs the command line and sets the exit code.
+ *
+ * An error ends the process with its message on stderr and nothing more on stdout: a
+ * `CliUsageError`, a wrong command line in any command, exits with `RUN_EXIT_USAGE`,
+ * and every other error with `RUN_EXIT_FAILURE`.
+ */
 async function main(): Promise<void> {
-	let parsedCommand: ReturnType<typeof parseCliArgs> | undefined;
 	try {
 		const command = parseCliArgs(process.argv.slice(2));
-		parsedCommand = command;
 		if (command.kind === "files") {
 			console.log(await runFiles(command.args));
 			return;
@@ -158,7 +162,12 @@ async function main(): Promise<void> {
 			return;
 		}
 		if (command.kind === "help") {
-			printHelp();
+			if (command.command === "run") printRunHelp();
+			else printHelp();
+			return;
+		}
+		if (command.kind === "version") {
+			printVersion();
 			return;
 		}
 		if (command.kind === "login") {
@@ -181,10 +190,15 @@ async function main(): Promise<void> {
 			return;
 		}
 
+		const cannotOpen = chatCannotOpen(process.stdin);
+		if (cannotOpen) {
+			throw new Error(cannotOpen);
+		}
 		if (!(await continueAfterUpdateCheck())) {
 			return;
 		}
 
+		setHintPlace("chat");
 		render(<ChatApp options={command.options} />, {
 			exitOnCtrlC: false
 		});
@@ -192,10 +206,7 @@ async function main(): Promise<void> {
 		process.stderr.write(
 			`${error instanceof Error ? error.message : String(error)}\n\n`
 		);
-		if (!parsedCommand) {
-			printHelp();
-		}
-		process.exit(1);
+		process.exit(error instanceof CliUsageError ? RUN_EXIT_USAGE : RUN_EXIT_FAILURE);
 	}
 }
 

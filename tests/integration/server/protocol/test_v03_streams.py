@@ -14,6 +14,7 @@ import pytest
 
 from aion.core.constants.a2a import CRON_EXTENSION_URI_V1
 from tests.support.agent_app import events_of, proxied
+from tests.support.subscriptions import subscriptions_attached
 
 pytestmark = [pytest.mark.asyncio(loop_scope="module")]
 
@@ -69,10 +70,11 @@ async def test_tasks_resubscribe_events_are_separated_with_lf(via) -> None:
     )
     task_id = started["result"]["id"]
 
-    subscription = asyncio.create_task(via.post(_call("tasks/resubscribe", {"id": task_id}), version=None))
-    await asyncio.sleep(0.3)
-    via.release.set()
-    response = await asyncio.wait_for(subscription, timeout=10)
+    with subscriptions_attached(via.factory._request_handler) as attached:
+        subscription = asyncio.create_task(via.post(_call("tasks/resubscribe", {"id": task_id}), version=None))
+        await asyncio.wait_for(attached.wait(), timeout=10)
+        via.release.set()
+        response = await asyncio.wait_for(subscription, timeout=10)
 
     assert response.headers["content-type"].startswith("text/event-stream")
     events = _assert_lf_framed(response.content)

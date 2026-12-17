@@ -1,9 +1,9 @@
 import { fetchCliAuthConfig, type CliAuthConfig } from "./authConfig.js";
 import {
 	defaultCredentialStore,
-	loginInstruction,
 	type CredentialStore
 } from "./credentialStore.js";
+import { signInHint } from "./hints.js";
 import { getControlPlaneApiBaseUrl, normalizeControlPlaneOrigin, type AionEnvironmentId } from "./environment.js";
 import { AccountRequests, AccountSessionError, registryTokenScopes } from "./accountRequests.js";
 import { withWorkOSSessionState } from "./workosSessionState.js";
@@ -274,7 +274,7 @@ async function refreshSession(
 	organizationId?: string
 ): Promise<AuthSession> {
 	if (!config.workos.supportsDirectRefresh) {
-		throw new AccountSessionError(`This sign-in cannot be renewed automatically. ${loginInstruction()} to reconnect.`);
+		throw new AccountSessionError(signInHint("This sign-in cannot be renewed automatically. Sign in again to reconnect"));
 	}
 
 	const response = await postForm(
@@ -299,8 +299,8 @@ async function refreshSession(
 			}
 			if (response.status === 400 || response.status === 403) {
 				throw new AccountSessionError(organizationId
-					? `WorkOS could not authorize that workspace for this session. ${loginInstruction()} and choose the workspace during sign-in.`
-					: `The sign-in service rejected this login (HTTP ${response.status}). ${loginInstruction()} to reconnect.`);
+					? signInHint("WorkOS could not authorize that workspace for this session. Sign in again and choose the workspace during sign-in")
+					: signInHint(`The sign-in service rejected this login (HTTP ${response.status}). Sign in again to reconnect`));
 			}
 		}
 		throw new AccountSessionError(`The sign-in service could not refresh the session (HTTP ${response.status}). Try again.`);
@@ -389,7 +389,7 @@ export async function withStoredWorkOSLogin<T>(
 		async function renewCurrent() {
 			const next = await rotate(pin, pin);
 			if (pin && decodeJwtPayload(next.accessToken)?.org_id !== pin) {
-				throw new AccountSessionError(`WorkOS returned a different workspace for this login. ${loginInstruction()} to sign in again.`);
+				throw new AccountSessionError(signInHint("WorkOS returned a different workspace for this login. Sign in again"));
 			}
 			return cacheAccessToken(profile, next, loginId);
 		}

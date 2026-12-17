@@ -1,6 +1,6 @@
 import type { RegistrySelection } from "./lib/agents/discovery.js";
 import { loadChatSettings, selectLoginWorkspace, updateChatSettings } from "./lib/chatSettings.js";
-import { loginInstruction } from "./lib/credentialStore.js";
+import { signInHint } from "./lib/hints.js";
 import { getGraphQLHttpUrl, type AionEnvironmentId } from "./lib/environment.js";
 import { runLoginBootstrap } from "./lib/graphql/authBootstrap.js";
 import { fetchRegistryAccount, prepareWorkspaceAuthentication, type RegistryAccount, type RegistryWorkspace } from "./lib/graphql/registry.js";
@@ -57,7 +57,7 @@ export async function loginWorkspaces(
 			accountScope: registryAccountScope(environmentId, account.userId, controlPlaneOrigin) });
 		return activeAccount;
 	});
-	if (!result) throw new Error(`${loginInstruction()} before choosing a workspace.`);
+	if (!result) throw new Error(signInHint("Sign in before choosing a workspace"));
 	return result;
 }
 

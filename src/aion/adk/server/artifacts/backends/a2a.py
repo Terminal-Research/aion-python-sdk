@@ -93,12 +93,12 @@ class A2AArtifactService(BaseArtifactService):
     with a database and without one. It reaches the turn's own context, and
     only once the turn's caller holds it: there it reads every task, so the
     participants of a shared conversation find each other's artifacts, as
-    they share its session. ADK's ``user_id`` is the conversation's state
-    owner, which a shared conversation's tasks are not stored under, so the
-    tasks are never searched by it. An artifact the agent published with
-    ``emit_artifact`` is found the same way as one it saved here; the
-    artifacts the SDK fills itself for every task are not. Memory
-    holds what the store does not hold yet: the latest
+    they share its session. ADK's ``user_id`` names the conversation's
+    memory owner (``adk_user_id``), which a shared conversation's tasks are
+    not stored under, so the tasks are never searched by it. An artifact the
+    agent published with ``emit_artifact`` is found the same way as one it
+    saved here; the artifacts the SDK fills itself for every task are not.
+    Memory holds what the store does not hold yet: the latest
     version of a name is the newest one written in the current turn, the
     first part of an artifact published this turn included
     (``remember_published``), and otherwise the newest one the store holds.
@@ -106,8 +106,10 @@ class A2AArtifactService(BaseArtifactService):
     Memory keeps what a turn wrote until the turn ends (``forget_turn``):
     the turn's task then holds it, and a file in it is read through its link
     like any stored file.
-    A user-scoped artifact, which other sessions find in memory alone, and a
-    name another task of the context also wrote to, stay until eviction.
+    A user-scoped artifact, which the other sessions of its ``user_id`` find
+    in memory alone - a private caller's other conversations; a gateway
+    conversation has one session - and a name another task of the context
+    also wrote to, stay until eviction.
     """
 
     def __init__(

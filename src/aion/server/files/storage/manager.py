@@ -11,6 +11,7 @@ import logging
 from typing import Callable, Iterable, Optional, Sequence
 
 from aion.core.a2a.files import StoredFile
+from aion.core.exceptions import ConfigurationError
 
 from .backends.base import FileStorageBackend
 from .context import UploadContext
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 StoredListener = Callable[[UploadReceipt, UploadContext], None]
 """Called with each receipt the manager hands out and the context its file was stored in."""
 
+
+
+class FileStorageConfigurationError(ConfigurationError, ValueError):
+    """``FILE_STORAGE_BACKEND`` names a backend that cannot run with these settings."""
 
 class FileUploadManager:
     """Stores file content through a configured backend.
@@ -65,8 +70,9 @@ class FileUploadManager:
             content passes through unchanged.
 
         Raises:
-            ValueError: If the configured backend name is unknown, or the
-                ``aion`` backend is selected without platform credentials.
+            FileStorageConfigurationError: If the configured backend name is
+                unknown, or the ``aion`` backend is selected without platform
+                credentials.
         """
         from aion.server.settings import app_settings
         if not app_settings.file_storage_backend:
@@ -80,7 +86,7 @@ class FileUploadManager:
                 # attachment: with the backend selected and no way to
                 # authenticate, every upload would fail the same way.
                 if not api_settings.has_credentials:
-                    raise ValueError(
+                    raise FileStorageConfigurationError(
                         "FILE_STORAGE_BACKEND=aion requires AION_CLIENT_ID and "
                         "AION_CLIENT_SECRET."
                     )
@@ -90,7 +96,7 @@ class FileUploadManager:
                 from .backends.stub import StubFileStorageBackend
                 backend = StubFileStorageBackend()
             case other:
-                raise ValueError(
+                raise FileStorageConfigurationError(
                     f"Unknown storage backend type: '{other}'. "
                     "Available: 'aion', 'stub'."
                 )

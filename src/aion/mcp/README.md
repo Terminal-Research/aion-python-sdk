@@ -1,17 +1,7 @@
 # aion.mcp
 
-Utilities for Aion MCP integrations.
-
-The subpackage can:
-
-- proxy a local MCP server configured in `aion.yaml`
-- build authenticated remote MCP endpoint configs for Aion servers
-
-The endpoint helpers are part of the base `pip install aionto-sdk`. The local
-proxy is the exception: the ASGI proxy libraries it runs on arrive with an
-agent server extra, and it is imported only when `load_proxy` is called. In a
-base install the call raises `MissingOptionalDependency` naming the install
-commands; importing `aion.mcp` still works.
+Utilities for Aion MCP integrations: authenticated remote MCP endpoint configs
+for Aion servers. They are part of the base `pip install aionto-sdk`.
 
 ## Remote endpoints
 
@@ -77,6 +67,13 @@ tools = await client.get_tools()
 
 Use `aion_mcp_endpoint_sync` from synchronous setup code.
 
+An endpoint's `transport` is `"http"`, streamable HTTP. `as_langchain_config()`
+and `as_multi_server_config()` write it the way the installed
+`langchain-mcp-adapters` takes it: `"http"` from 0.2.0 on, and
+`"streamable_http"` for 0.1.11 to 0.1.14, which refuse any other name for
+streamable HTTP. The release is read from the installed package's metadata,
+so the config is built without importing the adapter.
+
 The metatools endpoint exposes stable tools such as `aion_tool_search`
 and `aion_tool_execute`. Capability endpoints address concrete MCP servers
 exposed by distribution, environment, or agent subjects. New code can use
@@ -86,20 +83,3 @@ code, `aion_runtime_context_mcp_endpoints` takes opaque callback attribution fro
 `AionRuntimeContext`; pass `CapabilityReference.global_mcp()` in
 `capability_references` when the global metatools MCP server should be
 connected.
-
-## Local proxy
-
-`load_proxy` reads `aion.yaml` using PyYAML and returns an ASGI proxy when
-`aion.mcp.port` is configured. It imports its ASGI dependencies at the moment
-it is called, so importing `aion.mcp` in a base install stays cheap and never
-asks for a server extra.
-
-Calling it there is what needs one. Without an agent server extra the call
-raises `aion.core.utils.optional_deps.MissingOptionalDependency`:
-
-```
-aion.mcp.load_proxy requires optional dependencies.
-Install one of the agent server extras:
-  pip install "aionto-sdk[langgraph-server]"  # LangGraph agents
-  pip install "aionto-sdk[adk-server]"        # Google ADK agents
-```

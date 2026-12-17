@@ -22,6 +22,7 @@ from aion.server.agent.aion_agent.agent import AionAgent
 from aion.server.agent.aion_agent.manager import AgentManager
 from aion.server.agent.aion_agent.models import AgentMetadata
 from aion.core.config.models import AgentConfig
+from aion.core.exceptions import AgentCodeError, ConfigurationError
 
 def _make_config(path: str = "my.module.agent") -> AgentConfig:
     return AgentConfig(path=path, name="Test Agent", version="1.2.3")
@@ -252,8 +253,20 @@ class TestAionAgentBuild:
                     loader_instance.load_from_config_path.side_effect = ImportError("no module")
                     MockLoader.return_value = loader_instance
 
-                    with pytest.raises(FileNotFoundError):
+                    with pytest.raises(FileNotFoundError) as caught:
                         await agent.build()
+        # A path that names nothing is a setting to change, said in one line.
+        assert isinstance(caught.value, ConfigurationError)
+        assert str(caught.value) == "Cannot load the agent path 'nonexistent.module.path': no module"
+
+    async def test_an_agent_module_that_raises_is_reported_with_its_own_exception(self, tmp_path):
+        """Not a missing module: the agent's exception stays the cause, for its traceback."""
+        (tmp_path / "graph.py").write_text("raise RuntimeError('boom at import')\n")
+        agent = AionAgent(agent_id="a", config=_make_config(path="graph.py:graph"))
+
+        with pytest.raises(AgentCodeError, match="graph.py raised RuntimeError: boom at import") as caught:
+            await agent.build(base_path=tmp_path)
+        assert isinstance(caught.value.__cause__, RuntimeError)
 
     async def test_build_returns_self(self):
         """build returns the same AionAgent instance (self)."""
@@ -293,6 +306,31 @@ class TestAionAgentCard:
             c2 = agent.card
             assert c1 is c2
             assert MockCard.from_config.call_count == 1
+
+    def test_card_gives_the_local_address_without_a_public_url(self, monkeypatch):
+        """Without AION_PUBLIC_URL the card names the address the server listens on."""
+        from aion.server.settings import app_settings
+
+        monkeypatch.setattr(app_settings, "public_url", None)
+        agent = _make_agent(port=8080)
+
+        assert agent.card_url == "http://0.0.0.0:8080"
+        assert {interface.url for interface in agent.card.supported_interfaces} == {"http://0.0.0.0:8080"}
+
+    @pytest.mark.parametrize(("agent_id", "expected"), [
+        ("support-bot", "https://agents.example.com/agents/support-bot"),
+        ("support_bot", "https://agents.example.com/agents/support_bot"),
+        ("Sales Agent", "https://agents.example.com/agents/Sales%20Agent"),
+    ])
+    def test_card_gives_the_address_behind_the_public_proxy(self, monkeypatch, agent_id, expected):
+        """With AION_PUBLIC_URL both interfaces carry the agent's path behind the proxy."""
+        from aion.server.settings import app_settings
+
+        monkeypatch.setattr(app_settings, "public_url", "https://agents.example.com")
+        agent = _make_agent(agent_id=agent_id, port=8080)
+
+        assert [interface.url for interface in agent.card.supported_interfaces] == [expected, expected]
+
 
 class TestAgentManager:
     def setup_method(self):

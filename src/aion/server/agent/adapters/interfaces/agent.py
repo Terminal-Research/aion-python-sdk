@@ -95,12 +95,18 @@ class AgentAdapter(ABC):
         pass
 
     @abstractmethod
-    async def create_executor(self, agent: Any, config: AgentConfig) -> AgentFrameworkExecutor:
+    async def create_executor(self, agent: Any, config: AgentConfig, agent_id: str) -> AgentFrameworkExecutor:
         """Create an executor for the given agent.
+
+        The server creates the executor once, when it loads the agent, and
+        closes it (``aclose``) at the end of a shutdown: what the executor
+        prepares here lives as long as the server serves the agent.
 
         Args:
             agent: The initialized agent object
             config: Agent configuration
+            agent_id: The Aion agent id, the ``agent_id`` of every turn's
+                state scope
 
         Returns:
             AgentFrameworkExecutor: An executor capable of running the agent

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import cache
+from importlib.metadata import PackageNotFoundError, version
 from typing import Any, Protocol
 
 import httpx
@@ -128,6 +131,36 @@ def _snapshot(
     return headers
 
 
+# langchain-mcp-adapters calls the streamable HTTP transport "streamable_http"
+# in every release and takes "http" and "streamable-http" for it from 0.2.0 on;
+# an earlier release rejects both with "Unsupported transport".
+_ADAPTER_HTTP_ALIASES = ("http", "streamable-http")
+_ADAPTER_HTTP_ALIASES_SINCE = (0, 2)
+
+
+@cache
+def _langchain_adapters_release() -> tuple[int, int] | None:
+    """Return the installed ``langchain-mcp-adapters`` release as ``(major, minor)``.
+
+    ``None`` when the package is not installed or its version does not start
+    with two numbers. The installed metadata is read, not the package: the
+    package cannot be imported next to mcp 2.
+    """
+    try:
+        release = re.match(r"(\d+)\.(\d+)", version("langchain-mcp-adapters"))
+    except PackageNotFoundError:
+        return None
+    return (int(release[1]), int(release[2])) if release else None
+
+
+def _langchain_transport(transport: str) -> str:
+    """Spell a transport the way the installed ``langchain-mcp-adapters`` accepts it."""
+    release = _langchain_adapters_release()
+    if transport in _ADAPTER_HTTP_ALIASES and release and release < _ADAPTER_HTTP_ALIASES_SINCE:
+        return "streamable_http"
+    return transport
+
+
 @dataclass(frozen=True)
 class AionMcpEndpoint:
     """Connection information for an Aion remote MCP server.
@@ -142,8 +175,9 @@ class AionMcpEndpoint:
         url: Absolute MCP server URL.
         headers: Snapshot for direct use in the invocation that built the endpoint.
             Use the SDK client factory for calls in later turns.
-        transport: Transport name expected by the MCP adapter. LangChain MCP
-            adapters use ``"http"`` for streamable HTTP MCP servers.
+        transport: Transport the server speaks. ``"http"``, the default, is
+            streamable HTTP. :meth:`as_langchain_config` spells it for the
+            installed ``langchain-mcp-adapters``.
     """
 
     name: str
@@ -194,12 +228,17 @@ class AionMcpEndpoint:
     def as_langchain_config(self) -> dict[str, Any]:
         """Return a server config for ``MultiServerMCPClient``.
 
+        The ``transport`` entry is :attr:`transport`, except that streamable
+        HTTP is named ``"streamable_http"`` when the installed
+        ``langchain-mcp-adapters`` is older than 0.2.0, the first release that
+        accepts ``"http"``.
+
         Returns:
-            A dictionary with the ``transport``, ``url``, and ``headers`` keys
-            expected by LangChain's MCP adapter.
+            A dictionary with the ``transport``, ``url``, ``headers`` and
+            ``httpx_client_factory`` keys expected by LangChain's MCP adapter.
         """
         config: dict[str, Any] = {
-            "transport": self.transport,
+            "transport": _langchain_transport(self.transport),
             "url": self.url,
             "httpx_client_factory": self.http_client_factory,
         }

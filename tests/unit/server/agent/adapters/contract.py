@@ -287,6 +287,7 @@ async def _adk_run_events(*steps: Step, outbox: Optional[A2AOutbox] = None) -> l
     from aion.adk.server.execution.adk_executor import ADKExecutor
     from aion.adk.server.execution.event_converter import ADKToA2AEventConverter
     from aion.adk.server.execution.stream_executor import ADKStreamResult
+    from google.adk.agents import BaseAgent
     from google.adk.events import Event
     from google.genai import types
 
@@ -314,7 +315,9 @@ async def _adk_run_events(*steps: Step, outbox: Optional[A2AOutbox] = None) -> l
         for adk_event in adk_events:
             events += await converter.convert(adk_event)
 
-    executor = ADKExecutor(agent=object(), config=Mock(), session_service=Mock(), artifact_service=Mock())
+    executor = ADKExecutor(
+        agent=BaseAgent(name="agent"), config=Mock(), agent_id="agent", session_service=Mock(), artifact_service=Mock()
+    )
     session = Mock()
     session.state = {}
     events += [

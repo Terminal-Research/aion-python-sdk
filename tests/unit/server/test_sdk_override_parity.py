@@ -26,8 +26,10 @@ from a2a.server.cluster import VersionedTaskStore
 from a2a.server.request_handlers import DefaultRequestHandlerV2
 from a2a.server.routes.jsonrpc_dispatcher import JsonRpcDispatcher
 from a2a.compat.v0_3.jsonrpc_adapter import JSONRPC03Adapter
+from a2a.compat.v0_3.request_handler import RequestHandler03
 from a2a.server.tasks import TaskManager, TaskStore
 from a2a.server.tasks.base_push_notification_sender import BasePushNotificationSender
+from a2a.server.tasks.database_push_notification_config_store import DatabasePushNotificationConfigStore
 from a2a.server.tasks.push_notification_sender import PushNotificationSender
 from a2a.types import Message, Role
 from unittest.mock import AsyncMock, Mock, patch
@@ -38,8 +40,9 @@ from aion.server.agent.execution.scope import clear_execution_scope, init_execut
 from aion.server.agent.execution.request_context_builder import AionRequestContextBuilder
 from aion.server.agent.execution.request_executor import AionAgentRequestExecutor
 from aion.server.core.app.handlers.jsonrpc_dispatcher import AionJsonRpcDispatcher
-from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter
+from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter, _AionRequestHandler03
 from aion.server.core.app.handlers.request_handler import AionRequestHandler
+from aion.server.tasks.push_config_store import AionDatabasePushNotificationConfigStore
 from aion.server.tasks.push_sender import AionPushNotificationSender
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
 from aion.server.tasks.stores.postgres_task_store import PostgresTaskStore
@@ -76,7 +79,11 @@ OVERRIDES = [
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "handle_requests"),
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "_process_streaming_request"),
     (AionJsonRpcDispatcher, JsonRpcDispatcher, "_create_response"),
+    (AionJsonRpcDispatcher, JsonRpcDispatcher, "_generate_error_response"),
     (AionJSONRPC03Adapter, JSONRPC03Adapter, "_process_streaming_request"),
+    (AionJSONRPC03Adapter, JSONRPC03Adapter, "_generate_error_response"),
+    (_AionRequestHandler03, RequestHandler03, "on_message_send_stream"),
+    (_AionRequestHandler03, RequestHandler03, "on_subscribe_to_task"),
     (AionRequestContextBuilder, RequestContextBuilder, "build"),
     (AionAgentRequestExecutor, AgentExecutor, "execute"),
     (AionAgentRequestExecutor, AgentExecutor, "cancel"),
@@ -91,6 +98,9 @@ OVERRIDES = [
         BasePushNotificationSender,
         "send_notification",
     ),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "get_info_for_dispatch"),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "set_info"),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "delete_info"),
     (InMemoryTaskStore, TaskStore, "save"),
     (InMemoryTaskStore, TaskStore, "get"),
     (InMemoryTaskStore, TaskStore, "delete"),
@@ -113,16 +123,16 @@ OVERRIDES = [
 # supported range whose copy has been compared with the override.
 COPIED_BODIES = {
     (ActiveTaskRegistry, "get"): {
-        "1.4.0": "038ae198bdf3d13402709dd84f42c88afcbcb0786d4ab1cc03dcb21114218744",
+        "1.4.1": "038ae198bdf3d13402709dd84f42c88afcbcb0786d4ab1cc03dcb21114218744",
     },
     (ActiveTaskRegistry, "get_or_create"): {
-        "1.4.0": "61ba43514ba4e216d6747b01cf1de60bedea9a7dfb6f84736abe748d92d2c20f",
+        "1.4.1": "61ba43514ba4e216d6747b01cf1de60bedea9a7dfb6f84736abe748d92d2c20f",
     },
     (BasePushNotificationSender, "send_notification"): {
-        "1.4.0": "607c9ca10b90f37a19927b4d78fcc52dcc52b6b412625e6f50c4af6219d9d9ea",
+        "1.4.1": "607c9ca10b90f37a19927b4d78fcc52dcc52b6b412625e6f50c4af6219d9d9ea",
     },
     (BasePushNotificationSender, "_dispatch_notification"): {
-        "1.4.0": "e83eff6a28ee19d707b5bf9f9c2134026014fe68c6d7cd95a79e2610504d2cee",
+        "1.4.1": "e83eff6a28ee19d707b5bf9f9c2134026014fe68c6d7cd95a79e2610504d2cee",
     },
 }
 

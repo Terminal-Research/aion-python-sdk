@@ -18,6 +18,8 @@ from types import ModuleType
 from collections.abc import Sequence
 from typing import Any, Optional, TYPE_CHECKING
 
+from aion.core.exceptions import AgentCodeError
+
 if TYPE_CHECKING:
     from aion.core.logging.base import AionLogger
 
@@ -64,8 +66,9 @@ class ModuleLoader:
 
         Raises:
             FileNotFoundError: If file path doesn't exist
-            ValueError: If module cannot be loaded
-            ImportError: If dotted path import fails
+            ValueError: If the file is not a Python module
+            ImportError: If no module has the dotted path
+            AgentCodeError: If the module's own code raised while it was imported
         """
         if self._is_file_path(path):
             return self._load_from_file(path)
@@ -101,6 +104,7 @@ class ModuleLoader:
         Raises:
             FileNotFoundError: If file doesn't exist
             ValueError: If file cannot be loaded as a module
+            AgentCodeError: If the module's own code raised while it ran
         """
         # Resolve path relative to base_path
         if Path(file_path).is_absolute():
@@ -141,8 +145,8 @@ class ModuleLoader:
                 sys.modules.pop(mod_name, None)
             else:
                 sys.modules[mod_name] = previous
-            raise ValueError(
-                f"Failed to execute module from {module_path}: {e}"
+            raise AgentCodeError(
+                f"Importing {module_path} raised {type(e).__name__}: {e}"
             ) from e
 
         return module
@@ -184,16 +188,23 @@ class ModuleLoader:
             ModuleType: Loaded module
 
         Raises:
-            ImportError: If module cannot be imported
+            ImportError: If no module has the dotted path
+            AgentCodeError: If the module's own code raised while it was
+                imported, a missing import of its own included
         """
         self.logger.debug(f"Importing module from dotted path: {dotted_path}")
 
         try:
             module = importlib.import_module(dotted_path)
-        except ImportError as e:
-            raise ImportError(
-                f"Could not import module '{dotted_path}': {e}\n"
-                f"Make sure the module is in PYTHONPATH or installed."
+        except Exception as e:
+            missing = e.name if isinstance(e, ModuleNotFoundError) else None
+            if missing and (dotted_path == missing or dotted_path.startswith(f"{missing}.")):
+                raise ImportError(
+                    f"Could not import module '{dotted_path}': {e}\n"
+                    f"Make sure the module is in PYTHONPATH or installed."
+                ) from e
+            raise AgentCodeError(
+                f"Importing module '{dotted_path}' raised {type(e).__name__}: {e}"
             ) from e
 
         self.logger.debug(f"Successfully imported module: {dotted_path}")

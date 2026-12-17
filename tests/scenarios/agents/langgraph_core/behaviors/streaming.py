@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import AsyncIterator
 
 from langchain_core.messages import AIMessageChunk
 
 from tests.scenarios.agents.langgraph_core.invocation import Invocation
-from tests.scenarios.commands import stream_chunks, think_text, thoughts_texts
+from tests.scenarios.commands import STREAM_SLOW_INTERVAL_SECONDS, stream_chunks, think_text, thoughts_texts
 
-__all__ = ["stream", "stream_marked", "think"]
+__all__ = ["stream", "stream_marked", "stream_slow", "think"]
 
 DEFAULT_CHUNKS = 3
 DEFAULT_THOUGHTS = 3
@@ -26,6 +27,18 @@ async def stream(invocation: Invocation) -> dict:
 
     async def chunk_source() -> AsyncIterator[str]:
         for chunk in stream_chunks(count):
+            yield chunk
+
+    return {"messages": [await invocation.thread.reply(chunk_source())]}
+
+
+async def stream_slow(invocation: Invocation) -> dict:
+    """Stream the chunks of ``stream <n>``, each after a pause, and keep the answer in ``messages``."""
+    count = invocation.command.int_argument(DEFAULT_CHUNKS)
+
+    async def chunk_source() -> AsyncIterator[str]:
+        for chunk in stream_chunks(count):
+            await asyncio.sleep(STREAM_SLOW_INTERVAL_SECONDS)
             yield chunk
 
     return {"messages": [await invocation.thread.reply(chunk_source())]}

@@ -271,6 +271,7 @@ async def test_a_turn_of_the_executor_leaves_its_artifacts_to_the_task(turn) -> 
     executor = ADKExecutor(
         agent=_Reporter(name="reporter"),
         config=AgentConfig(path="m:agent"),
+        agent_id=APP,
         session_service=InMemorySessionService(),
         artifact_service=service,
     )

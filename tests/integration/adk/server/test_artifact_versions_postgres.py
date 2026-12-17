@@ -156,8 +156,8 @@ async def test_deleting_the_contexts_adk_state_forgets_its_versions(db, services
         await _save(service, agent_id, context, "first")
         await _store_version(agent_id, context, 0, "first")
     executor = ADKExecutor(
-        BaseAgent(name="agent"), Mock(), session_service=InMemorySessionService(), artifact_service=service,
-        memory_service=InMemoryMemoryService(),
+        BaseAgent(name="agent"), Mock(), agent_id=agent_id, session_service=InMemorySessionService(),
+        artifact_service=service, memory_service=InMemoryMemoryService(),
     )
 
     await executor.delete_state(

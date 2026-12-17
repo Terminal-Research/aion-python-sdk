@@ -45,6 +45,8 @@ from aion.server.core.app.handlers.request_handler import AionRequestHandler
 from aion.server.tasks.admission import PostgresContextAdmission
 from aion.server.tasks.contexts import PostgresContextCatalog
 
+from tests.support.subscriptions import subscriptions_attached
+
 from .postgres_support import POSTGRES_TEST_URL, prepared_database, stores, task_version, truncate
 from .postgres_support import db_manager as _db_manager
 
@@ -213,11 +215,12 @@ async def test_a_subscriber_on_the_other_instance_follows_the_task_from_the_jour
     owner_stream = first.stream("hold")
     task_id = await _task_id_once_working(first, owner_stream)
 
-    subscription = asyncio.create_task(second.subscribe(task_id))
-    await asyncio.sleep(0.3)
-    assert not subscription.done(), subscription.result()
-    first.agent.release.set()
-    followed = await asyncio.wait_for(subscription, timeout=TIMEOUT)
+    with subscriptions_attached(second.handler) as attached:
+        subscription = asyncio.create_task(second.subscribe(task_id))
+        await asyncio.wait_for(attached.wait(), timeout=TIMEOUT)
+        assert not subscription.done(), subscription.result()
+        first.agent.release.set()
+        followed = await asyncio.wait_for(subscription, timeout=TIMEOUT)
     await asyncio.wait_for(owner_stream, timeout=TIMEOUT)
 
     assert second.handler._active_task_registry._active_tasks == {}, "the follower built an execution"

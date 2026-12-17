@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from aion.core.exceptions import AionError
+from aion.core.exceptions import AionError, ConfigurationError
 
 if TYPE_CHECKING:
     from aion.server.plugins.registry import SkippedPlugin
@@ -26,11 +26,21 @@ class AdapterNotFoundError(AdapterError):
         super().__init__(message)
 
 
-class NoAdapterFoundError(AdapterError, ValueError):
+class AgentModuleNotFoundError(ConfigurationError, FileNotFoundError):
+    """The file or module an agent's ``path`` names cannot be found.
+
+    Also a FileNotFoundError, because that is what this used to raise and
+    what callers still catch.
+    """
+
+
+class NoAdapterFoundError(AdapterError, ConfigurationError, ValueError):
     """Raised when no registered adapter could build a particular agent.
 
-    Also a ValueError, because that is what this used to raise and what
-    callers still catch.
+    A configuration error: the agent's ``path`` names something no installed
+    framework can serve, and the message lists what each one found. Also a
+    ValueError, because that is what this used to raise and what callers
+    still catch.
 
     The interesting case is an agent written for a framework whose plugin was
     never loaded: the adapter list is short for a reason, and the reason is one

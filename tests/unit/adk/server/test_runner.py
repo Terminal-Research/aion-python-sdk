@@ -26,7 +26,7 @@ from google.adk.models import BaseLlm, LlmRequest, LlmResponse
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.agents.run_config import StreamingMode
 from google.adk.events import Event
-from google.adk.sessions import BaseSessionService, InMemorySessionService, Session
+from google.adk.sessions import BaseSessionService, InMemorySessionService
 from google.genai import types
 
 from aion.adk.authoring.invocation import AionInvocationContext
@@ -37,9 +37,7 @@ from aion.adk.server.execution.runner import (
     RUN_CONFIG,
     WHOLE_RUN_CONFIG,
     AionRunner,
-    MemoryOwnerUnavailableError,
     ModelErrorAnswers,
-    TurnMemoryService,
     TurnSessionService,
     build_runner,
     run_config,
@@ -98,18 +96,17 @@ def test_the_runner_keeps_memory_in_the_servers_service() -> None:
         memory_service=memory,
     )
 
-    assert isinstance(runner.memory_service, TurnMemoryService)
-    assert runner.memory_service.inner is memory
+    assert runner.memory_service is memory
 
 
 def test_the_executors_runner_is_given_the_servers_memory_service() -> None:
     memory = Mock()
     executor = ADKExecutor(
-        BaseAgent(name="showcase"), Mock(), session_service=InMemorySessionService(), artifact_service=Mock(),
-        memory_service=memory,
+        BaseAgent(name="showcase"), Mock(), agent_id="agent-1", session_service=InMemorySessionService(),
+        artifact_service=Mock(), memory_service=memory,
     )
 
-    assert executor._runner("agent-1").memory_service.inner is memory
+    assert executor._runner.memory_service is memory
 
 
 def test_sessions_and_artifacts_are_keyed_by_the_aion_agent_id() -> None:
@@ -158,44 +155,56 @@ def test_an_app_that_turns_resumability_off_runs_resumable_and_is_left_as_it_was
 
 
 class _ClosingPlugin(BasePlugin):
-    """A plugin that records being closed."""
+    """A plugin that counts the times it is closed."""
 
-    closed: bool = False
+    closes: int = 0
 
     async def close(self) -> None:
-        self.closed = True
+        self.closes += 1
 
 
-async def test_closing_the_executor_closes_the_plugins_of_every_runner() -> None:
-    plugin = _ClosingPlugin(name="closing")
-    executor = ADKExecutor(
-        App(name="mine", root_agent=BaseAgent(name="showcase"), plugins=[plugin]),
+def _app_executor(*plugins: BasePlugin) -> ADKExecutor:
+    return ADKExecutor(
+        App(name="mine", root_agent=BaseAgent(name="showcase"), plugins=list(plugins)),
         Mock(),
+        agent_id="agent-1",
         session_service=InMemorySessionService(),
         artifact_service=Mock(),
         memory_service=Mock(),
     )
-    executor._runner("agent-1")
+
+
+async def test_a_server_stopped_before_any_turn_closes_the_apps_plugins_once() -> None:
+    """The server creates the App's plugins when it loads the agent, so it closes them even if no turn ran."""
+    plugin = _ClosingPlugin(name="closing")
+    executor = _app_executor(plugin)
 
     await executor.aclose()
+    await executor.aclose()
 
-    assert plugin.closed is True
-    assert executor._runners == {}
+    assert plugin.closes == 1
 
 
-async def test_a_runner_that_fails_to_close_leaves_the_others_to_close(caplog) -> None:
-    executor = ADKExecutor(
-        BaseAgent(name="showcase"), Mock(), session_service=InMemorySessionService(), artifact_service=Mock(),
-        memory_service=Mock(),
-    )
-    failing, closing = Mock(close=AsyncMock(side_effect=RuntimeError("boom"))), Mock(close=AsyncMock())
-    executor._runners = {"agent-1": failing, "agent-2": closing}
+def test_an_app_with_two_plugins_of_one_name_fails_the_agents_load() -> None:
+    """ADK refuses such an App when the Runner is built: the server finds it when it loads the agent."""
+    with pytest.raises(ValueError, match="Plugin with name 'audit' already registered"):
+        _app_executor(_ClosingPlugin(name="audit"), _ClosingPlugin(name="audit"))
+
+
+def test_a_turn_of_another_agent_is_refused() -> None:
+    """The Runner keys sessions by the agent it was built for."""
+    with pytest.raises(ValueError, match="runs the agent 'agent-1', not 'agent-2'"):
+        _app_executor()._runner_for("agent-2")
+
+
+async def test_a_runner_that_fails_to_close_is_logged(caplog) -> None:
+    executor = _app_executor()
+    executor._runner = Mock(close=AsyncMock(side_effect=RuntimeError("boom")))
 
     with caplog.at_level(logging.ERROR):
         await executor.aclose()
 
-    closing.close.assert_awaited_once()
-    assert "Closing an ADK Runner failed" in caplog.text
+    assert "Closing the ADK Runner failed" in caplog.text
 
 
 class _EchoLlm(BaseLlm):
@@ -216,8 +225,8 @@ async def test_an_apps_events_compaction_writes_to_the_session_after_its_turns()
         events_compaction_config=EventsCompactionConfig(compaction_interval=2, overlap_size=0),
     )
     executor = ADKExecutor(
-        app, AgentConfig(path="m:app"), session_service=sessions, artifact_service=A2AArtifactService(),
-        memory_service=InMemoryMemoryService(),
+        app, AgentConfig(path="m:app"), agent_id="agent-1", session_service=sessions,
+        artifact_service=A2AArtifactService(), memory_service=InMemoryMemoryService(),
     )
     scope = StateScope(agent_id="agent-1", owner_scope="owner")
     AionRuntimeContextRegistry.set_provider(RequestScopeRuntimeContextProvider())
@@ -270,6 +279,7 @@ async def test_the_model_streams_as_the_agents_capabilities_say(streaming: bool)
     executor = ADKExecutor(
         LlmAgent(name="flag", model=model),
         AgentConfig(path="m:agent", capabilities={"streaming": streaming}),
+        agent_id="agent-1",
         session_service=InMemorySessionService(),
         artifact_service=A2AArtifactService(),
         memory_service=InMemoryMemoryService(),
@@ -410,66 +420,16 @@ async def test_flushing_one_session_flushes_all_without_the_call() -> None:
     inner.flush.assert_awaited_once_with()
 
 
-def test_the_executor_builds_one_runner_per_agent_on_its_own_services() -> None:
+def test_the_executor_builds_its_runner_on_its_own_services() -> None:
     sessions, artifacts = InMemorySessionService(), Mock()
     executor = ADKExecutor(
-        agent=BaseAgent(name="showcase"), config=Mock(), session_service=sessions, artifact_service=artifacts
+        agent=BaseAgent(name="showcase"), config=Mock(), agent_id="agent-1", session_service=sessions,
+        artifact_service=artifacts,
     )
 
-    runner = executor._runner("agent-1")
+    runner = executor._runner_for("agent-1")
 
-    assert executor._runner("agent-1") is runner
+    assert runner.app_name == "agent-1"
     assert runner.session_service.inner is sessions
     assert runner.artifact_service is artifacts
-
-
-GATEWAY = StateScope(agent_id="agent-1", owner_scope="aion:v1:User:alice", gateway=("identity-1", "env-1")).state_owner
-
-
-class _TurnIn:
-    """A turn of the server in the session ``session_id``, as ``TurnMemoryService`` reads it."""
-
-    def __init__(self, session_id: str) -> None:
-        self.session_id = session_id
-
-    def started(self, invocation_context) -> None:
-        pass
-
-    def keeps(self, event: Event) -> bool:
-        return True
-
-
-def _said(user_id: str, session_id: str, text: str) -> Session:
-    event = Event(author="user", content=types.Content(role="user", parts=[types.Part(text=text)]))
-    return Session(id=session_id, app_name="agent-1", user_id=user_id, events=[event])
-
-
-async def _found(memory: TurnMemoryService, user_id: str, session_id: str) -> list[str]:
-    with running_turn(_TurnIn(session_id)):
-        response = await memory.search_memory(app_name="agent-1", user_id=user_id, query="green")
-    return [memory_entry.content.parts[0].text for memory_entry in response.memories]
-
-
-class TestTurnMemoryService:
-    """The memory a turn reaches: a private owner's in all their conversations, a gateway conversation's alone."""
-
-    async def test_a_gateway_conversation_keeps_its_memory_to_itself(self) -> None:
-        memory = TurnMemoryService(InMemoryMemoryService())
-        await memory.add_session_to_memory(_said(GATEWAY, "ctx-1", "green tea"))
-
-        assert await _found(memory, GATEWAY, "ctx-1") == ["green tea"]
-        assert await _found(memory, GATEWAY, "ctx-2") == []
-
-    async def test_a_private_owners_memory_is_theirs_in_every_conversation(self) -> None:
-        memory = TurnMemoryService(InMemoryMemoryService())
-        await memory.add_session_to_memory(_said("aion:v1:User:alice", "ctx-1", "green tea"))
-
-        assert await _found(memory, "aion:v1:User:alice", "ctx-2") == ["green tea"]
-        assert await _found(memory, "aion:v1:User:bob", "ctx-1") == []
-
-    async def test_outside_a_turn_a_gateway_conversations_memory_is_not_reached(self) -> None:
-        memory = TurnMemoryService(InMemoryMemoryService())
-
-        with pytest.raises(MemoryOwnerUnavailableError):
-            await memory.search_memory(app_name="agent-1", user_id=GATEWAY, query="green")
 

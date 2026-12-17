@@ -3,11 +3,27 @@
 `@terminal-research/aion` is released together with the Python package
 [`aionto-sdk`](https://pypi.org/project/aionto-sdk/), under the same version.
 
-## Unreleased
+## 0.2.3 (2026-12-17)
+
+### Features
+
+* put the command that fixes a problem on its own indented line in every hint, in the terminal and in the chat; a hint names `aio login` or `/login`, `aio workspace` or `/workspace` by where it is shown ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* name the environment by its address in `aio login`, and always print the link to the sign-in page and to the Aion app ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* attach a file to `aio run` with `--file <path>`, repeatable; the files follow the message text ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+
+### Bug Fixes
+
+* exit with an error that names `aio run` when `aio chat` has no terminal, as in a pipe or a script; the chat printed an Ink error and exited with 0 ([#264](https://github.com/Terminal-Research/aion-python-sdk/pull/264)) ([9956277d](https://github.com/Terminal-Research/aion-python-sdk/commit/9956277d0765bb64d70db7f4dbcc62c69f375a69))
+* attach only a file marked with `#`, as in `#./app.py`, which the `#` file picker now inserts; a path without `#` is sent as text. A marked file that is missing, a folder, larger than 512 KB or binary stops the message with its reason: the chat keeps the draft, `aio run` exits with 1. Any path to an existing file was attached, `.env` included, and the path of a file too large or binary vanished from the text ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+* print the error of an `aio run` that fails before it reaches an agent; the command printed `sonic boom is not ready yet` instead ([#269](https://github.com/Terminal-Research/aion-python-sdk/pull/269)) ([0e06916e](https://github.com/Terminal-Research/aion-python-sdk/commit/0e06916e6bb5b1dbac5e62c3bc0259bc709649fe))
+* print A2A JSON in `aio run --response-mode a2a`: a `SendMessageResponse` for a send and a `StreamResponse` per stream event, with proto JSON names such as `"state":"TASK_STATE_FAILED"` and `"parts":[{"text":…}]`; it printed the JS client's objects, with numeric enums and `$case` wrappers ([#284](https://github.com/Terminal-Research/aion-python-sdk/pull/284)) ([f7b1184c](https://github.com/Terminal-Research/aion-python-sdk/commit/f7b1184c5df596dea33520a525c96d50fc24a7ba))
+* exit `aio run` with a code that says how the agent's task ended: 0 completed, 1 failed, rejected, canceled or cut off before a final state, with a stderr line that names the task, 3 waiting for input or a sign-in; it exited with 0 whatever the task did ([#283](https://github.com/Terminal-Research/aion-python-sdk/pull/283)) ([64edc62b](https://github.com/Terminal-Research/aion-python-sdk/commit/64edc62b1144070183293567e0a4fc5919a9a6e0))
+* exit with 2 on a wrong command line in every command, with the reason and the command that prints the usage on stderr and nothing on stdout, as in `Unknown argument '--bogus'. See the usage with:` and `aio run --help`; `aio` exited with 1 and printed the general help on stdout ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
+* show the help with `-h` in every command and with `--help` in `aio login`, and the general help with `aio help`; `-h` was an unknown argument in `aio`, `aio chat` and `aio run`, and `aio login --help` an error ([#286](https://github.com/Terminal-Research/aion-python-sdk/pull/286)) ([f38f0ce2](https://github.com/Terminal-Research/aion-python-sdk/commit/f38f0ce2f3b120b30e72d1ca58efba5f135e6bac))
 
 ### Documentation
 
-* **cli:** describe the accepted caller types in the bundled GraphQL schema
+* describe the accepted caller types in the bundled GraphQL schema ([2115c299](https://github.com/Terminal-Research/aion-python-sdk/commit/2115c2999936ad08026a646dfc67fbbe901be3b9))
 
 ## 0.2.2 (2026-12-08)
 

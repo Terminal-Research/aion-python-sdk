@@ -17,6 +17,8 @@ from aion.server.agent.adapters import (
 )
 from a2a.server.owner_resolver import OwnerResolver, resolve_user_scope
 from aion.server.agent.card import AionAgentCard
+from aion.server.constants import build_agent_path
+from aion.server.settings import app_settings
 from aion.core.config.models import AgentConfig
 from aion.core.logging.base import AionLogger
 from typing import Any, Optional, TYPE_CHECKING
@@ -170,13 +172,24 @@ class AionAgent:
     def card(self) -> Any:
         """Agent card with capabilities and metadata.
 
-        Lazy-loaded on first access.
+        Lazy-loaded on first access. Its interfaces carry the agent's address
+        behind the proxy whose public address ``AION_PUBLIC_URL`` gives, or,
+        without it, the address the server listens on, which reaches the agent
+        only from the same machine.
         """
         if self._card is None:
             self._card = AionAgentCard.from_config(
                 config=self._config,
-                base_url=f"http://{self.host}:{self.port}")
+                base_url=self.card_url)
         return self._card
+
+    @property
+    def card_url(self) -> str:
+        """The address the agent card gives clients for the agent's requests."""
+        public_url = app_settings.public_url
+        if public_url:
+            return public_url + build_agent_path(self._id)
+        return f"http://{self.host}:{self.port}"
 
     @property
     def metadata(self) -> AgentMetadata:
@@ -270,7 +283,7 @@ class AionAgent:
         initialized_agent = await adapter.initialize_agent(native_agent, config)
 
         # Create executor
-        executor = await adapter.create_executor(initialized_agent, config)
+        executor = await adapter.create_executor(initialized_agent, config, agent_id)
 
         # Create metadata with runtime capabilities
         metadata = AgentMetadata(created_at=time.time())
@@ -310,8 +323,12 @@ class AionAgent:
 
         Raises:
             RuntimeError: If the agent is already built,
-            ValueError: If no adapter can handle the agent or a path is missing
-            FileNotFoundError: If agent module not found
+            ValueError: If a path is missing
+            NoAdapterFoundError: If no adapter can handle the agent; also a
+                ValueError
+            AgentModuleNotFoundError: If the agent's module is not found; also
+                a FileNotFoundError
+            AgentCodeError: If the agent's module raised while it was imported
         """
         if self._is_built:
             raise RuntimeError(f"Agent '{self._id}' is already built")
@@ -326,12 +343,15 @@ class AionAgent:
 
         # Load the module using ModuleLoader
         module_loader = ModuleLoader(base_path=base_path)
+        from aion.core.exceptions import AgentCodeError
+        from aion.server.agent.exceptions import AgentModuleNotFoundError
+
         try:
             module, item_name = module_loader.load_from_config_path(self._config.path)
+        except AgentCodeError:
+            raise
         except Exception as ex:
-            raise FileNotFoundError(
-                f"Failed to load module for agent '{self._id}' from path '{self._config.path}': {ex}"
-            ) from ex
+            raise AgentModuleNotFoundError(f"Cannot load the agent path '{self._config.path}': {ex}") from None
 
         # Try each registered adapter to discover the agent
         errors = []
@@ -358,7 +378,7 @@ class AionAgent:
                     initialized_agent = await adapter.initialize_agent(native_agent, self._config)
 
                     # Create executor
-                    executor = await adapter.create_executor(initialized_agent, self._config)
+                    executor = await adapter.create_executor(initialized_agent, self._config, self._id)
 
                     # Set the components
                     self._adapter = adapter

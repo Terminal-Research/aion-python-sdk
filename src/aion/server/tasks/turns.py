@@ -15,10 +15,12 @@ The turn is recorded in the context's reservation (``ContextAdmission.turn``
 and ``swap_turn``) - in this process, or in ``context_reservations`` where
 every server of the agent sees it. A context is free when no turn holds it,
 when the task whose turn holds it has ended (completed, failed, cancelled,
-rejected), or when that task was never stored and its turn took the context
-``UNSTORED_TURN_SECONDS`` ago or more: the server stopped between taking the
-context and storing the task. Taking a free context is one conditional
-write, so of two messages, on any servers, one takes it.
+rejected), or when its turn took the context ``LEFT_TURN_SECONDS`` ago or
+more and that task was never stored or waits for input: no turn of it runs.
+Taking a free context is one conditional write, so of two messages, on any
+servers, one takes it. A write that misses because the turn changed after it
+was read - the turn ended and released the context, or another message took
+it - reads the turn again, so a context that is free by then is taken.
 
 A turn's message takes the context when it is admitted
 (``AionRequestContextBuilder.build``); the turn takes it again as it starts
@@ -28,6 +30,16 @@ and its turn takes the context again when it starts; should another task's
 message take the context in between, the queued turn is not run. A task
 waiting for input holds nothing: the reply takes the context as any next
 turn does.
+
+A context can stay with a turn that no longer runs only when the server
+fails between two writes: it stops between taking the context and storing
+the task, or the turn that ended waiting for input does not release the
+context - the server stops first, or the release fails. A task waiting for
+input holds the context as its reply is admitted, before the task is
+working again, so such a turn is let go only once it is
+``LEFT_TURN_SECONDS`` old; the reply of that task to a context it was left
+holding that long takes the context again, with a new time, so no other
+message takes it before the reply's turn starts.
 
 A turn whose task was ended elsewhere - cancelled on another server - can run
 for a moment after another turn took the context. Every write of the
@@ -45,14 +57,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Optional
 
-from aion.server.a2a.constants import TERMINAL_TASK_STATES
+from aion.server.a2a.constants import INTERRUPT_TASK_STATES, TERMINAL_TASK_STATES
 
 from .admission import ContextAdmission, TurnMark
 
 __all__ = [
     "TAKEN_TURN_STATE_KEY",
     "TAKES_TURN_STATE_KEY",
-    "UNSTORED_TURN_SECONDS",
+    "LEFT_TURN_SECONDS",
     "ContextTakenError",
     "ConversationTurns",
     "TurnTake",
@@ -62,8 +74,11 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-UNSTORED_TURN_SECONDS = 60.0
-"""How long a context stays with a turn whose task was never stored."""
+_TAKE_ATTEMPTS = 3
+"""How many times a take reads the turn and tries the conditional write before it refuses."""
+
+LEFT_TURN_SECONDS = 60.0
+"""How long a context stays with a turn whose task was never stored or waits for input."""
 
 TAKES_TURN_STATE_KEY = "aion:takesTurn"
 """Call context state: the request handler admitted the message as a turn of the framework executor."""
@@ -92,8 +107,8 @@ class TurnTake:
 
     Attributes:
         refused_by: None when the context is the task's; otherwise the task
-            whose turn holds it, or ``""`` when another message took it
-            first and its turn has released it since.
+            whose turn holds it, or ``""`` when the turn changed every time
+            it was read and no turn holds the context now.
         wrote: Whether the context was free and this take made it the
             task's; False when a turn of the same task already held it.
     """
@@ -118,20 +133,27 @@ class ConversationTurns:
         """Take the context for a turn of ``task_id`` as its message is admitted.
 
         A context a turn of the same task holds is the task's already: the
-        message is queued behind that turn, and nothing is written.
+        message is queued behind that turn, and nothing is written - unless
+        the task waits for input and was left holding the context: its reply
+        takes the context again, so that the context is not free to another
+        message before the reply's turn starts.
         """
-        mark = await self._admission.turn(context_id)
-        if mark is None or mark.task_id == task_id:
-            return TurnTake()
-        if not _free(mark):
-            return TurnTake(refused_by=mark.task_id)
-        if await self._admission.swap_turn(context_id, mark.task_id, task_id):
-            return TurnTake(wrote=True)
-        # Another message took the context between the read and the swap.
-        mark = await self._admission.turn(context_id)
-        if mark is None or mark.task_id == task_id:
-            return TurnTake()
-        return TurnTake(refused_by=mark.task_id or "")
+        for _ in range(_TAKE_ATTEMPTS):
+            mark = await self._admission.turn(context_id)
+            if mark is None:
+                return TurnTake()
+            if mark.task_id == task_id:
+                if not _left(mark) or mark.task_state not in INTERRUPT_TASK_STATES:
+                    return TurnTake()
+                if await self._admission.swap_turn(context_id, task_id, task_id):
+                    return TurnTake(wrote=True)
+                continue
+            if not _free(mark):
+                return TurnTake(refused_by=mark.task_id)
+            if await self._admission.swap_turn(context_id, mark.task_id, task_id):
+                return TurnTake(wrote=True)
+            # The turn changed between the read and the write: read it again.
+        return TurnTake(refused_by="")
 
     async def begin(self, context_id: str, task_id: str) -> bool:
         """Take the context again as the turn starts; whether the turn may run.
@@ -159,9 +181,16 @@ def _free(mark: TurnMark) -> bool:
     """Whether another turn may take a context held as ``mark`` says."""
     if mark.task_id is None:
         return True
-    if mark.task_state is not None:
-        return mark.task_state in TERMINAL_TASK_STATES
-    return mark.age is not None and mark.age >= UNSTORED_TURN_SECONDS
+    if mark.task_state in TERMINAL_TASK_STATES:
+        return True
+    if mark.task_state is None or mark.task_state in INTERRUPT_TASK_STATES:
+        return _left(mark)
+    return False
+
+
+def _left(mark: TurnMark) -> bool:
+    """Whether the turn in ``mark`` took its context ``LEFT_TURN_SECONDS`` ago or more."""
+    return mark.age is not None and mark.age >= LEFT_TURN_SECONDS
 
 
 _HOLDING: ContextVar[Optional[tuple[ConversationTurns, str, str]]] = ContextVar(

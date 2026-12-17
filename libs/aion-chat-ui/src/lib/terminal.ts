@@ -1,5 +1,7 @@
 import ansiEscapes from "ansi-escapes";
 
+import { formatHint, shellCommand } from "./hints.js";
+
 /**
  * The column count of the terminal Ink renders to, else of the process's stdout, else `fallback`.
  *
@@ -42,4 +44,26 @@ export function requestTerminalClear({
 	} catch {
 		return false;
 	}
+}
+
+/**
+ * Why the chat UI cannot open on this process, or undefined when it can.
+ *
+ * The chat reads keys in raw mode, which needs stdin to be a terminal; in a
+ * pipe or a script Ink cannot start. The message names the command that sends
+ * one message without the UI, as the launcher spells it: `aion chat run` when
+ * the Python package started the CLI, `aio run` otherwise.
+ */
+export function chatCannotOpen(
+	stdin: { isTTY?: boolean },
+	env: NodeJS.ProcessEnv = process.env
+): string | undefined {
+	if (stdin.isTTY) {
+		return undefined;
+	}
+	const run = shellCommand("aio run", "aion chat run", env);
+	return formatHint(
+		"The chat needs a terminal to read keys from. To send a message from a script or a pipe, use",
+		[`${run} "your message"`]
+	);
 }
