@@ -360,6 +360,16 @@ class AionPushNotificationSender(BasePushNotificationSender):
         self._queues: dict[tuple[str, str, str], _WebhookQueue] = {}
         self._closed = False
 
+    def forget_dispatch_configs(self, task_id: str) -> None:
+        """Make the task's next event read its webhooks from the config store, not from its cache.
+
+        A config store without a cache (``forget_dispatch_configs``) has
+        nothing to drop.
+        """
+        forget = getattr(self._config_store, 'forget_dispatch_configs', None)
+        if callable(forget):
+            forget(task_id)
+
     async def drain(self, timeout: float | None = None) -> bool:
         """Wait until every queued event is delivered or given up on.
 
@@ -698,7 +708,10 @@ async def send_with_link_scope(
     """Hand ``event`` to ``sender``, the links of its files asked for in ``link_scope``.
 
     Only ``AionPushNotificationSender`` issues links again, so only it is
-    given the scope; any other sender delivers the event as it is.
+    given the scope; any other sender delivers the event as it is. A task's
+    outcome goes to the webhooks the task has now: the sender's cached
+    configs for it are dropped first (``forget_dispatch_configs``). Every
+    outcome the server pushes is sent through here.
 
     Returns:
         Whether the sender took the event: ``AionPushNotificationSender``
@@ -706,6 +719,8 @@ async def send_with_link_scope(
         ``send_notification`` returned.
     """
     if isinstance(sender, AionPushNotificationSender):
+        if is_task_outcome(event):
+            sender.forget_dispatch_configs(task_id)
         return await sender.send_notification(task_id, event, link_scope=link_scope)
     await sender.send_notification(task_id, event)
     return True

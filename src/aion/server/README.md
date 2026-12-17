@@ -609,24 +609,32 @@ follows it through one of the methods below. The task stores everything the
 run produces - status changes with their messages, artifacts (the streamed
 answer and the agent's thoughts among them, see [The SDK's own
 artifacts](#the-sdks-own-artifacts)), the outcome - so every method sees the
-same task.
+same task. A streamed section of the answer or of the thoughts is stored once
+it ends: a stream of the server running the task and its push notifications
+get each chunk as it comes, while a read of the task, and a subscriber on
+another server, get the section once it has ended.
 
 | Method | How it is delivered | What arrives | Connection held |
 |---|---|---|---|
 | `SendStreamingMessage` | SSE on the request, opened and closed by the stored `Task` | every event of the run | until the task has an outcome or waits for input |
 | `SendMessage` | one JSON response: the `Task` once it has an outcome or waits for input; with `configuration.returnImmediately`, the task at once while the run goes on | the task | as for the stream; none with `returnImmediately` |
-| push notifications | `configuration.taskPushNotificationConfig` on a send, or `CreateTaskPushNotificationConfig`; the server POSTs each change the task stores to the webhook, an outcome or a wait for input as the full `Task` | every event of the run | none |
-| `SubscribeToTask` | SSE: the stored task, then the live events until the task stops; a task that already has an outcome is refused | every event of the run; on another server read from the task's journal | until the task stops |
-| `GetTask` | one JSON response: the stored task, its history cut to `historyLength` | the task | none |
+| push notifications | `configuration.taskPushNotificationConfig` on a send, or `CreateTaskPushNotificationConfig`; the server POSTs each event of the run to the webhook, an outcome or a wait for input as the full `Task` | every event of the run | none |
+| `SubscribeToTask` | SSE: the stored task, then the live events until the task stops; a task that already has an outcome is refused | every event of the run; on another server read from the task's journal, a streamed section in one event once it ends | until the task stops |
+| `GetTask` | one JSON response: the stored task, its history cut to `historyLength`; a streamed section still open is not in it | the task | none |
 
 Push carries every outcome the task stores, including those the run did not
 write itself: a cancel written by another server, the `FAILED` of an agent
-that raised, a task settled at shutdown or as abandoned. Each change is
-queued for every webhook of the task once it is stored, and a webhook
+that raised, a task settled at shutdown or as abandoned. Each event is
+queued for every webhook of the task once the server has applied it to the
+task, and a webhook
 receives the task's events one at a time, in order, in the background: the
 stream, the answers and a cancel do not wait for it, so a push can arrive
 after the same change reached a stream or an answer. Each attempt waits up
-to `PUSH_NOTIFICATION_TIMEOUT_SECONDS` (default 5 s) for the webhook.
+to `PUSH_NOTIFICATION_TIMEOUT_SECONDS` (default 5 s) for the webhook. The
+webhooks are the task's push configurations as the server read them at most
+a second before: a configuration created or deleted through this server
+counts at once, one created or deleted on another server within a second.
+An outcome goes to the configurations the task has when it is pushed.
 
 A delivery is acknowledged by a success status. A timeout, a connection
 that failed, or HTTP 408, 429 or 5xx is tried again after 1, 2, 4, 8 and
@@ -655,7 +663,15 @@ servers of one agent can share the database. The rules are a2a-sdk's:
 - Any server executes any request it receives. Each task has a version in
   `task_versions`; every write names the version it was derived from, and a
   stale one is refused. The event of each write goes to `task_events` in the
-  same transaction.
+  same transaction. The chunks of `aion:stream-delta` and
+  `aion:thinking-delta` are not written one by one: a section is written when
+  it ends - with its last chunk, or with the task's next write - and goes to
+  the journal as one event: a section of the answer whole, starting the
+  artifact over, a section of the thoughts as the thoughts it adds. A section
+  still open when the task is cancelled on another server, or when the
+  server running it dies, is not in the task; after such a cancel the server
+  running the turn goes on streaming and pushing its chunks until it reads
+  the cancel from the journal, within 0.5 s.
 - A subscriber on a server that is not running the task is served the stored
   task and then the task's journal, polled every 0.5 s, until the task stops
   again. The server running a turn follows its task's journal the same way
@@ -702,7 +718,8 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   versioned: a task written in the meantime keeps its state, and a turn
   still running somewhere is stopped as after a remote cancel. Keep the
   timeout above the longest a turn of the agent goes without writing a status
-  or an artifact.
+  or an artifact; a section of the streamed answer or of the thoughts is
+  written when it ends, not with each chunk.
 - An orderly shutdown stops accepting requests, then asks every turn it runs
   to stop (`TaskExecutor.cancel`) and waits together for the ones whose
   executor can stop them: the server closes such a turn's task `FAILED` with
@@ -720,9 +737,9 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   timeout of the platform running the server - Kubernetes
   `terminationGracePeriodSeconds`, `docker stop -t` - so the server's own
   shutdown finishes first.
-- The journal keeps every event of a task for as long as the task exists.
-  Deleting the task, or its context, removes its events in the same
-  transaction as the task.
+- The journal keeps the events of every write of a task for as long as the
+  task exists. Deleting the task, or its context, removes its events in the
+  same transaction as the task.
 
 Without a database the store is in memory and the server is a2a-sdk's single
 process: no versions, no journal, nothing shared, so one server only.
@@ -762,10 +779,12 @@ and push subscribers all get them:
 
 - `aion:stream-delta` is the answer the model streamed. A section's chunks
   arrive with `append` set (the first without it, which starts the artifact
-  over) and are stored and delivered as the agent produced them. The
-  section ends with `lastChunk` set: on its last chunk when the framework
-  marks it, or else on an empty chunk after it; the text is never sent
-  again. When the task stops (`COMPLETED`, `INPUT_REQUIRED`, `FAILED`,
+  over) and are delivered as the agent produced them. The section ends with
+  `lastChunk` set: on its last chunk when the framework marks it, or else on
+  an empty chunk after it; the text is never sent again. With PostgreSQL the
+  task stores the section once it ends, not each chunk (see [Several servers
+  of one agent](#several-servers-of-one-agent)); the in-memory store stores
+  each chunk. When the task stops (`COMPLETED`, `INPUT_REQUIRED`, `FAILED`,
   `CANCELED`), the task manager joins the text it holds into one part
   (`join_streamed_answer`), which the closing Task, `GetTask` and
   `GetContext` with `includeArtifacts: true` return. A later section of the task replaces the earlier
@@ -788,7 +807,9 @@ and push subscribers all get them:
 - `aion:thinking-delta` holds the agent's thoughts, which only its own code
   sends (`emit_thinking`, `Thread.thinking`): one text part per thought, for
   the whole task. The pipeline makes the task's first thought create the
-  artifact and every later one extend it.
+  artifact and every later one extend it. A thought never ends its section:
+  with PostgreSQL the thoughts are stored with the task's next write - a
+  status, another artifact, the end of a section of the answer.
 - `aion:reaction` is the agent's latest reaction to a message.
 - `aion:assistant-answer` is given to a task that completes having produced
   no result in any of its turns - no artifact but its thoughts

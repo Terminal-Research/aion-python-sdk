@@ -47,9 +47,11 @@ class PostgresTaskStore(BaseTaskStore):
 
     - ``save`` always receives the caller's complete, current ``Task``
       (that is how ``TaskManager`` works; it keeps one in-memory ``Task`` and
-      hands the whole thing to ``save`` on every event). It writes the head,
-      then asks the message and artifact repositories to reconcile their
-      tables against ``task.history`` (plus ``status.message``, still
+      hands the whole thing to the store on every event; of those
+      :class:`PostgresVersionedTaskStore` passes on all but the chunks of a
+      streamed section still open). It writes the head, then asks the
+      message and artifact repositories to reconcile their tables against
+      ``task.history`` (plus ``status.message``, still
       unpromoted - see :meth:`_effective_history`) and ``task.artifacts`` -
       inserting only a new tail of messages, upserting only artifacts whose
       content changed. Both are no-ops on an empty list, which is what keeps

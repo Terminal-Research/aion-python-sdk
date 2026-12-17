@@ -29,6 +29,7 @@ from a2a.compat.v0_3.jsonrpc_adapter import JSONRPC03Adapter
 from a2a.compat.v0_3.request_handler import RequestHandler03
 from a2a.server.tasks import TaskManager, TaskStore
 from a2a.server.tasks.base_push_notification_sender import BasePushNotificationSender
+from a2a.server.tasks.database_push_notification_config_store import DatabasePushNotificationConfigStore
 from a2a.server.tasks.push_notification_sender import PushNotificationSender
 from a2a.types import Message, Role
 from unittest.mock import AsyncMock, Mock, patch
@@ -41,6 +42,7 @@ from aion.server.agent.execution.request_executor import AionAgentRequestExecuto
 from aion.server.core.app.handlers.jsonrpc_dispatcher import AionJsonRpcDispatcher
 from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter, _AionRequestHandler03
 from aion.server.core.app.handlers.request_handler import AionRequestHandler
+from aion.server.tasks.push_config_store import AionDatabasePushNotificationConfigStore
 from aion.server.tasks.push_sender import AionPushNotificationSender
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
 from aion.server.tasks.stores.postgres_task_store import PostgresTaskStore
@@ -96,6 +98,9 @@ OVERRIDES = [
         BasePushNotificationSender,
         "send_notification",
     ),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "get_info_for_dispatch"),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "set_info"),
+    (AionDatabasePushNotificationConfigStore, DatabasePushNotificationConfigStore, "delete_info"),
     (InMemoryTaskStore, TaskStore, "save"),
     (InMemoryTaskStore, TaskStore, "get"),
     (InMemoryTaskStore, TaskStore, "delete"),
