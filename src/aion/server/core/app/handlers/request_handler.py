@@ -7,6 +7,7 @@ from a2a import plugins as a2a_plugins
 from a2a.plugins.otel import OpenTelemetryPlugin
 from a2a.server.agent_execution import RequestContext
 from a2a.server.agent_execution.active_task import ActiveTask
+from a2a.server.cluster.event_stream import TaskEventStream, _stream_accepts_context
 from a2a.server.cluster.task_store import LegacyTaskStoreAdapter
 from a2a.server.cluster.version import TaskVersion
 from a2a.server.context import ServerCallContext
@@ -30,6 +31,7 @@ from a2a.types import (
     Task,
     TaskPushNotificationConfig,
     TaskState,
+    TaskStatusUpdateEvent,
 )
 from a2a.utils.errors import (
     InternalError,
@@ -56,6 +58,7 @@ from aion.core.runtime import ExtensionActivationError, aion_a2a_extension_regis
 from aion.core.runtime.context import AionRuntimeContext
 from aion.core.runtime.context.extensions import AionRuntimeExtensions
 from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from contextlib import aclosing
 from google.protobuf import json_format
 from types import SimpleNamespace
 from typing import override
@@ -65,7 +68,7 @@ from aion.server.agent.execution import AionActiveTaskRegistry
 from aion.server.agent.execution.context.attribution import callback_attribution
 from aion.server.agent.execution.request_executor import attribution_runtime_context
 from aion.server.agent.execution.pool import EXTENSION_ROUTE_STATE_KEY, refusal_data
-from aion.server.a2a.constants import ACTIVE_TASK_STATES, TERMINAL_TASK_STATES
+from aion.server.a2a.constants import ACTIVE_TASK_STATES, INTERRUPT_TASK_STATES, TERMINAL_TASK_STATES
 from aion.server.a2a.replies import question_schema, reply_mismatch
 from aion.server.a2a.utils import routed_extension_of
 from aion.server.auth import has_individual_access
@@ -194,6 +197,24 @@ def _carries_nothing(part) -> bool:
     """Whether a part holds no content: an empty text, or no content set."""
     kind = part.WhichOneof("content")
     return kind is None or (kind == "text" and not part.text)
+
+
+def _ends_remote_subscription(event: Event, known_state: int) -> bool:
+    """Whether ``event``, read from a task's journal, ends a subscription to the task.
+
+    a2a-sdk's rule - a ``Message``, or a ``Task`` or status update in a
+    terminal or interrupted state - but for a ``Task`` in the interrupted
+    state the task was already in (``known_state``): that is the reply saved
+    into a waiting task as its next turn starts, not a turn ending.
+    """
+    if isinstance(event, Message):
+        return True
+    if isinstance(event, TaskStatusUpdateEvent):
+        return event.status.state in TERMINAL_TASK_STATES | INTERRUPT_TASK_STATES
+    if isinstance(event, Task):
+        state = event.status.state
+        return state in TERMINAL_TASK_STATES or (state in INTERRUPT_TASK_STATES and state != known_state)
+    return False
 
 
 def _require_individual_access(context: ServerCallContext | None, task_id: str) -> None:
@@ -953,10 +974,12 @@ class AionRequestHandler(DefaultRequestHandlerV2):
 
         a2a-sdk serves it: from the ``ActiveTask`` when this instance holds
         the task, otherwise from a snapshot followed by the task's journal,
-        until the task stops. ``TerminalTaskProjection`` closes either stream
-        with the stored Task, as it closes every stream this handler opens:
-        the journal's last event may be a status update, and a client of this
-        server always sees a task stop through a Task.
+        until the task stops (:meth:`_subscribe_remote`, which follows a
+        waiting task through the turn its reply starts).
+        ``TerminalTaskProjection`` closes either stream with the stored Task,
+        as it closes every stream this handler opens: the journal's last event
+        may be a status update, and a client of this server always sees a
+        task stop through a Task.
 
         A task that already has an outcome is refused with
         ``UnsupportedOperationError``, as a2a-sdk refuses it. The check runs
@@ -993,6 +1016,55 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         )
         async for event in projection.project(source):
             yield await self._with_working_links(event, context)
+
+    @override
+    async def _subscribe_remote(
+            self,
+            task_id: str,
+            task: Task,
+            snapshot_version: TaskVersion,
+            stream: TaskEventStream,
+            context: ServerCallContext,
+    ) -> AsyncGenerator[Event, None]:
+        """a2a-sdk's subscription from the journal, followed past the reply that resumes a waiting task.
+
+        The body of ``DefaultRequestHandlerV2._subscribe_remote`` (a2a-sdk
+        1.4.1): the snapshot, then the task's journal after its version, until
+        an event ends the subscription. Every subscription to a task this
+        server does not run takes this path, and so does every subscription to
+        a task waiting for input or authorization: its ``ActiveTask`` is
+        closed once it is interrupted (``AionActiveTaskRegistry``).
+
+        a2a-sdk ends the subscription at a ``Message``, and at a ``Task`` or a
+        status update in a terminal or interrupted state. When a reply
+        resumes a waiting task, a2a-sdk's ``ActiveTask`` first saves the reply
+        into the task and journals it as a ``Task`` still in the waiting
+        state, before the turn writes anything; ending there would close the
+        subscription as the turn starts, with the task as stored at that
+        moment. So the subscription keeps the state the task was last known
+        in - the snapshot's, then that of each ``Task`` and status update it
+        reads - and a ``Task`` in an interrupted state ends it only when the
+        task was not already in that state (``_ends_remote_subscription``).
+        Everything else ends it as in a2a-sdk.
+        """
+        yield task
+
+        if _stream_accepts_context(stream, 'subscribe'):
+            subscription_gen = stream.subscribe(task_id, after=snapshot_version, context=context)
+        else:
+            subscription_gen = stream.subscribe(task_id, after=snapshot_version)
+
+        known_state = task.status.state
+        async with aclosing(subscription_gen) as subscription:
+            async for versioned in subscription:
+                if not versioned.version.is_after(snapshot_version):
+                    continue
+                event = versioned.event
+                yield event
+                if _ends_remote_subscription(event, known_state):
+                    return
+                if isinstance(event, (Task, TaskStatusUpdateEvent)):
+                    known_state = event.status.state
 
     @staticmethod
     async def _while_cancelling(task: Task, cancels: list[asyncio.Event]) -> AsyncGenerator[Event]:
