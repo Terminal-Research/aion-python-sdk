@@ -22,7 +22,7 @@ import inspect
 import pytest
 from a2a.server.agent_execution import AgentExecutor, RequestContextBuilder
 from a2a.server.agent_execution.active_task_registry import ActiveTaskRegistry
-from a2a.server.cluster import VersionedTaskStore
+from a2a.server.cluster import DatabaseTaskEventStream, VersionedTaskStore
 from a2a.server.request_handlers import DefaultRequestHandlerV2
 from a2a.server.routes.jsonrpc_dispatcher import JsonRpcDispatcher
 from a2a.compat.v0_3.jsonrpc_adapter import JSONRPC03Adapter
@@ -42,6 +42,7 @@ from aion.server.agent.execution.request_executor import AionAgentRequestExecuto
 from aion.server.core.app.handlers.jsonrpc_dispatcher import AionJsonRpcDispatcher
 from aion.server.core.app.handlers.jsonrpc_v03_adapter import AionJSONRPC03Adapter, _AionRequestHandler03
 from aion.server.core.app.handlers.request_handler import AionRequestHandler
+from aion.server.tasks.event_stream import PostgresTaskEventStream
 from aion.server.tasks.push_config_store import AionDatabasePushNotificationConfigStore
 from aion.server.tasks.push_sender import AionPushNotificationSender
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
@@ -114,6 +115,7 @@ OVERRIDES = [
     (PostgresVersionedTaskStore, VersionedTaskStore, "get"),
     (PostgresVersionedTaskStore, VersionedTaskStore, "delete"),
     (PostgresVersionedTaskStore, VersionedTaskStore, "list"),
+    (PostgresTaskEventStream, DatabaseTaskEventStream, "subscribe"),
 ]
 
 # The a2a-sdk methods whose bodies an override copies and changes rather than
@@ -137,6 +139,9 @@ COPIED_BODIES = {
     },
     (DefaultRequestHandlerV2, "_subscribe_remote"): {
         "1.4.1": "20906f9ad2eb67f4c66435002a65be02d4b11ab74e5d9535d17de47e317f5360",
+    },
+    (DatabaseTaskEventStream, "subscribe"): {
+        "1.4.1": "8676a8a8c96075e2e4f05d66bfa135e94e7c0ea8b80f8026aa384fc5e0301ced",
     },
 }
 

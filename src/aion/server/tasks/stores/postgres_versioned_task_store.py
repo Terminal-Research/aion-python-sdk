@@ -19,7 +19,7 @@ from a2a.server.models import TaskEventModel, TaskVersionModel
 from a2a.types import Artifact, Task, TaskArtifactUpdateEvent, TaskStatusUpdateEvent
 from a2a.types import a2a_pb2
 from a2a.utils.proto_utils import to_stream_response
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +28,7 @@ from aion.db.postgres.manager import db_manager
 from aion.db.postgres.repositories import TasksRepository
 from aion.server.a2a.constants import ACTIVE_TASK_STATES, TERMINAL_TASK_STATES
 from aion.server.files.a2a import strip_inline_file_content
+from ..event_stream import task_events_channel
 from .postgres_task_store import PostgresTaskStore
 
 _MAX_ATTEMPTS = 5
@@ -131,7 +132,8 @@ class PostgresVersionedTaskStore(VersionedTaskStore):
     with ``task_messages`` and ``task_artifacts``), written by
     ``PostgresTaskStore.write``. The version and the journal are a2a-sdk's own
     tables and models, ``task_versions`` and ``task_events``, so a2a-sdk's
-    ``DatabaseTaskEventStream`` reads what this store writes.
+    ``DatabaseTaskEventStream``, and ``PostgresTaskEventStream`` over it,
+    read what this store writes.
 
     * The version counts writes to the task: the first write sets 1, every
       later one adds 1. A write names the version it was derived from, and a
@@ -142,6 +144,12 @@ class PostgresVersionedTaskStore(VersionedTaskStore):
     * The event that produced the write is appended to ``task_events`` with
       the new version, in the same transaction - after the sections the
       write ends, see "Sections" below.
+    * A write that journals an event also sends one
+      ``pg_notify(<channel>, <task id>)`` in its transaction
+      (``aion.server.tasks.event_stream.task_events_channel``): PostgreSQL
+      delivers it once the transaction commits, and the subscriptions of the
+      task on every server read the journal at once instead of at their next
+      poll.
     * Every branch locks the version row before the task row, so concurrent
       writers cannot deadlock on the pair.
 
@@ -192,11 +200,13 @@ class PostgresVersionedTaskStore(VersionedTaskStore):
     it ends, and a read gets the task as last written, without a section
     still open. Chunks that were not written are lost on a server that dies,
     and from a task that another server ends - a cancel, an abandoned task's
-    settlement - which is written over the stored task. That server's write
-    does not stop the turn here at once either: no write of a chunk meets its
-    version, so the turn streams and pushes chunks until it learns of the
-    outcome from the journal, within a poll interval (``ClusterTaskOutcomes``),
-    and a push receiver can get some after the outcome that server pushed.
+    settlement - which is written over the stored task. No write of a chunk
+    meets that server's version, so the turn learns of the outcome from the
+    journal (``ClusterTaskOutcomes``): as soon as that write's notification
+    arrives, within the poll interval while the server's notifications do
+    not, and at the listener's next catch-up, within about 10 s, when a
+    server of an earlier version wrote it without one; a chunk already on its
+    way can still reach a push receiver after the outcome that server pushed.
     """
 
     def __init__(
@@ -553,6 +563,10 @@ class PostgresVersionedTaskStore(VersionedTaskStore):
                             event_data=to_stream_response(self._persistable_event(event)).SerializeToString(),
                         )
                     )
+                if events:
+                    # Wakes the task's subscriptions on every server once
+                    # this transaction commits, and never if it rolls back.
+                    await session.execute(select(func.pg_notify(task_events_channel(), task.id)))
         return TaskVersion(new_version)
 
     def _persistable_event(self, event: Event) -> Event:

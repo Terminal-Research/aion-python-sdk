@@ -4,8 +4,8 @@
 task it is running through its executor; any other task gets a2a-sdk's remote
 cancellation: ``CANCELED`` is written over the task's stored version, and the
 cancel is answered at once. The server executing the task follows the task's
-journal while the turn runs, sees the outcome within a poll interval and
-stops the turn as a cancel there would.
+journal while the turn runs, sees the outcome as soon as PostgreSQL announces
+the write, and stops the turn as a cancel there would.
 
 So the owner's own stream closes as CANCELED soon after the cancel, though
 the agent writes nothing until its reply, and the reply the cancelled work
@@ -83,8 +83,8 @@ async def test_a_cancel_on_the_other_server_reaches_the_owner(
     The stream the owner opened is kept open here rather than closed the way
     ``run_until_working`` leaves it: what arrives on it is the delivery
     itself, across the process boundary, and not an outcome read back
-    afterwards. It arrives within a poll interval of the cancel, long before
-    the agent would write its reply.
+    afterwards. It arrives right after the cancel, long before the agent
+    would write its reply.
     """
     first, second = clients
     events: list[Ev] = []

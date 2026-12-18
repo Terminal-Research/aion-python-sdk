@@ -4,7 +4,7 @@
      commands.py and frameworks.py. Do not edit by hand: run
      `make scenarios-matrix`. -->
 
-337 scenarios in 63 files, 753 runs across 2 frameworks: 673 run, 79 skipped, 1 independent of the framework.
+338 scenarios in 63 files, 755 runs across 2 frameworks: 675 run, 79 skipped, 1 independent of the framework.
 
 Nothing here was produced by running a scenario: `pytest --collect-only` and the registries are all it takes, and the same suite always renders the same file. What the suite is and how to run it is in [README.md](README.md).
 
@@ -95,7 +95,7 @@ One marker per suite, from `pyproject.toml`; `TAGS=` selects on them.
 | `contexts` | Context extension: list, read and delete conversations | 6 | `make tests-scenarios TAGS=contexts` |
 | `evolution` | the evolution extension through the SDK's wrapper and a stand-in toolkit: the standard path, refusals as REJECTED tasks, a cancel | 15 | `make tests-scenarios TAGS=evolution` |
 | `persistence` | needs POSTGRES_TEST_URL; survives a server restart, migrates an empty database | 25 | `make tests-scenarios-persistence` |
-| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 24 | `make tests-scenarios-distributed` |
+| `distributed` | needs POSTGRES_TEST_URL; two servers over one database | 25 | `make tests-scenarios-distributed` |
 | `native` | an ordinary framework agent on its own path: model, tools, memory, no Aion API | 106 | `make tests-scenarios TAGS=native` |
 
 ## Scenarios by file
@@ -546,8 +546,9 @@ A streamed answer: every chunk to the clients, each section once to the database
 
 | Scenario | Suite | Command | Deployment | langgraph | adk |
 |---|---|---|---|---|---|
-| [A subscriber on the other server gets the open section whole when it ends](distributed/test_stream_sections.py#L68 "test_a_subscriber_on_the_other_server_gets_the_open_section_whole_when_it_ends") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
-| [The owner's stream closes as CANCELED within a poll interval, not when the section would end.](distributed/test_stream_sections.py#L107 "test_a_cancel_on_the_other_server_stops_a_turn_in_the_middle_of_a_section") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
+| [A subscriber on the other server gets the open section whole when it ends](distributed/test_stream_sections.py#L85 "test_a_subscriber_on_the_other_server_gets_the_open_section_whole_when_it_ends") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
+| [The owner's stream closes as CANCELED soon after the cancel, not when the section would end.](distributed/test_stream_sections.py#L124 "test_a_cancel_on_the_other_server_stops_a_turn_in_the_middle_of_a_section") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
+| [The owner's stream closes as CANCELED right after the cancel; the webhook gets no more than one chunk after it.](distributed/test_stream_sections.py#L153 "test_a_cancel_on_the_other_server_stops_the_turn_at_once_and_its_webhook_with_it") | `distributed` | `stream-slow` | `default` | ✓ | ✓ |
 
 ### `tests/scenarios/native/test_agent_transfer.py`
 
@@ -888,7 +889,7 @@ The contract from `commands.py`. `Scenarios` counts the scenarios driving the co
 | `echo <text>` | Reply with the argument, unchanged | `smoke`, `events` | 25 | ✓ | ✓ |
 | `stream <n>` | Stream an answer in n chunks | `streaming` | 14 | ✓ | ✓ |
 | `stream-marked <n>` | Stream an answer in n chunks, marking the last one | `streaming` | 1 | ✓ | [skip](#frameworks) |
-| `stream-slow <n>` | Stream an answer in n chunks, a quarter of a second apart | `streaming` | 2 | ✓ | ✓ |
+| `stream-slow <n>` | Stream an answer in n chunks, a quarter of a second apart | `streaming` | 3 | ✓ | ✓ |
 | `think <n>` | Think n thoughts, then reply | `streaming` | 6 | ✓ | ✓ |
 | `react` | React to the inbound message, then reply | `events` | 4 | ✓ | ✓ |
 | `steps <n>` | Emit n working statuses, then complete | `events` | 6 | ✓ | ✓ |

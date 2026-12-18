@@ -10,10 +10,12 @@ own task instead (``AionAgentRequestExecutor``).
 
 ``ClusterTaskOutcomes`` is built from a2a-sdk's cluster interfaces only - a
 ``VersionedTaskStore`` and a ``TaskEventStream`` - so it follows whatever
-stream the server runs with: ``DatabaseTaskEventStream``, which polls the
-``task_events`` journal, or any other implementation of the interface. A
-server without a stream runs alone, every cancel reaches its executor
-directly, and it has no ``TaskOutcomes``.
+stream the server runs with: ``PostgresTaskEventStream``
+(``aion.server.tasks.event_stream``), which reads the ``task_events`` journal
+as soon as PostgreSQL announces a write of the task - within about 10 s for a
+write of a server of an earlier version, which announces nothing - or any other
+implementation of the interface. A server without a stream runs alone, every
+cancel reaches its executor directly, and it has no ``TaskOutcomes``.
 """
 
 from __future__ import annotations

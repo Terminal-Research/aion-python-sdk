@@ -61,7 +61,7 @@ against them.
 | a2a-sdk mode | Selected by | Aion |
 |---|---|---|
 | Single process: plain `TaskStore`, no `event_stream` | no `POSTGRES_URL` | `InMemoryTaskStore`; a2a-sdk wraps it in `LegacyTaskStoreAdapter`. One server only. |
-| Cluster: `VersionedTaskStore` with a `TaskEventStream` | `POSTGRES_URL` set | `PostgresVersionedTaskStore` over `PostgresTaskStore`, with a2a-sdk's `DatabaseTaskEventStream`. Any number of servers of one agent. |
+| Cluster: `VersionedTaskStore` with a `TaskEventStream` | `POSTGRES_URL` set | `PostgresVersionedTaskStore` over `PostgresTaskStore`, with `PostgresTaskEventStream`: a2a-sdk's `DatabaseTaskEventStream` woken by PostgreSQL's notifications. Any number of servers of one agent. |
 
 `StoreManager` picks the pair; `AppFactory` hands it to `AionRequestHandler`.
 
@@ -73,7 +73,7 @@ against them.
 | `VersionedDatabaseTaskStore` | not used | `PostgresVersionedTaskStore` | It stores a task as one row with JSON columns; Aion's `tasks` keeps history and artifacts in `task_messages` and `task_artifacts`, with `agent_id` and `owner_scope`, and contexts reference it. The version and journal tables are a2a-sdk's own models. |
 | `TaskVersionModel`, `TaskEventModel` (`task_versions`, `task_events`) | as is | written by `PostgresVersionedTaskStore`, created by migration `008` | Same columns as a2a-sdk's revision `b5e3d1c8a2f7`, in Aion's schema and migration chain. Migration `012` adds an index of Aion's own on `task_events (task_id, seq)`. |
 | `a2a/migrations` | not used | `aion.db.postgres.migrations` | All of the SDK's tables come from one migration chain; see [Database migrations](#database-migrations). |
-| `DatabaseTaskEventStream` | as is | `StoreManager`, `create_table=False` | Polls the journal every 0.5 s; the index on `(task_id, seq)` (revision `012`) answers each poll from the new rows. Built without an `owner_resolver`, so it reads the journal unfiltered: the handler checks the caller's access to a task before it subscribes, and a running turn follows only its own task (`ClusterTaskOutcomes`). |
+| `DatabaseTaskEventStream` | extended | `PostgresTaskEventStream` (`aion.server.tasks.event_stream`), built by `StoreManager` with `create_table=False` | Reads the journal as a2a-sdk's does, and waits for a notification of the task's next write where a2a-sdk sleeps 0.5 s after a read that found nothing: see [Subscriptions woken by PostgreSQL](#subscriptions-woken-by-postgresql). The index on `(task_id, seq)` (revision `012`) answers each read from the new rows. Built without an `owner_resolver`, so it reads the journal unfiltered: the handler checks the caller's access to a task before it subscribes, and a running turn follows only its own task (`ClusterTaskOutcomes`). |
 | `LegacyTaskStoreAdapter` | as is | in-memory store | a2a-sdk applies it to any plain store. |
 | `TaskVersion`, `StoredTask`, `ConcurrentTaskModificationError` | as is | stores, task manager, registry | `ConcurrentTaskModificationError` is also the refusal of a write into a context being deleted, and of a write that would move a terminal task to another state. |
 
@@ -84,7 +84,6 @@ What a2a-sdk's cluster mode does not provide, and Aion does not add either:
 | Exclusive execution of a task | Two servers can execute one task at once; the version decides which writes land. A message into a running task whose executor refuses one (`TaskExecutor.message_to_busy_task`, `"refuse"` for an executable extension) is refused with `task_busy` before a2a-sdk sees the message; one task per context is the extension's own rule (the evolution extension refuses a second task `REJECTED` with `context_busy`). Turns of different tasks in one context are kept apart by Aion (see the turns row below). |
 | `AgentExecutor.cancel` on the executing server for a remote cancel | While a turn runs, its request executor follows the task's journal (`TaskOutcomes`, `aion.server.tasks.outcomes`). An outcome another writer stored - a remote cancel, an abandoned task's settlement - stops the turn as a cancel on that server does: the executor's `cancel` with the 15 s grace period, nothing the turn yields afterwards written, the turn torn down past the grace. The `CANCELED` the stopped turn writes through its queue meets the other writer's version; a2a-sdk rereads the task and ends the run with the stored outcome. A turn that a2a-sdk tears down first, when its write meets the new version, asks its executor to stop as well. |
 | Journal cleanup | `task_events` grows with the events of every write of a task - a streamed section as one event - while the task exists. |
-| A wait hook in `DatabaseTaskEventStream` | A remote subscriber sees events up to one poll interval late. |
 
 What Aion adds on top of cluster mode:
 
@@ -105,6 +104,7 @@ What Aion adds on top of cluster mode:
 | A turn whose queue lost its consumer is stopped | `AionAgentRequestExecutor._run_turn` | When the consumer fails - a store write other than a version conflict - a2a-sdk closes the run's queue and drops what the producer writes, without cancelling it. Before each event the request executor checks `EventQueue.is_closed()` and, once it is closed, calls the executor's `cancel` and ends the turn without writing. |
 | Inline file content stripped from journaled events | `PostgresVersionedTaskStore._persistable_event` | The journal is persistence too. |
 | Streamed artifacts written once per section | `PostgresVersionedTaskStore.save` | a2a-sdk writes the task, and journals the event, for every event the consumer applies. For a streamed answer that is one transaction of about a dozen statements per chunk, each writing the whole artifact again, so its bytes grow with the square of the answer's length. See [Streamed sections](#streamed-sections). |
+| Subscriptions of the journal woken by PostgreSQL | `PostgresVersionedTaskStore._save_once`, `PostgresTaskEventStream.subscribe`, `TaskEventsListener` | `DatabaseTaskEventStream` has no wait hook: it polls every 0.5 s, so a cancel written on another server reaches the turn up to half a second late, and every running task and every remote subscriber costs two empty reads a second. See [Subscriptions woken by PostgreSQL](#subscriptions-woken-by-postgresql). |
 | A task's push configs read once a second for delivery | `AionDatabasePushNotificationConfigStore.get_info_for_dispatch`, `send_with_link_scope` | a2a-sdk's consumer pushes every event, and the push sender reads the task's configs for each one. The result is kept per task for one second, a task without configs too; a config set or deleted through this server's store drops the entry at once, and one written on another server reaches this server's deliveries within the second. A task's outcome, the last event pushed, is sent to the configs read for it: `send_with_link_scope`, which every outcome push of the server goes through, drops the entry first (`AionPushNotificationSender.forget_dispatch_configs`). |
 | Version rows removed with a deleted context's tasks | `PostgresContextCatalog.finish_deletion` | A late write of a removed task is then stale, and as a new task admission refuses it. |
 | Journal events removed with their task | `PostgresTaskStore.delete`, `PostgresContextCatalog.finish_deletion` | `task_events` has no foreign key to the task, so an explicit `DELETE` in the task's transaction removes them: deleting a task or a context leaves nothing of it in the journal. |
@@ -137,7 +137,7 @@ in a2a-sdk, and what it changes:
   chunk it does not write, so the compare-and-swap of the next write still
   names the stored version. a2a-sdk passes that version on as the event's
   `VersionedEvent.version` to `TaskEventStream.publish`, a no-op in
-  `DatabaseTaskEventStream`.
+  `DatabaseTaskEventStream` and in `PostgresTaskEventStream`, which keeps it.
 - **Delivery does not read the store.** `EventConsumer._process_event_inner`
   saves an event, then pushes it and hands it to the subscribers of this
   server; the subscribers and the push sender get the event itself, so every
@@ -182,13 +182,92 @@ in a2a-sdk, and what it changes:
   that closes the owner's stream - has none of the section that was open.
 - **A turn ended on another server.** No write of a chunk meets the version
   that server's cancel or settlement wrote, so the owner's turn learns of
-  the outcome from the journal only, within `ClusterTaskOutcomes`'s poll
-  interval (0.5 s). Until then it streams and pushes chunks: a client of the
-  owner, and a push receiver, can get artifact updates after the outcome
-  the other server pushed. The owner's next write that is not a chunk meets
-  the conflict and ends the stream at once.
+  the outcome from the journal only: almost at once, when that write's
+  notification wakes `ClusterTaskOutcomes`'s subscription, within the poll
+  interval (0.5 s) while the server's notifications do not arrive, and
+  within about 10 s when a server of an earlier version wrote it without a
+  notification (the listener's catch-up). A
+  chunk already on its way can still reach a client of the owner, or a push
+  receiver, after the outcome the other server pushed. The owner's next
+  write that is not a chunk meets the conflict and ends the stream at once.
 - **`AION_STALE_TASK_TIMEOUT`** measures the time since a task's last write;
   the chunks of an open section are not one.
+
+### Subscriptions woken by PostgreSQL
+
+`PostgresTaskEventStream` subclasses `DatabaseTaskEventStream` and keeps
+everything but the wait after an empty read:
+
+- **The announcement.** `PostgresVersionedTaskStore._save_once` sends one
+  `SELECT pg_notify(<channel>, <task id>)` in the transaction of every write
+  that journals an event - after the journal rows, once however many rows
+  the write adds. PostgreSQL delivers a notification once its transaction
+  commits, never for one rolled back, and the payload is a task id, a UUID,
+  far below its 8000-byte limit. No trigger and no migration: the schema is
+  the one a2a-sdk's stream reads.
+- **The channel** is `<SDK schema>.events` (`task_events_channel`), so
+  deployments that share a database in schemas of their own
+  (`POSTGRES_SCHEMA_PREFIX`) do not wake each other; the longest schema the
+  SDK accepts keeps it within the 63 bytes `LISTEN` keeps.
+- **The listener.** One `TaskEventsListener` per stream, so one per server
+  process, holds an autocommit connection of its own outside the pool and
+  `LISTEN`s on the channel. It reads the notifications from the socket with
+  libpq's `PQconsumeInput` and `PQnotifies` rather than
+  `AsyncConnection.notifies()`, which before psycopg 3.2 (the floor is
+  3.1.12) has no timeout and, cancelled, waits for one more notification. A
+  notification wakes the subscriptions of the task it names. `StoreManager.start`
+  starts the listener as the server initializes, and a subscription starts it
+  too; `AppFactory.shutdown` closes it within the cleanup share of
+  `AION_SHUTDOWN_TIMEOUT`, before the database.
+- **No lost wakeup.** `subscribe` is a2a-sdk's body: the wake is armed before
+  each read and awaited after a read that found nothing, so a write
+  committed between the read and the wait still ends the wait.
+- **The self-check.** Notifications sent while the listener is disconnected
+  are lost, and behind a pooler in transaction mode (PgBouncer) a `LISTEN`
+  is accepted and nothing ever arrives. Every 10 s the listener sends a
+  notification of its own through the engine the store writes with and,
+  once it has committed, waits up to 5 s for it. While the checks pass,
+  subscriptions wait for notifications only. A check that does not arrive,
+  or a listener connection that drops, puts every subscription of the
+  server back on a2a-sdk's poll every 0.5 s, logged as one WARNING. The
+  listener keeps its connection and checks again; it reconnects, with a
+  backoff from 0.5 s doubling up to 10 s, only when the connection drops or
+  after two checks in a row did not arrive. The first check that passes
+  returns the subscriptions to notifications, logged as one INFO. On each
+  change every subscription reads the journal once, so an event written
+  while nothing was listening is not left for the next write. A check that
+  cannot be sent within 5 s - the pool has no connection to spare, the
+  commit is slow - says nothing of the listener: it is skipped at DEBUG,
+  and the connection and the subscriptions' mode stay as they are, so a
+  loaded pool does not move every subscription onto polling and load it
+  further. There is no setting to poll instead: the fallback is the only
+  path.
+- **The catch-up.** A server of an earlier version journals its writes
+  without a notification, and during a rolling upgrade the checks of a new
+  server still pass, so nothing would wake its subscriptions to such a
+  write. At every check interval (10 s), after the check, the listener reads
+  the journal once through the engine for every task it has subscriptions
+  to: `TaskEventsListener._catch_up`, one query per 1 000 tasks
+  (`CATCH_UP_IDS_PER_QUERY`), each task's last `seq` by one backward step of
+  the `(task_id, seq)` index over `unnest(:ids)`, and none without
+  subscriptions. Each subscription keeps the `seq` of its last read on its
+  wake (`TaskWake.cursor`), and the catch-up wakes those whose task has a
+  row past it; the read ignores the owner, so a subscription filtered to
+  another owner is at most woken for one empty read. The subscription's
+  own cursor keeps a row woken for twice from being yielded twice. A
+  catch-up read that fails or takes longer than 5 s is logged at DEBUG and
+  waits for the next interval; it changes no mode and no connection. It
+  runs while the server polls too, where it adds nothing.
+- **`idle_session_timeout`.** The listener's connection sends no query once
+  it listens, so PostgreSQL 14 and later would end it every
+  `idle_session_timeout`. The listener sets that timeout to 0 for its own
+  session after connecting, on servers that have it; the connection string
+  and its `options` are left as they are.
+- **A later a2a-sdk.** `COPIED_BODIES` in
+  `tests/unit/server/test_sdk_override_parity.py` holds the hash of
+  `DatabaseTaskEventStream.subscribe`; a release that changes it, or one
+  that adds a wait hook of its own, is the moment to carry the change over
+  or to move the wait onto that hook.
 
 ## Overridden methods
 
@@ -246,6 +325,7 @@ in a2a-sdk, and what it changes:
 | `PostgresVersionedTaskStore.get` | `VersionedTaskStore.get` | replaced | Task and version from one snapshot; a task without a version row reads as `MISSING`. The reread of a writer whose write met a version conflict gets the sections that write left open ([Streamed sections](#streamed-sections)). | `test_versioned_store_postgres.py`, `test_versioned_store_sections_postgres.py` |
 | `PostgresVersionedTaskStore.delete` | `VersionedTaskStore.delete` | replaced | Delegates to `PostgresTaskStore.delete`, and forgets the task's open sections. | `test_versioned_store_postgres.py`, `test_versioned_store_sections_postgres.py` |
 | `PostgresVersionedTaskStore.list` | `VersionedTaskStore.list` | replaced | Delegates to `PostgresTaskStore.list`. | `test_store_owner_parity.py` |
+| `PostgresTaskEventStream.subscribe` | `DatabaseTaskEventStream.subscribe` | replaced | a2a-sdk's body, with the wait after a read that found nothing on the listener's wake instead of a sleep of the poll interval, and the `seq` of the last row read kept on the wake for the catch-up ([Subscriptions woken by PostgreSQL](#subscriptions-woken-by-postgresql)). | `test_task_event_notifications_postgres.py`, `test_cluster_mode_postgres.py`, `distributed/test_stream_sections.py` |
 
 ## Database migrations
 

@@ -3,6 +3,7 @@
 This module provides AppFactory which coordinates the initialization of
 database, plugins, agent, and FastAPI application using dependency injection.
 """
+import asyncio
 import logging
 
 from a2a.server.routes import add_a2a_routes_to_fastapi, create_agent_card_routes
@@ -224,6 +225,9 @@ class AppFactory:
             guard_inline_files=self.upload_manager is not None,
             owner_resolver=self.aion_agent.owner_resolver,
         )
+        # With PostgreSQL, the listener that wakes the journal's subscriptions;
+        # it connects in the background on this event loop, the server's.
+        self.store_manager.start()
         task_store = self.store_manager.get_store()
         # The tasks and the agent's framework state have to name the same
         # owner for every request. A store initialized earlier, with another
@@ -358,6 +362,13 @@ class AppFactory:
                 logger.info("Executors closed")
             except Exception as exc:
                 logger.error("Error closing the executors", exc_info=exc)
+
+        # Nothing follows a task's journal any more: the listener's own
+        # connection goes before the database is closed.
+        try:
+            await asyncio.wait_for(self.store_manager.aclose(), shutdown_budget().cleanup)
+        except Exception as exc:
+            logger.error("Error closing the task event listener", exc_info=exc)
 
         if self.token_verifier is not None:
             try:

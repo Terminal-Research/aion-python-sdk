@@ -74,7 +74,9 @@ contracts; reconcile this file with them when behavior changes.
   issue says `closes #N` in the commit and in the line.
 - Running a task across several instances is a2a-sdk's cluster mode, not an
   Aion mechanism: with PostgreSQL the handler gets a `VersionedTaskStore`
-  (`PostgresVersionedTaskStore`) and a2a-sdk's `DatabaseTaskEventStream`.
+  (`PostgresVersionedTaskStore`) and a2a-sdk's `DatabaseTaskEventStream`,
+  subclassed as `PostgresTaskEventStream` to wait on PostgreSQL's
+  notifications instead of a sleep.
   Stay close to upstream; adapt only what the Aion schema or contract
   requires. `docs/development/a2a-sdk-mapping.md` is the map of every a2a-sdk
   server entry point to what Aion does with it. `a2a-sdk` is pinned to one
@@ -94,7 +96,8 @@ contracts; reconcile this file with them when behavior changes.
     route was added or dropped: decide what the server answers, then update
     the test and the mapping table;
   - check whether upstream now offers what cluster mode lacks here - a wait
-    hook in `DatabaseTaskEventStream`, remote cancellation that runs
+    hook in `DatabaseTaskEventStream` (Aion copies its `subscribe` to wait on
+    `NOTIFY`, `aion.server.tasks.event_stream`), remote cancellation that runs
     `AgentExecutor.cancel` (Aion follows the task's journal while a turn
     runs, `aion.server.tasks.outcomes`), detection of a dead instance (Aion settles a
     running task idle past `AION_STALE_TASK_TIMEOUT`,

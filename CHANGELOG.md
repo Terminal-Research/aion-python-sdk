@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+* **server:** follow a task across servers by PostgreSQL notifications instead of reading its journal every 0.5 s: a cancel received by another server stops the turn almost at once, a webhook gets at most the chunk already on its way after the cancelled `Task`, and a running task no longer costs two queries a second. Writes of servers on an earlier version, which send no notification, still reach a subscription within about 10 s. Each server process holds one more database connection for it, and reads the journal every 0.5 s again, with a WARNING, while the notifications do not arrive
+
 ### Bug Fixes
 
 * **server:** keep a subscription to a task waiting for input open through the turn its reply starts: with PostgreSQL it closed as that turn began, with the task still waiting, or working when the turn ran longer than half a second

@@ -3,7 +3,7 @@
 import logging
 from typing import Optional
 
-from a2a.server.cluster import DatabaseTaskEventStream, TaskEventStream, VersionedTaskStore
+from a2a.server.cluster import TaskEventStream, VersionedTaskStore
 from a2a.server.owner_resolver import OwnerResolver, resolve_user_scope
 
 from aion.db.postgres import db_manager
@@ -12,6 +12,7 @@ from .admission import ContextAdmission, InMemoryContextAdmission, PostgresConte
 from .context_artifacts import ContextArtifacts, InMemoryContextArtifacts, PostgresContextArtifacts
 from .context_runs import ContextRuns, InMemoryContextRuns, PostgresContextRuns
 from .contexts import ContextCatalog, InMemoryContextCatalog, PostgresContextCatalog
+from .event_stream import PostgresTaskEventStream
 from .outcomes import ClusterTaskOutcomes, TaskOutcomes
 from .turns import ConversationTurns
 from .stores import (
@@ -34,7 +35,9 @@ class StoreManager:
     With PostgreSQL the server runs in a2a-sdk's cluster mode: the request
     handler gets a ``VersionedTaskStore`` and a ``TaskEventStream``, so any
     instance serving the agent over the same database can execute, follow
-    and cancel any task. Without a database the store is in memory, has no
+    and cancel any task. The stream is ``PostgresTaskEventStream``, whose
+    listener :meth:`start` starts on the server's event loop and
+    :meth:`aclose` stops. Without a database the store is in memory, has no
     versions and no stream, and the server is a single instance - a2a-sdk's
     single-process mode.
     """
@@ -91,7 +94,9 @@ class StoreManager:
             versioned_store = PostgresVersionedTaskStore(task_store)
             # The tables come from the SDK's own migrations, like every other
             # table here; the stream must not create them on first use.
-            event_stream = DatabaseTaskEventStream(db_manager.get_engine(), create_table=False)
+            event_stream = PostgresTaskEventStream(
+                db_manager.get_engine(), dsn=db_manager.get_dsn, create_table=False
+            )
             admission = PostgresContextAdmission(agent_id, db_manager)
             context_catalog = PostgresContextCatalog(agent_id, db_manager)
             context_artifacts = PostgresContextArtifacts(agent_id, db_manager)
@@ -117,6 +122,33 @@ class StoreManager:
         self._context_artifacts = context_artifacts
         self._context_runs = context_runs
         self._stale_tasks = stale_tasks
+
+    def start(self) -> None:
+        """Start the event stream's listener on the running event loop, if the store has one.
+
+        With PostgreSQL the listener wakes the task journal's subscriptions;
+        started here, at server startup, rather than by the first
+        subscription, a cancel written by another server reaches the first
+        turn at once too. Nothing to start for the in-memory store.
+
+        Raises:
+            RuntimeError: If called before initialization, or outside an
+                event loop.
+        """
+        if not self._is_initialized:
+            raise RuntimeError("Trying to start the stores without initialization")
+        if isinstance(self._event_stream, PostgresTaskEventStream):
+            self._event_stream.start()
+
+    async def aclose(self) -> None:
+        """Stop the event stream's listener and close its connection.
+
+        Part of a server's shutdown, once its tasks are drained and before the
+        database is closed. A subscription still open afterwards reads the
+        journal every poll interval; :meth:`start` starts the listener again.
+        """
+        if isinstance(self._event_stream, PostgresTaskEventStream):
+            await self._event_stream.aclose()
 
     def get_store(self) -> BaseTaskStore:
         """
