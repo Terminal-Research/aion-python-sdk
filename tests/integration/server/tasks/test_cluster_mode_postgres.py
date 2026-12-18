@@ -246,6 +246,8 @@ async def test_a_subscriber_follows_a_paused_task_through_a_long_resume_until_it
     That save journals the task still waiting for input. The turn then runs
     for longer than a2a-sdk's half-second poll, so the subscriber reads the
     save while the turn is still running, and has to follow it to the end.
+    The client never gets that save: a ``Task`` still waiting would read as
+    the end of the stream, and the closing ``Task`` carries the reply.
     """
     first, second = pair
     paused = (await first.send("ask"))[-1]
@@ -267,9 +269,12 @@ async def test_a_subscriber_follows_a_paused_task_through_a_long_resume_until_it
         isinstance(event, TaskStatusUpdateEvent) and event.status.state == TaskState.TASK_STATE_WORKING
         for event in followed
     ), f"the subscriber did not see the resumed turn work: {followed}"
+    between = [event for event in followed[1:-1] if isinstance(event, Task)]
+    assert not between, f"a Task reached the subscriber before the one that closes it: {between}"
     closing = followed[-1]
     assert isinstance(closing, Task) and closing.status.state == TaskState.TASK_STATE_COMPLETED
     assert _text(closing.status.message) == "answered hold"
+    assert any(_text(message) == "hold" for message in closing.history), "the closing Task lacks the reply"
 
 
 async def test_a_task_paused_on_one_instance_is_resumed_on_the_other(pair) -> None:

@@ -199,21 +199,27 @@ def _carries_nothing(part) -> bool:
     return kind is None or (kind == "text" and not part.text)
 
 
-def _ends_remote_subscription(event: Event, known_state: int) -> bool:
+def _is_reply_saved_into_waiting_task(event: Event, known_state: int) -> bool:
+    """Whether ``event``, read from a task's journal, is the reply saved into the waiting task.
+
+    a2a-sdk journals that save as a ``Task`` still in the interrupted state
+    the task waited in (``known_state``), as the turn the reply starts begins.
+    """
+    if not isinstance(event, Task):
+        return False
+    return event.status.state in INTERRUPT_TASK_STATES and event.status.state == known_state
+
+
+def _ends_remote_subscription(event: Event) -> bool:
     """Whether ``event``, read from a task's journal, ends a subscription to the task.
 
-    a2a-sdk's rule - a ``Message``, or a ``Task`` or status update in a
-    terminal or interrupted state - but for a ``Task`` in the interrupted
-    state the task was already in (``known_state``): that is the reply saved
-    into a waiting task as its next turn starts, not a turn ending.
+    a2a-sdk's rule: a ``Message``, or a ``Task`` or status update in a
+    terminal or interrupted state.
     """
     if isinstance(event, Message):
         return True
-    if isinstance(event, TaskStatusUpdateEvent):
+    if isinstance(event, (Task, TaskStatusUpdateEvent)):
         return event.status.state in TERMINAL_TASK_STATES | INTERRUPT_TASK_STATES
-    if isinstance(event, Task):
-        state = event.status.state
-        return state in TERMINAL_TASK_STATES or (state in INTERRUPT_TASK_STATES and state != known_state)
     return False
 
 
@@ -1043,9 +1049,12 @@ class AionRequestHandler(DefaultRequestHandlerV2):
         subscription as the turn starts, with the task as stored at that
         moment. So the subscription keeps the state the task was last known
         in - the snapshot's, then that of each ``Task`` and status update it
-        reads - and a ``Task`` in an interrupted state ends it only when the
-        task was not already in that state (``_ends_remote_subscription``).
-        Everything else ends it as in a2a-sdk.
+        reads - and skips a ``Task`` in an interrupted state when the task was
+        already in that state (``_is_reply_saved_into_waiting_task``). The
+        client does not get that ``Task`` either: a ``Task`` in a non-active
+        state reads as the end of the stream, and the ``Task`` that closes the
+        subscription carries the reply in its history. Everything else is
+        yielded and ends the subscription as in a2a-sdk.
         """
         yield task
 
@@ -1060,8 +1069,10 @@ class AionRequestHandler(DefaultRequestHandlerV2):
                 if not versioned.version.is_after(snapshot_version):
                     continue
                 event = versioned.event
+                if _is_reply_saved_into_waiting_task(event, known_state):
+                    continue
                 yield event
-                if _ends_remote_subscription(event, known_state):
+                if _ends_remote_subscription(event):
                     return
                 if isinstance(event, (Task, TaskStatusUpdateEvent)):
                     known_state = event.status.state

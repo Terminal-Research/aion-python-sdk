@@ -3,9 +3,10 @@
 ``AionRequestHandler._subscribe_remote`` keeps a2a-sdk's rule - a ``Message``,
 or a ``Task`` or status update in a terminal or interrupted state, ends the
 subscription - but for one event: the ``Task`` a2a-sdk journals when it saves
-a reply into a waiting task, still in the state it waited in. Only a ``Task``
-in the interrupted state the task was already in is let through; the state is
-the snapshot's, then that of the last ``Task`` or status update read.
+a reply into a waiting task, still in the state it waited in. A ``Task`` in the
+interrupted state the task was already in is skipped, neither yielded nor
+ending the subscription; the state is the snapshot's, then that of the last
+``Task`` or status update read.
 """
 
 from __future__ import annotations
@@ -71,16 +72,16 @@ async def _followed(snapshot: TaskState, events: list) -> list:
     return [event async for event in subscription][1:]
 
 
-async def test_the_reply_saved_into_a_waiting_task_does_not_end_the_subscription() -> None:
+async def test_the_reply_saved_into_a_waiting_task_neither_reaches_the_client_nor_ends_the_subscription() -> None:
     events = [_task(INPUT), _status(WORKING), _status(COMPLETED), _status(WORKING)]
 
-    assert await _followed(INPUT, events) == events[:3]
+    assert await _followed(INPUT, events) == events[1:3]
 
 
 async def test_an_interrupted_task_after_an_active_state_ends_the_subscription() -> None:
     events = [_task(INPUT), _status(WORKING), _task(INPUT), _status(COMPLETED)]
 
-    assert await _followed(INPUT, events) == events[:3]
+    assert await _followed(INPUT, events) == events[1:3]
 
 
 async def test_an_interrupted_task_after_an_active_snapshot_ends_the_subscription() -> None:
