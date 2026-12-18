@@ -96,6 +96,19 @@ It does not carry these, even when they are true and external. Link to the page 
 When a section grows past what a first run needs, the detail belongs on docs.aion.to (a change in
 `aion-docs-mintlify`, through that repository's skills) and the README keeps a link.
 
+## Whose text it is
+
+The cuts and rewrites of this skill apply to your own text and to the text of whoever asked for the change, usually
+the `git config user.name` of the checkout. Text by another author is kept:
+
+- it stays word for word, even where this skill would cut it or say it differently;
+- a block of it may move to where the order of the page wants it, and a name in it may become a link;
+- its wording changes only where a statement is untrue, and then to the shortest true one.
+
+Its author knows why a sentence is there, and a request to tidy a page is not a request to rewrite what someone else
+wrote on it. When such text fails the test, or its example does not run as written, leave it unchanged and say so in
+the pull request description, so its author or the requester decides.
+
 ## This repository's rules for the two files
 
 - Keep them short (`AGENTS.md`, "Documentation ownership").
@@ -113,9 +126,16 @@ When a section grows past what a first run needs, the detail belongs on docs.aio
 
 1. **Before editing**, read the whole file: a package page is short enough, and a new sentence often repeats or
    contradicts one already there.
-2. **While writing**, keep the test in mind. When a fact seems useful but fails it, ask what the reader does with it
+2. **Before cutting or rewriting** existing lines, check who wrote them, on the branch the change starts from:
+
+   ```bash
+   git blame -w -M -C <base branch> -- README.md libs/aion-chat-ui/README.md
+   ```
+
+   Lines by another author follow "Whose text it is": keep them, move them at most, and note what fails the test.
+3. **While writing**, keep the test in mind. When a fact seems useful but fails it, ask what the reader does with it
    and write that instead.
-3. **Before each commit**, go through the staged diff of both files sentence by sentence. For each added or changed
+4. **Before each commit**, go through the staged diff of both files sentence by sentence. For each added or changed
    sentence, name the External item it serves and the job of the page it does (what it is, install, first run,
    where next). If it has neither, cut it, or move it to docs.aion.to and link. Check every number against
    "Observable is not enough". Fix the neighbours of a cut so nothing dangles. A search can point at candidates, but
@@ -126,8 +146,9 @@ When a section grows past what a first run needs, the detail belongs on docs.aio
      'journal|poll|cache|queue|thread|retr(y|ies)|backoff|interval|seconds?|logs?|logged|header|a2a-sdk|Aion-[A-Z]|bundl'
    ```
 
-4. **In the pull request description**, add a table with one row per sentence you weighed: every sentence removed or
-   rewritten, and every kept sentence that holds a number or names a mechanism. Rows look like this:
+5. **In the pull request description**, add a table with one row per sentence you weighed: every sentence removed or
+   rewritten, and every kept sentence that holds a number or names a mechanism. Say which blocks of another author
+   moved and where, and list what of theirs fails the test. Rows look like this:
 
    | File | Sentence | Kept or removed | Reason under the test |
    | --- | --- | --- | --- |
