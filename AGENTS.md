@@ -365,7 +365,11 @@ forward to a URL.
 `RELEASE.md` holds the release procedure and `CHANGELOG.md` the
 client-visible changes per release. The root `README.md` is the PyPI
 page and `libs/aion-chat-ui/README.md` the npm page: keep them short and
-use absolute links. Existing subpackage READMEs
+use absolute links. Claude Code edits these two through the `public-readme`
+skill in `.claude/skills`: a `PreToolUse` hook in `.claude/settings.json`
+denies an edit of either file until the skill has been invoked in the
+session. Codex, and edits made through the shell (`sed`, `cat >`), are not
+checked. Existing subpackage READMEs
 describe their local code; update the document that owns behavior you change.
 Test-suite guidance lives beside the suite, with the generated scenario matrix
 maintained through `make scenarios-matrix`.
