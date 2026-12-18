@@ -541,7 +541,10 @@ this section says otherwise.
   missing task, or another caller's, answers `TaskNotFoundError` (`-32001`).
 - **`SubscribeToTask`** on a task that already has an outcome answers
   `UnsupportedOperationError` (`-32004`), as in a2a-sdk; the result is read
-  with `GetTask`.
+  with `GetTask`. On a task waiting for input or authorization it follows the
+  turn the reply starts until that turn stops, on whichever server it runs;
+  a2a-sdk ends such a subscription from the journal as the turn starts, at
+  the reply it saves into the waiting task.
 - **An agent whose `capabilities.streaming` in `aion.yaml` is false** says
   so on its card, and `SendStreamingMessage` and `SubscribeToTask` are
   refused with `UnsupportedOperationError` (`-32004`), as in a2a-sdk; a
@@ -674,7 +677,8 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   the cancel from the journal, within 0.5 s.
 - A subscriber on a server that is not running the task is served the stored
   task and then the task's journal, polled every 0.5 s, until the task stops
-  again. The server running a turn follows its task's journal the same way
+  again - for a task waiting for input, until the turn its reply starts
+  stops. The server running a turn follows its task's journal the same way
   for as long as the turn runs, to learn that another server ended the task.
 - The next turn of a paused task runs on whichever server receives it, from
   the stored task. Framework state has to be in the same database for that:

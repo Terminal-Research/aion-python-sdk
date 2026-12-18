@@ -8,7 +8,9 @@ scenario suite drives the same behaviour between two operating-system
 processes (``tests/scenarios/distributed``).
 
 * A subscriber on the instance not running a task is served a snapshot and
-  then the journal, and the stream closes with the stored Task.
+  then the journal, and the stream closes with the stored Task - for a task
+  waiting for input too, which the subscriber follows through the turn the
+  reply starts, however long it runs.
 * The next turn of a paused task runs on whichever instance receives it.
 * Two executions of one task are not prevented; the version decides what
   lands, and an execution that finds the task terminal stops.
@@ -79,7 +81,8 @@ class _ScriptedAgent:
     """Answers by the first word of the message.
 
     ``hold`` works until ``release`` is set, then completes; ``ask`` stops for
-    input and completes on the next turn; anything else completes at once.
+    input and completes on the next turn - after ``release`` too when the
+    reply is ``hold``; anything else completes at once.
     """
 
     def __init__(self) -> None:
@@ -99,6 +102,9 @@ class _ScriptedAgent:
             )
         await self._status(event_queue, context, TaskState.TASK_STATE_WORKING, f"working on {text}")
         if resuming:
+            if text == "hold":
+                self.working.set()
+                await self.release.wait()
             await self._status(event_queue, context, TaskState.TASK_STATE_COMPLETED, f"answered {text}")
         elif text == "hold":
             self.working.set()
@@ -232,6 +238,43 @@ async def test_a_subscriber_on_the_other_instance_follows_the_task_from_the_jour
         isinstance(event, TaskStatusUpdateEvent) and event.status.state == TaskState.TASK_STATE_COMPLETED
         for event in followed
     ), "the journal's closing status update reached the client as well as the Task"
+
+
+async def test_a_subscriber_follows_a_paused_task_through_a_long_resume_until_it_completes(pair) -> None:
+    """The reply a2a-sdk saves into the waiting task as the turn starts does not end the subscription.
+
+    That save journals the task still waiting for input. The turn then runs
+    for longer than a2a-sdk's half-second poll, so the subscriber reads the
+    save while the turn is still running, and has to follow it to the end.
+    The client never gets that save: a ``Task`` still waiting would read as
+    the end of the stream, and the closing ``Task`` carries the reply.
+    """
+    first, second = pair
+    paused = (await first.send("ask"))[-1]
+    assert paused.status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+
+    with subscriptions_attached(second.handler) as attached:
+        subscription = asyncio.create_task(second.subscribe(paused.id))
+        await asyncio.wait_for(attached.wait(), timeout=TIMEOUT)
+        resume = first.stream("hold", task_id=paused.id, context_id=paused.context_id)
+        await asyncio.wait_for(first.agent.working.wait(), timeout=TIMEOUT)
+        await asyncio.sleep(0.6)
+        assert not subscription.done(), f"the subscription ended while the resume ran: {subscription.result()}"
+        first.agent.release.set()
+        followed = await asyncio.wait_for(subscription, timeout=TIMEOUT)
+    await asyncio.wait_for(resume, timeout=TIMEOUT)
+
+    assert isinstance(followed[0], Task) and followed[0].status.state == TaskState.TASK_STATE_INPUT_REQUIRED
+    assert any(
+        isinstance(event, TaskStatusUpdateEvent) and event.status.state == TaskState.TASK_STATE_WORKING
+        for event in followed
+    ), f"the subscriber did not see the resumed turn work: {followed}"
+    between = [event for event in followed[1:-1] if isinstance(event, Task)]
+    assert not between, f"a Task reached the subscriber before the one that closes it: {between}"
+    closing = followed[-1]
+    assert isinstance(closing, Task) and closing.status.state == TaskState.TASK_STATE_COMPLETED
+    assert _text(closing.status.message) == "answered hold"
+    assert any(_text(message) == "hold" for message in closing.history), "the closing Task lacks the reply"
 
 
 async def test_a_task_paused_on_one_instance_is_resumed_on_the_other(pair) -> None:
