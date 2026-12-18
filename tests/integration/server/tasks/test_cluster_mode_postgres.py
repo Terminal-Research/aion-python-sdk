@@ -1,11 +1,12 @@
 """a2a-sdk's cluster mode as ``AionRequestHandler`` assembles it, on PostgreSQL.
 
 Two handlers in one interpreter stand for two instances of one agent: each has
-its own registry, and they share nothing but the database - the versioned
-store and the journal a2a-sdk's ``DatabaseTaskEventStream`` follows. That is
-the whole of what cluster mode needs, so it is what these tests build. The
-scenario suite drives the same behaviour between two operating-system
-processes (``tests/scenarios/distributed``).
+its own registry and its own ``PostgresTaskEventStream`` with its listener,
+and they share nothing but the database - the versioned store and the journal
+the streams follow, woken by the store's notifications. That is the whole of
+what cluster mode needs, so it is what these tests build. The scenario suite
+drives the same behaviour between two operating-system processes
+(``tests/scenarios/distributed``).
 
 * A subscriber on the instance not running a task is served a snapshot and
   then the journal, and the stream closes with the stored Task - for a task
@@ -26,7 +27,6 @@ import uuid
 import pytest
 import pytest_asyncio
 from a2a.auth.user import User
-from a2a.server.cluster import DatabaseTaskEventStream
 from a2a.server.context import ServerCallContext
 from a2a.types import (
     CancelTaskRequest,
@@ -46,6 +46,7 @@ from aion.server.agent.execution.scope import init_execution_scope
 from aion.server.core.app.handlers.request_handler import AionRequestHandler
 from aion.server.tasks.admission import PostgresContextAdmission
 from aion.server.tasks.contexts import PostgresContextCatalog
+from aion.server.tasks.event_stream import PostgresTaskEventStream
 
 from tests.support.subscriptions import subscriptions_attached
 
@@ -135,13 +136,17 @@ class _Instance:
     def __init__(self) -> None:
         self.store, versioned = stores("cluster-agent")
         self.agent = _ScriptedAgent()
+        # Polls fast only until its listener's first check has passed.
+        self.event_stream = PostgresTaskEventStream(
+            _db_manager.get_engine(), dsn=_db_manager.get_dsn, create_table=False, poll_interval_s=0.05
+        )
         card = Mock()
         card.capabilities.streaming = True
         self.handler = AionRequestHandler(
             agent_executor=self.agent,
             task_store=versioned,
             agent_card=card,
-            event_stream=DatabaseTaskEventStream(_db_manager.get_engine(), create_table=False, poll_interval_s=0.05),
+            event_stream=self.event_stream,
             admission=PostgresContextAdmission(self.store.agent_id, _db_manager),
             context_catalog=PostgresContextCatalog(self.store.agent_id, _db_manager),
         )
@@ -181,6 +186,7 @@ class _Instance:
     async def aclose(self) -> None:
         self.agent.release.set()
         await self.handler._active_task_registry.aclose()
+        await self.event_stream.aclose()
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")

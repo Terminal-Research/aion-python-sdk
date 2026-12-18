@@ -371,8 +371,8 @@ server or many:
 - A context is also free once the task whose turn holds it has ended -
   completed, failed, cancelled or rejected - so `CancelTask` frees the
   conversation at once, on any server, and the next message can follow the
-  cancel without waiting. A cancelled turn on another server stops within the
-  journal's poll interval (see [Several servers of one
+  cancel without waiting. A cancelled turn on another server stops almost at
+  once (see [Several servers of one
   agent](#several-servers-of-one-agent)); until then every write of the
   framework state first checks that the turn still holds its context
   (`check_turn_holds_context`, in `LinkedFilesSaver.aput` and `aput_writes`
@@ -673,13 +673,28 @@ servers of one agent can share the database. The rules are a2a-sdk's:
   artifact over, a section of the thoughts as the thoughts it adds. A section
   still open when the task is cancelled on another server, or when the
   server running it dies, is not in the task; after such a cancel the server
-  running the turn goes on streaming and pushing its chunks until it reads
-  the cancel from the journal, within 0.5 s.
+  running the turn reads the cancel from the journal almost at once, and a
+  chunk already on its way can still reach its clients and webhooks.
 - A subscriber on a server that is not running the task is served the stored
-  task and then the task's journal, polled every 0.5 s, until the task stops
-  again - for a task waiting for input, until the turn its reply starts
-  stops. The server running a turn follows its task's journal the same way
-  for as long as the turn runs, to learn that another server ended the task.
+  task and then the task's journal, until the task stops again - for a task
+  waiting for input, until the turn its reply starts stops. The server
+  running a turn follows its task's journal the same way for as long as the
+  turn runs, to learn that another server ended the task. Every write that
+  journals an event sends a PostgreSQL notification in its transaction
+  (`pg_notify` on the channel `<SDK schema>.events`), and one connection per
+  server process, outside the pool, listens for them, so a subscription
+  reads the journal when the task is written rather than at intervals. The
+  server checks every 10 s that the notifications it sends itself arrive;
+  while they do not - the listening connection dropped, or a pooler in
+  transaction mode such as PgBouncer keeps them from it - its subscriptions
+  read the journal every 0.5 s, and it logs one WARNING when that starts and
+  one INFO when the notifications arrive again. A check the server cannot
+  send within 5 s, with no pool connection to spare, is skipped and changes
+  nothing. A server of an earlier version writes without a notification, so
+  during a rolling upgrade each server also reads, every 10 s, the last
+  journal row of every task it has subscriptions to - one query per 1 000
+  tasks - and wakes the subscriptions behind it: such a write reaches them
+  within about 10 s.
 - The next turn of a paused task runs on whichever server receives it, from
   the stored task. Framework state has to be in the same database for that:
   the SDK's PostgreSQL checkpointer and session service are.
@@ -702,7 +717,7 @@ servers of one agent can share the database. The rules are a2a-sdk's:
 - `CancelTask` for a task this server holds cancels it through its executor.
   For any other task it writes `CANCELED` over the stored version, sends its
   push notification and answers at once. The server executing the task sees
-  the outcome in the task's journal within a poll interval and stops the turn
+  the outcome in the task's journal almost at once and stops the turn
   as a cancel there would: its executor is asked to stop
   (`TaskExecutor.cancel`) and given 15 s, nothing the turn yields afterwards
   is written into the task, and a turn that does not end by then is torn

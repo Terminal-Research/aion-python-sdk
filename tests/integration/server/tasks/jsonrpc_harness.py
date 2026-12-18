@@ -22,7 +22,6 @@ import pytest
 from a2a.server.context import ServerCallContext
 from a2a.types import Task, TaskState, TaskStatus, TaskStatusUpdateEvent
 from a2a.utils import DEFAULT_RPC_URL
-from a2a.server.cluster import DatabaseTaskEventStream
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.routing import Route
@@ -33,6 +32,7 @@ from aion.db.postgres.manager import db_manager
 from aion.server.core.app.api import ContextHTTPRoutes
 from aion.server.tasks.admission import InMemoryContextAdmission, PostgresContextAdmission
 from aion.server.tasks.contexts import InMemoryContextCatalog, PostgresContextCatalog
+from aion.server.tasks.event_stream import PostgresTaskEventStream
 from aion.server.tasks.push_notifications import PushNotificationFactory
 from aion.server.tasks.stores.in_memory_task_store import InMemoryTaskStore
 
@@ -114,14 +114,16 @@ class JsonRpcServer:
             admission = InMemoryContextAdmission()
             catalog = InMemoryContextCatalog(self.store, admission)
         else:
-            # Built the way StoreManager builds it: a2a-sdk's cluster mode.
+            # Built the way StoreManager builds it: a2a-sdk's cluster mode,
+            # with a fast poll until the stream's listener has checked itself.
             self.store, handler_store = stores("test-agent")
-            event_stream = DatabaseTaskEventStream(
-                db_manager.get_engine(), create_table=False, poll_interval_s=0.05
+            event_stream = PostgresTaskEventStream(
+                db_manager.get_engine(), dsn=db_manager.get_dsn, create_table=False, poll_interval_s=0.05
             )
             admission = PostgresContextAdmission(self.store.agent_id, db_manager)
             catalog = PostgresContextCatalog(self.store.agent_id, db_manager)
         self.admission = admission
+        self._event_stream = event_stream
         self.agent = ScriptedAgent()
         card = Mock()
         card.capabilities.streaming = True
@@ -214,6 +216,8 @@ class JsonRpcServer:
         self.agent.release.set()
         await self.client.aclose()
         await self.handler._active_task_registry.aclose()
+        if self._event_stream is not None:
+            await self._event_stream.aclose()
 
 
 @asynccontextmanager

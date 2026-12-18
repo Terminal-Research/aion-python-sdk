@@ -519,7 +519,10 @@ task as it was, as a framework's does; an abandoned task is settled later
   told (`within=None`); a2a-sdk writes `CANCELED` over the stored version and
   answers at once; `AionRequestHandler._write_cancel` sends its push
   notification. The server running the turn follows the task's journal and
-  sees the `CANCELED` within a poll interval (0.5 s): it asks the executor to
+  sees the `CANCELED` almost at once, when PostgreSQL announces the write
+  (within the 0.5 s poll interval while its notifications do not arrive,
+  and within about 10 s when a server of an earlier version wrote it,
+  `aion.server.tasks.event_stream`): it asks the executor to
   stop with `within=CANCEL_GRACE_SECONDS` and waits for the turn as a cancel
   there does, and tears down a turn that does not end by then. Nothing the
   turn yields after the `CANCELED` is written into the task. A durable write

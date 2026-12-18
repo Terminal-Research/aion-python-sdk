@@ -396,15 +396,27 @@ class ScenarioClient:
         response.raise_for_status()
         return response.json()
 
-    def stream(self, text: str, *, metadata: Optional[Mapping[str, Any]] = None, **kwargs: Any) -> AsyncIterator:
+    def stream(
+        self,
+        text: str,
+        *,
+        metadata: Optional[Mapping[str, Any]] = None,
+        push_notification_url: Optional[str] = None,
+        **kwargs: Any,
+    ) -> AsyncIterator:
         """Raw streaming send, for scenarios that read events as they arrive.
 
-        ``metadata`` is the request's, keyed by extension URI; the rest is
-        what ``build_message`` takes.
+        ``metadata`` is the request's, keyed by extension URI;
+        ``push_notification_url`` registers a webhook for the task, as
+        :meth:`send` does; the rest is what ``build_message`` takes.
         """
         request = SendMessageRequest(message=self.build_message(text, **kwargs))
         if metadata:
             request.metadata.CopyFrom(_struct(metadata))
+        if push_notification_url:
+            request.configuration.CopyFrom(
+                SendMessageConfiguration(task_push_notification_config=_push_config(push_notification_url, None))
+            )
         return self._client(True).send_message(request)
 
     async def close(self) -> None:
