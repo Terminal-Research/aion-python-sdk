@@ -16,11 +16,11 @@ Requires Node.js 22 or later.
 
 | Command | What for |
 | --- | --- |
-| `aio login` | Sign in to Aion. |
-| `aio workspace [name or UUID]` | List workspaces or switch your active login. |
-| `aio chat` | Chat with an agent in the terminal. |
-| `aio run` | Send one message and print the reply. |
-| `aio skills` | Install and update skills for coding agents. |
+| [`aio login`](https://docs.aion.to/sdk/typescript/commands/login) | Sign in to Aion. |
+| [`aio workspace [name or UUID]`](https://docs.aion.to/sdk/typescript/commands/workspace) | List workspaces or switch your active login. |
+| [`aio chat`](https://docs.aion.to/sdk/typescript/aion-chat) | Chat with an agent in the terminal. |
+| [`aio run`](https://docs.aion.to/sdk/typescript/commands/run) | Send one message and print the reply. |
+| [`aio skills`](https://docs.aion.to/sdk/typescript/commands/skills) | Install and update skills for coding agents. |
 | [`aio files upload PATH`](https://docs.aion.to/sdk/typescript/commands/files) | Upload a file to your active workspace. |
 
 ## Chat with your workspace's agents
@@ -40,10 +40,8 @@ aio workspace                      # list workspaces and show the active login
 aio workspace "Terminal Research"   # switch the active login
 ```
 
-Use the UUID from the list when several workspaces have the same name. Inside
-chat, `/workspace` switches the same login. The Python CLI uses `aion workspace`
-and keeps its own login. If you switch in another terminal, select the active
-workspace with `/workspace` before sending another message from an open chat.
+Inside chat, `/workspace` switches the same login. See
+[`aio workspace`](https://docs.aion.to/sdk/typescript/commands/workspace).
 
 ## Try an agent you run locally
 
@@ -51,7 +49,7 @@ Start the Aion Python SDK server in your agent project, then open the chat in
 another terminal:
 
 ```bash
-aion serve   # serves your agents at http://localhost:8000
+aion serve   # prints the address it serves at, http://localhost:8000 by default
 aio chat     # lists them, and your workspace's agents once you are signed in
 ```
 
@@ -76,16 +74,9 @@ With `--response-mode a2a`, standard output is A2A JSON, one object per line: a 
 `StreamResponse` per event with `--request-mode streaming-message`; see
 [A2A output](https://docs.aion.to/sdk/typescript/commands/run#a2a-output).
 
-The exit code says how the agent's task ended:
-
-| Code | When |
-| --- | --- |
-| `0` | The task completed, or the agent answered with a message. |
-| `1` | The task failed, was rejected or canceled, or ended before a final state. Also when `aio run` cannot run. |
-| `2` | The command line is wrong, such as an unknown option. Standard error says what is wrong. |
-| `3` | The task waits for an answer or a sign-in. |
-
-See [exit codes](https://docs.aion.to/sdk/typescript/commands/run#exit-codes) for the message on standard error.
+The exit code says how the agent's task ended: `0` when it completed or the
+agent answered with a message. The other codes are under
+[exit codes](https://docs.aion.to/sdk/typescript/commands/run#exit-codes).
 
 ## Add skills to Codex, Claude Code, Deep Agents or Google Antigravity
 
@@ -98,18 +89,12 @@ aio skills update                                    # update the installed skil
 
 Name a skill by its catalog name or ID.
 
-## Environment variables
-
-| Variable | Effect |
-| --- | --- |
-| `AION_CHAT_UPDATE_CHECK=0` | Turns off the update check `aio chat` runs at startup. |
-| `AION_CHAT_HISTORY=0` | Keeps no history of what you send in `aio chat`. |
-| `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
-| `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
-| `AION_ANTIGRAVITY_SKILLS_DIR` | Override Antigravity's skills directory for project or global installs. |
-
 ## Documentation
 
 Every command and option is on [docs.aion.to](https://docs.aion.to/sdk/typescript);
 `aio --help`, `aio run --help` and `aio skills --help` list them in the terminal.
+Environment variables are described with what they change: the
+[update check](https://docs.aion.to/sdk/typescript/installation#updates), the
+[input history](https://docs.aion.to/tools/aion-chat#composer-controls) and
+[skills](https://docs.aion.to/sdk/typescript/commands/skills).
 Changes are in the [changelog](https://github.com/Terminal-Research/aion-python-sdk/blob/main/libs/aion-chat-ui/CHANGELOG.md).

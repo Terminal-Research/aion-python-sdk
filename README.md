@@ -9,38 +9,8 @@ A Python library that serves agents over the Agent-to-Agent (A2A) protocol and
 runs them on the [Aion platform](https://www.aion.to/). Bring a LangGraph or
 Google ADK agent, point an `aion.yaml` at it, and run `aion serve` — you get an
 A2A endpoint with an agent card, streaming and conversation state, plus a
-terminal client to try it out.
-
-## ✨ Features
-
-- **Framework agnostic**: LangGraph and Google ADK agents get the same
-  configuration and the same A2A surface.
-- **A2A protocol compliant**: agent card, streaming and conversation state
-  without writing protocol code.
-- **Four lines of configuration**: an agent needs one field — where to find it.
-  Everything else has a default.
-- **No account required**: runs fully locally; add credentials to reach the
-  Aion model service and MCP tools.
-- **Multi-agent**: a built-in proxy fronts several agents behind one endpoint,
-  and `aion chat` talks to any of them from the terminal.
-
-## Recorded audio
-
-Use `list_transcription_models`, `list_speech_models`, and `get_speech_model` with an Aion-configured OpenAI client to discover compatible models and provider controls.
-
-Use `transcribe_audio` for local WAV or MP3 input, or pass a readable Aion file ID and an optional version ID. Request word or segment timing on a model that supports it.
-
-Use `with synthesize_speech(client, model, text, voice=voice) as audio` and write `audio.chunks` to the destination. All speech helpers have async variants in `aion.api.speech`. Configure the async client with Aion’s awaitable token provider so each request can obtain a current token.
-
-```python
-from openai import AsyncOpenAI
-from aion.api import aion_openai_config
-from aion.api.speech import list_speech_models_async
-
-async def available_speech_models():
-    async with AsyncOpenAI(**aion_openai_config().async_openai_kwargs()) as client:
-        return await list_speech_models_async(client)
-```
+terminal client to try it out. With several agents in `aion.yaml`,
+`aion serve` puts them behind one endpoint.
 
 ## 🚀 Getting started
 
@@ -71,8 +41,7 @@ runs.
 A LangGraph agent, served over A2A, with four lines of configuration.
 
 1. **Write the agent.** A plain LangGraph graph, returned uncompiled: Aion
-   compiles it and attaches the checkpointer, so conversation state comes for
-   free.
+   compiles it with a checkpointer, so the agent keeps conversation state.
 
    ```python
    # agent.py
@@ -110,17 +79,22 @@ A LangGraph agent, served over A2A, with four lines of configuration.
          path: "./agent.py:create_graph"
    ```
 
-3. **Serve it.** The port is assigned automatically and printed on startup.
+3. **Serve it.** It serves at `http://localhost:8000`, or at the next free
+   port, and prints the address on startup.
 
    ```bash
    aion serve
    ```
 
-4. **Talk to it** from another terminal.
+4. **Talk to it** from another terminal. Send `Hello` and the agent answers
+   `Echo: Hello`.
 
    ```bash
    aion chat
    ```
+
+   `aion chat` looks for the server at `http://localhost:8000`. If
+   `aion serve` printed another address, pass it with `--url`.
 
 That is a complete local run — no account, no credentials. To connect the agent
 to the platform, add `AION_CLIENT_ID` and `AION_CLIENT_SECRET` to a `.env`
@@ -139,6 +113,8 @@ Full documentation lives at [docs.aion.to](https://docs.aion.to/sdk/python):
   [Environment variables](https://docs.aion.to/sdk/python/configuration/environment-variables)
 - [CLI reference](https://docs.aion.to/sdk/python/running/cli) ·
   [Multiple agents and the proxy](https://docs.aion.to/sdk/python/running/multi-agent-proxy)
+- [Models API](https://docs.aion.to/sdk/python/api/models): text, images,
+  audio and video from the Aion model service
 - [Troubleshooting](https://docs.aion.to/sdk/python/troubleshooting)
 
 ## 🤝 Contributing
