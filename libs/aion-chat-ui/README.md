@@ -40,8 +40,10 @@ aio workspace                      # list workspaces and show the active login
 aio workspace "Terminal Research"   # switch the active login
 ```
 
-Inside chat, `/workspace` switches the same login. See
-[`aio workspace`](https://docs.aion.to/sdk/typescript/commands/workspace).
+Use the UUID from the list when several workspaces have the same name. Inside
+chat, `/workspace` switches the same login. The Python CLI uses `aion workspace`
+and keeps its own login. If you switch in another terminal, select the active
+workspace with `/workspace` before sending another message from an open chat.
 
 ## Try an agent you run locally
 
@@ -89,11 +91,16 @@ aio skills update                                    # update the installed skil
 
 Name a skill by its catalog name or ID.
 
+| Variable | Effect |
+| --- | --- |
+| `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
+| `AION_ANTIGRAVITY_SKILLS_DIR` | Override Antigravity's skills directory for project or global installs. |
+
 ## Documentation
 
 Every command and option is on [docs.aion.to](https://docs.aion.to/sdk/typescript);
 `aio --help`, `aio run --help` and `aio skills --help` list them in the terminal.
-Environment variables are described with what they change: the
+The other environment variables are described with what they change: the
 [update check](https://docs.aion.to/sdk/typescript/installation#updates), the
 [input history](https://docs.aion.to/tools/aion-chat#composer-controls) and
 [skills](https://docs.aion.to/sdk/typescript/commands/skills).
