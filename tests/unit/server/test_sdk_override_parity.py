@@ -72,6 +72,7 @@ OVERRIDES = [
     (AionRequestHandler, DefaultRequestHandlerV2, "on_message_send"),
     (AionRequestHandler, DefaultRequestHandlerV2, "on_message_send_stream"),
     (AionRequestHandler, DefaultRequestHandlerV2, "on_subscribe_to_task"),
+    (AionRequestHandler, DefaultRequestHandlerV2, "_subscribe_remote"),
     (AionRequestHandler, DefaultRequestHandlerV2, "on_create_task_push_notification_config"),
     (AionRequestHandler, DefaultRequestHandlerV2, "on_get_task_push_notification_config"),
     (AionRequestHandler, DefaultRequestHandlerV2, "on_list_task_push_notification_configs"),
@@ -133,6 +134,9 @@ COPIED_BODIES = {
     },
     (BasePushNotificationSender, "_dispatch_notification"): {
         "1.4.1": "e83eff6a28ee19d707b5bf9f9c2134026014fe68c6d7cd95a79e2610504d2cee",
+    },
+    (DefaultRequestHandlerV2, "_subscribe_remote"): {
+        "1.4.1": "20906f9ad2eb67f4c66435002a65be02d4b11ab74e5d9535d17de47e317f5360",
     },
 }
 
