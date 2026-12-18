@@ -4,11 +4,11 @@
 
 ### Features
 
-* **server:** follow a task across servers by PostgreSQL notifications instead of reading its journal every 0.5 s: a cancel received by another server stops the turn almost at once, a webhook gets at most the chunk already on its way after the cancelled `Task`, and a running task no longer costs two queries a second. Writes of servers on an earlier version, which send no notification, still reach a subscription within about 10 s. Each server process holds one more database connection for it, and reads the journal every 0.5 s again, with a WARNING, while the notifications do not arrive
+* **server:** stop a turn almost at once when another server receives its cancel, with PostgreSQL; each server process holds one more database connection ([#293](https://github.com/Terminal-Research/aion-python-sdk/pull/293)) ([58511bef](https://github.com/Terminal-Research/aion-python-sdk/commit/58511bef3ca68cbc5bed6ebc8846a4c405c1f526))
 
 ### Bug Fixes
 
-* **server:** keep a subscription to a task waiting for input open through the turn its reply starts: with PostgreSQL it closed as that turn began, with the task still waiting, or working when the turn ran longer than half a second
+* **server:** keep a subscription to a task waiting for input open until the turn its reply starts stops: with PostgreSQL it closed as that turn began ([#292](https://github.com/Terminal-Research/aion-python-sdk/pull/292)) ([2d88e838](https://github.com/Terminal-Research/aion-python-sdk/commit/2d88e838929573710fde88492e6c5201e07cf3d6))
 
 ## [0.2.3](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.2...v0.2.3) (2026-12-17)
 
