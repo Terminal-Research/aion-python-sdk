@@ -94,6 +94,7 @@ Name a skill by its catalog name or ID.
 | Variable | Effect |
 | --- | --- |
 | `AION_USER_API_KEY` | Lets `aio skills` install from the workspace that issued the key. |
+| `AION_CODEX_SKILLS_DIR`, `AION_CLAUDE_CODE_SKILLS_DIR`, `AION_DEEPAGENTS_SKILLS_DIR` | Install a host's skills into another directory. |
 | `AION_ANTIGRAVITY_SKILLS_DIR` | Override Antigravity's skills directory for project or global installs. |
 
 ## Documentation
@@ -101,7 +102,6 @@ Name a skill by its catalog name or ID.
 Every command and option is on [docs.aion.to](https://docs.aion.to/sdk/typescript);
 `aio --help`, `aio run --help` and `aio skills --help` list them in the terminal.
 The other environment variables are described with what they change: the
-[update check](https://docs.aion.to/sdk/typescript/installation#updates), the
-[input history](https://docs.aion.to/tools/aion-chat#composer-controls) and
-[skills](https://docs.aion.to/sdk/typescript/commands/skills).
+[update check](https://docs.aion.to/sdk/typescript/installation#updates) and the
+[input history](https://docs.aion.to/tools/aion-chat#composer-controls).
 Changes are in the [changelog](https://github.com/Terminal-Research/aion-python-sdk/blob/main/libs/aion-chat-ui/CHANGELOG.md).
