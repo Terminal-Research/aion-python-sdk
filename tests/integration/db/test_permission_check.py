@@ -1,9 +1,7 @@
-"""The pre-migration permission check on a database another server is migrating.
+"""An explicit permission diagnostic can run while a server migrates.
 
-In cluster mode every server of an agent starts against the same database and
-checks its permissions before it migrates. On a fresh database one of them is
-already creating the schema under the migration lock while the others check,
-and the check creates that schema too.
+Both can create a missing schema, so the diagnostic waits for the migration
+to commit before testing table creation.
 """
 
 from __future__ import annotations

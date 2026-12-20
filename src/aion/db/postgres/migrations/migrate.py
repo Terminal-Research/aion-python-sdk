@@ -1,18 +1,17 @@
 """Alembic migration utilities for the Aion server."""
 
-from __future__ import annotations
-import logging
-
 import asyncio
+import logging
+from types import SimpleNamespace
 
 from alembic import command
 
+from aion.db.postgres.schemas import schema_operation
+from aion.db.schema_names import sdk_schema
+
 from .env import config
 from .status import SchemaState, check_sdk_schema
-from .utils import (
-    fail_if_no_permissions,
-    log_migrations
-)
+from .utils import log_migrations
 
 logger = logging.getLogger(__name__)
 
@@ -20,26 +19,18 @@ logger = logging.getLogger(__name__)
 async def upgrade_to_head() -> None:
     """Upgrade the SDK's tables to the newest revision this SDK version knows.
 
-    Safe to call from several servers at once. The permission check and the
-    migrations each take the lock of the deployment's SDK schema
-    (``aion.db.postgres.schemas.MIGRATION_LOCK``); the migrations take it for
-    their session (see ``env.run_migrations``) rather than their transaction,
-    because creating a missing schema runs before Alembic opens its
-    transaction and is racy on its own: a transaction lock would leave it
-    uncovered.
+    Safe to call from several servers at once. The session lock in
+    ``env.run_migrations`` covers both the creation of a missing schema
+    and Alembic's transaction. PostgreSQL checks each operation as it runs.
 
     A database migrated by a newer SDK version is at a revision this one does
     not know. It is left as it is, with a warning: migrations only add, so the
     older code runs on the newer schema.
 
     Raises:
-        RuntimeError: The database cannot be reached.
-        PermissionError: The database user cannot create tables in the
-            schema, or the schema is missing and the user cannot create it.
-        Exception: A migration failed; a partial schema is never reported as
-            success.
+        PermissionError: PostgreSQL denied a required schema operation.
+        RuntimeError: A database operation failed.
     """
-    await fail_if_no_permissions()
     status = await check_sdk_schema()
     if status.state is SchemaState.AHEAD:
         logger.warning(
@@ -49,26 +40,9 @@ async def upgrade_to_head() -> None:
         return
     log_migrations()
 
-    try:
-        logger.debug("Starting database migrations to head")
-        # ``alembic.command`` only runs migrations when ``config.cmd_opts`` is
-        # present. When invoked programmatically this attribute is missing, so
-        # ensure it exists before calling ``upgrade``.
-        if not getattr(config, "cmd_opts", None):
-            from types import SimpleNamespace
-
-            config.cmd_opts = SimpleNamespace()
-
-        await asyncio.to_thread(_run_migrations)
-    except Exception as e:
-        logger.error(f"Database migration failed: {e}", exc_info=True)
-        raise
-
-
-def _run_migrations() -> None:
-    """Run Alembic migrations to upgrade database schema.
-
-    Concurrent runners are serialized by ``env.run_migrations``. Any migration
-    failure is propagated so callers cannot mistake a partial schema for success.
-    """
-    command.upgrade(config, "head")
+    logger.debug("Starting database migrations to head")
+    # env.py uses cmd_opts to distinguish an upgrade from an ordinary import.
+    if not getattr(config, "cmd_opts", None):
+        config.cmd_opts = SimpleNamespace()
+    with schema_operation(sdk_schema(), "SDK migration"):
+        await asyncio.to_thread(command.upgrade, config, "head")

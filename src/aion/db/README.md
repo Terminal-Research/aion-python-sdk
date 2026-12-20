@@ -42,4 +42,12 @@ before anything connects: letters, digits, `_` and `-`, a letter first, at most
   deployment take turns, and deployments with different prefixes migrate side
   by side.
 
+Startup and `aion db migrate` rely on PostgreSQL to enforce permissions on
+the work they perform. A current SDK schema needs no `CREATE` privilege
+to read its revision. Framework setup can still require `CREATE` in its
+own schema, even for `CREATE TABLE IF NOT EXISTS`. A denied operation
+stops preparation and identifies the schema. The explicit
+`validate_permissions()` diagnostic creates and rolls back test objects
+only when called directly.
+
 See [`tests/integration/db/README.md`](../../../tests/integration/db/README.md) for running the integration tests.

@@ -6,6 +6,8 @@ from typing import Optional, Any, override
 from aion.core.db import DbManagerProtocol
 from aion.core.logging import AionLogger
 from aion.db.postgres.migrations import SchemaCheck, combined_check
+from aion.db.postgres.schemas import schema_operation
+from aion.db.schema_names import adk_schema
 from aion.server.plugins import AgentPluginProtocol
 
 from .adapter import ADKAdapter
@@ -53,8 +55,10 @@ class ADKPlugin(AgentPluginProtocol):
         from .session.backends.postgres import migrate_session_tables
         from .tables import migrate_aion_tables
 
-        await migrate_session_tables(db_manager)
-        await migrate_aion_tables(db_manager)
+        with schema_operation(adk_schema(), "ADK session migration"):
+            await migrate_session_tables(db_manager)
+        with schema_operation(adk_schema(), "ADK table migration"):
+            await migrate_aion_tables(db_manager)
 
     @override
     async def check_database(self, db_manager: DbManagerProtocol) -> Optional[SchemaCheck]:
@@ -62,9 +66,10 @@ class ADKPlugin(AgentPluginProtocol):
         from .session.backends.postgres import check_session_tables
         from .tables import check_aion_tables
 
-        return combined_check(
-            ADK_TABLES_NAME, [await check_session_tables(db_manager), await check_aion_tables(db_manager)]
-        )
+        with schema_operation(adk_schema(), "ADK revision check"):
+            return combined_check(
+                ADK_TABLES_NAME, [await check_session_tables(db_manager), await check_aion_tables(db_manager)]
+            )
 
     @override
     async def teardown(self) -> None:

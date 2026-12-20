@@ -11,6 +11,7 @@ from alembic.script import ScriptDirectory
 from alembic.util.exc import CommandError
 from sqlalchemy import create_engine
 
+from aion.db.postgres.schemas import schema_operation
 from aion.db.schema_names import sdk_schema, search_path_option
 from .env import config
 
@@ -68,7 +69,8 @@ async def check_sdk_schema() -> SchemaCheck:
         revision, ``AHEAD`` when it is at a revision this SDK does not know,
         which a newer SDK applied, and ``CURRENT`` otherwise.
     """
-    return await asyncio.to_thread(_check)
+    with schema_operation(sdk_schema(), "SDK revision check"):
+        return await asyncio.to_thread(_check)
 
 
 def _check() -> SchemaCheck:

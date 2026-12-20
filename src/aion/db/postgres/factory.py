@@ -67,11 +67,12 @@ class DbFactory:
         try:
             await self.db_manager.initialize(pg_url)
         except Exception as exc:
+            logger.error("Failed to initialize database (%s)", type(exc).__name__)
             await self.cleanup()
             raise RuntimeError(
                 "Configured PostgreSQL failed to initialize; refusing to "
                 "fall back to an in-memory store"
-            ) from exc
+            ) from None
 
         return True
 

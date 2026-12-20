@@ -365,9 +365,10 @@ agent code runs, and `aion.yaml` is not read.
 Every `aion db` command works in the schemas `POSTGRES_SCHEMA_PREFIX` names,
 as the servers do: `aion`, `aion_langgraph` and `aion_adk` without it,
 `support_aion`, `support_aion_langgraph` and `support_aion_adk` with `support`. Both commands
-print the schemas they work in. A missing schema is created when the
-database user may create one; otherwise the command fails with the
-`CREATE SCHEMA` an administrator runs for it.
+print the schemas they work in. `aion db migrate` creates missing schemas.
+If PostgreSQL denies an operation, the command names the affected schema.
+For a missing schema, it prints the `CREATE SCHEMA` command an administrator
+can run.
 
 `aion db migrate` is safe to run while servers start. `aion db check` changes
 nothing; it prints one line per set of tables and exits non-zero when the

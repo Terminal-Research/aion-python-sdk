@@ -6,6 +6,8 @@ from typing import Any, Optional, override
 from aion.core.db import DbManagerProtocol
 from aion.core.logging import AionLogger
 from aion.db.postgres.migrations import SchemaCheck, combined_check
+from aion.db.postgres.schemas import schema_operation
+from aion.db.schema_names import langgraph_schema
 from aion.server.plugins import AgentPluginProtocol
 
 from .adapter import LangGraphAdapter
@@ -53,9 +55,11 @@ class LangGraphPlugin(AgentPluginProtocol):
         from .checkpoint.backends.postgres import migrate_checkpoint_tables
         from .store.postgres import migrate_store_tables, postgres_store_supported
 
-        await migrate_checkpoint_tables(db_manager)
+        with schema_operation(langgraph_schema(), "checkpoint migration"):
+            await migrate_checkpoint_tables(db_manager)
         if postgres_store_supported():
-            await migrate_store_tables(db_manager)
+            with schema_operation(langgraph_schema(), "store migration"):
+                await migrate_store_tables(db_manager)
 
     @override
     async def check_database(self, db_manager: DbManagerProtocol) -> Optional[SchemaCheck]:
@@ -63,9 +67,10 @@ class LangGraphPlugin(AgentPluginProtocol):
         from .checkpoint.backends.postgres import check_checkpoint_tables
         from .store.postgres import check_store_tables, postgres_store_supported
 
-        checks = [await check_checkpoint_tables(db_manager)]
-        if postgres_store_supported():
-            checks.append(await check_store_tables(db_manager))
+        with schema_operation(langgraph_schema(), "LangGraph revision check"):
+            checks = [await check_checkpoint_tables(db_manager)]
+            if postgres_store_supported():
+                checks.append(await check_store_tables(db_manager))
         return combined_check(LANGGRAPH_TABLES_NAME, checks)
 
     @override

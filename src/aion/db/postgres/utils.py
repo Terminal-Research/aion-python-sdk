@@ -78,9 +78,9 @@ async def verify_connection(url: str) -> bool:
     Returns:
         ``True`` if the connection succeeds, ``False`` otherwise.
     """
-    error = await connection_error(url)
+    error = await _connection_failure(url)
     if error is not None:
-        logger.error("Could not connect to Postgres: %s", error)
+        logger.error("Could not connect to Postgres (%s)", type(error).__name__)
         return False
     return True
 
@@ -96,12 +96,18 @@ async def connection_error(url: str) -> Optional[str]:
         one line, such as ``connection to server at "127.0.0.1", port 5432
         failed: Connection refused``. It names the server, never the password.
     """
+    error = await _connection_failure(url)
+    return _first_line(error) if error is not None else None
+
+
+async def _connection_failure(url: str) -> Exception | None:
+    """Check once so startup can explain a failure while logs only name its type."""
     try:
         async with await psycopg.AsyncConnection.connect(url):
             logger.info("Successfully connected to Postgres at %s", connection_location(url) or "POSTGRES_URL")
         return None
     except Exception as exc:
-        return _first_line(exc)
+        return exc
 
 
 def connection_location(url: str) -> str:
@@ -128,14 +134,17 @@ def _first_line(exc: Exception) -> str:
     lines = str(exc).strip().splitlines()
     first = lines[0].strip() if lines else ""
     first = first.removeprefix("connection failed: ")
+    if "://" in first or "password=" in first.lower():
+        return type(exc).__name__
     return first or type(exc).__name__
 
 
 async def validate_permissions(url: str, schema: Optional[str] = None) -> dict:
     """Test database permissions for the current user.
 
-    This function attempts various database operations to determine
-    what permissions the current user has. Every attempt is rolled back.
+    This opt-in diagnostic creates test objects and rolls them back.
+    Server startup and ``aion db migrate`` do not call it. The returned
+    driver errors can contain connection details and should stay private.
 
     Args:
         url: Connection URL.

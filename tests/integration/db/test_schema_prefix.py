@@ -20,6 +20,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import AsyncIterator, Optional
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -27,14 +28,17 @@ import psycopg
 import pytest
 from a2a.server.context import ServerCallContext
 from a2a.types import Task, TaskState, TaskStatus
+from alembic import command as alembic
 from psycopg import errors as pg_errors
 from psycopg import sql
 
 from aion.db.postgres.manager import db_manager
+from aion.db.postgres.migrations.env import config as alembic_config
 from aion.db.postgres.schemas import MIGRATION_LOCK
 from aion.db.postgres.utils import convert_pg_url
 from aion.db.schema_names import qualified, schema_names
 from aion.db.settings import db_settings
+from aion.server.database import prepare_database
 
 POSTGRES_TEST_URL = os.getenv("POSTGRES_TEST_URL")
 
@@ -148,10 +152,12 @@ def cleanup():
 def configured():
     """Restore the process's database settings after a test that opens stores as a deployment."""
     url, prefix = db_settings.pg_url, db_settings.schema_prefix
+    migration_url = alembic_config.get_main_option("sqlalchemy.url")
     try:
         yield
     finally:
         db_settings.pg_url, db_settings.schema_prefix = url, prefix
+        alembic_config.set_main_option("sqlalchemy.url", migration_url)
 
 
 def _schemas_like(prefix: str) -> set[str]:
@@ -179,11 +185,9 @@ def _create_schemas_for(prefix: str, role: str) -> None:
 
 
 def _assert_current(output: str) -> None:
-    # Only the report's own lines: stderr is merged in, and a library warning
-    # printed there has ": " and "(" too.
-    states = [line for line in output.splitlines() if " tables: " in line]
-    assert states, output
-    assert all(": current (" in line for line in states), output
+    # CLI output also contains logging and any warnings from framework imports.
+    for name in ("SDK tables", "LangGraph checkpoint and store tables", "ADK tables"):
+        assert any(line.startswith(f"{name}: current (") for line in output.splitlines()), output
 
 
 @pytest.mark.parametrize("stem", ["MyTestDB", "sales-eu-"])
@@ -281,6 +285,7 @@ async def _deployment(url: str, prefix: str) -> AsyncIterator[None]:
     """The process's database manager opened as a deployment with ``prefix`` opens it."""
     db_settings.pg_url = url
     db_settings.schema_prefix = prefix
+    alembic_config.set_main_option("sqlalchemy.url", convert_pg_url(url, driver="psycopg"))
     await db_manager.initialize(url)
     try:
         yield
@@ -359,4 +364,95 @@ async def test_a_missing_schema_the_login_cannot_create_is_named_with_how_to_cre
     assert code != 0, output
     assert f'Schema "{prefix}_aion" does not exist and user {role} cannot create it' in output
     assert f'CREATE SCHEMA "{prefix}_aion" AUTHORIZATION "{role}"' in output
+    assert password not in output
+    assert "psycopg.errors" not in output
     assert _schemas_like(prefix) == set()
+
+
+async def test_a_current_sdk_schema_needs_no_create_permission(command, cleanup, configured):
+    prefix = cleanup.prefix("Runtime-")
+    names = schema_names(prefix)
+    role, password = cleanup.role("runtime_")
+    url = _url_as(role, password)
+    code, output = await command.run("migrate", prefix=prefix)
+    assert code == 0, output
+
+    # The framework setup routines still issue CREATE TABLE IF NOT EXISTS.
+    # Only the SDK schema withholds CREATE from the runtime login.
+    with psycopg.connect(_admin_url()) as connection:
+        for name in names.all():
+            schema, login = sql.Identifier(name), sql.Identifier(role)
+            connection.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(schema, login))
+            connection.execute(
+                sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {} TO {}").format(schema, login)
+            )
+            if name != names.sdk:
+                connection.execute(sql.SQL("GRANT CREATE ON SCHEMA {} TO {}").format(schema, login))
+
+    with psycopg.connect(url) as connection:
+        assert not connection.execute(
+            "SELECT has_schema_privilege(current_user, %s, 'CREATE')", (names.sdk,)
+        ).fetchone()[0]
+    async with _deployment(url, prefix):
+        await prepare_database(db_manager)
+        await _save_and_read("restricted-agent")
+
+    code, output = await command.run("migrate", url=url, prefix=prefix)
+    assert code == 0, output
+
+
+async def test_a_denied_table_creation_stops_startup_and_migrate(command, cleanup, configured):
+    prefix = cleanup.prefix("Table-")
+    schema = schema_names(prefix).sdk
+    role, password = cleanup.role("table_login_")
+    url = _url_as(role, password)
+    with psycopg.connect(_admin_url()) as connection:
+        connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        connection.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(schema), sql.Identifier(role))
+        )
+
+    async with _deployment(url, prefix):
+        with pytest.raises(PermissionError) as denied:
+            await prepare_database(db_manager)
+    assert f'CREATE TABLE in schema "{schema}"' in str(denied.value)
+
+    code, output = await command.run("migrate", url=url, prefix=prefix)
+    assert code != 0, output
+    assert str(denied.value) in output
+    assert "psycopg.errors" not in output
+    assert "[SQL:" not in output
+    assert password not in output
+    assert _table(schema, "alembic_version") is None
+
+
+async def test_a_denied_upgrade_preserves_the_previous_revision(command, cleanup, configured, monkeypatch):
+    """Revision 012 creates an index which only the owner of task_events can add."""
+    prefix = cleanup.prefix("Upgrade-")
+    schema = schema_names(prefix).sdk
+    db_settings.pg_url = _admin_url()
+    db_settings.schema_prefix = prefix
+    monkeypatch.setattr(alembic_config, "cmd_opts", SimpleNamespace())
+    alembic.upgrade(alembic_config, "011")
+
+    role, password = cleanup.role("upgrade_login_")
+    with psycopg.connect(_admin_url()) as connection:
+        connection.execute(
+            sql.SQL("GRANT USAGE, CREATE ON SCHEMA {} TO {}").format(sql.Identifier(schema), sql.Identifier(role))
+        )
+        connection.execute(
+            sql.SQL("GRANT SELECT, UPDATE ON {}.alembic_version TO {}").format(
+                sql.Identifier(schema), sql.Identifier(role)
+            )
+        )
+
+    code, output = await command.run("migrate", url=_url_as(role, password), prefix=prefix)
+    assert code != 0, output
+    assert f'Permission denied for CREATE INDEX in schema "{schema}"' in output
+    assert "task_events" not in output
+    assert password not in output
+    with psycopg.connect(_admin_url()) as connection:
+        revision = connection.execute(f"SELECT version_num FROM {qualified(schema, 'alembic_version')}").fetchone()
+    assert revision == ("011",)
+    code, output = await command.run("migrate", prefix=prefix)
+    assert code == 0, output

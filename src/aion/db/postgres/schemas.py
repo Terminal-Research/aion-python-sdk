@@ -16,6 +16,8 @@ right to create schemas in the database.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -33,6 +35,7 @@ from aion.db.postgres.constants import (
     LANGGRAPH_SETUP_LOCK_KEY,
     MIGRATION_ADVISORY_LOCK_KEY,
 )
+from aion.db.postgres.errors import DatabasePermissionError
 from aion.db.schema_names import quote_identifier
 
 __all__ = [
@@ -41,11 +44,14 @@ __all__ = [
     "LANGGRAPH_SETUP_LOCK",
     "MIGRATION_LOCK",
     "SchemaLock",
+    "SchemaOperationError",
+    "SchemaPermissionError",
     "SchemaUnavailableError",
     "ensure_schema",
     "ensure_schema_async",
     "ensure_schema_sync",
     "schema_exists",
+    "schema_operation",
     "stable_int4",
 ]
 
@@ -111,7 +117,7 @@ class SchemaLock:
 
 
 MIGRATION_LOCK = SchemaLock(AION_SCHEMA, MIGRATION_ADVISORY_LOCK_KEY, 738_219_461)
-"""The SDK's migrations, and the permission check before them."""
+"""The SDK's migrations and explicit permission diagnostics."""
 
 LANGGRAPH_SETUP_LOCK = SchemaLock(LANGGRAPH_SCHEMA, LANGGRAPH_SETUP_LOCK_KEY, 738_219_462)
 """LangGraph's checkpoint and store migrations."""
@@ -120,14 +126,51 @@ ADK_SETUP_LOCK = SchemaLock(ADK_SCHEMA, ADK_SETUP_LOCK_KEY, 738_219_463)
 """google-adk's session tables and the SDK's ADK tables."""
 
 
-class SchemaUnavailableError(AionError):
+class SchemaPermissionError(DatabasePermissionError):
+    """PostgreSQL denied an operation needed to check or migrate a schema."""
+
+
+class SchemaOperationError(AionError, RuntimeError):
+    """A database operation failed while preparing a schema."""
+
+
+@contextmanager
+def schema_operation(schema: str, operation: str) -> Iterator[None]:
+    """Report a failed database operation without exposing SQL, parameters or driver text.
+
+    Args:
+        schema: The schema being prepared.
+        operation: The step being performed, also used when the driver supplies no SQL.
+    """
+    try:
+        yield
+    except (sa_exc.DBAPIError, pg_errors.Error) as error:
+        driver = error
+        if isinstance(error, sa_exc.DBAPIError):
+            driver = error.orig
+            # Only report known verbs. Even the first line of SQL can carry data.
+            statement = (error.statement or "").lstrip()[:32].upper()
+            operation = next((verb for verb in _OPERATIONS if statement.startswith(verb + " ")), operation)
+        target = f"{operation} in schema {quote_identifier(schema)}"
+        if isinstance(driver, pg_errors.InsufficientPrivilege):
+            raise SchemaPermissionError(f"Permission denied for {target}.") from None
+        raise SchemaOperationError(f"PostgreSQL failed during {target} ({type(driver).__name__}).") from None
+
+
+_OPERATIONS = (
+    "CREATE TABLE", "CREATE INDEX", "CREATE UNIQUE INDEX", "ALTER TABLE", "DROP TABLE", "DROP INDEX",
+    "SELECT", "INSERT", "UPDATE", "DELETE",
+)
+
+
+class SchemaUnavailableError(SchemaPermissionError):
     """A schema the SDK needs does not exist, and the database user may not create it."""
 
     def __init__(self, schema: str, user: str) -> None:
         quoted = quote_identifier(schema)
         super().__init__(
-            f"Schema {quoted} does not exist and user {user} cannot create it; "
-            f"create it with CREATE SCHEMA {quoted} AUTHORIZATION {quote_identifier(user)}"
+            f"Schema {quoted} does not exist and user {user} cannot create it. "
+            f"Ask an administrator to run CREATE SCHEMA {quoted} AUTHORIZATION {quote_identifier(user)}"
         )
         self.schema = schema
         self.user = user
@@ -158,8 +201,8 @@ async def ensure_schema(conn: AsyncConnection[Any], schema: str) -> None:
     (user,) = await cursor.fetchone()
     try:
         await conn.execute(_CREATE + quote_identifier(schema))
-    except pg_errors.InsufficientPrivilege as error:
-        raise SchemaUnavailableError(schema, user) from error
+    except pg_errors.InsufficientPrivilege:
+        raise SchemaUnavailableError(schema, user) from None
 
 
 def ensure_schema_sync(connection: Connection, schema: str) -> None:
@@ -171,7 +214,7 @@ def ensure_schema_sync(connection: Connection, schema: str) -> None:
         connection.execute(text(_CREATE + quote_identifier(schema)))
     except sa_exc.ProgrammingError as error:
         if isinstance(error.orig, pg_errors.InsufficientPrivilege):
-            raise SchemaUnavailableError(schema, user) from error
+            raise SchemaUnavailableError(schema, user) from None
         raise
 
 
@@ -184,5 +227,5 @@ async def ensure_schema_async(connection: SAAsyncConnection, schema: str) -> Non
         await connection.execute(text(_CREATE + quote_identifier(schema)))
     except sa_exc.ProgrammingError as error:
         if isinstance(error.orig, pg_errors.InsufficientPrivilege):
-            raise SchemaUnavailableError(schema, user) from error
+            raise SchemaUnavailableError(schema, user) from None
         raise

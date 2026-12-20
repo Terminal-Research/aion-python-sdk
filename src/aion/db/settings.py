@@ -48,7 +48,11 @@ class DatabaseSettings(BaseSettings):
         ),
     )
 
-    migrate_on_start: bool = Field(default=True, alias="DB_MIGRATE_ON_START")
+    migrate_on_start: bool = Field(
+        default=True,
+        alias="DB_MIGRATE_ON_START",
+        description="Apply SDK and framework migrations on startup. A denied operation stops startup.",
+    )
 
     # Two separate pools sit in front of one PostgreSQL: SQLAlchemy serves
     # ``tasks`` and ADK, raw psycopg serves the LangGraph saver. Both are

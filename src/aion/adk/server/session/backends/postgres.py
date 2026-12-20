@@ -96,13 +96,9 @@ class AionADKSessionService(DatabaseSessionService):
     async def _prepare_schema_and_tables(self) -> None:
         """Create the schema if it is missing, then google-adk's tables in it."""
         logger.debug(f"Ensuring schema '{self._schema}' exists")
-        try:
-            async with self.db_engine.begin() as conn:
-                await ensure_schema_async(conn, self._schema)
-            logger.debug(f"Schema '{self._schema}' ready")
-        except Exception as ex:
-            logger.error(f"Failed to create schema '{self._schema}': {ex}")
-            raise
+        async with self.db_engine.begin() as conn:
+            await ensure_schema_async(conn, self._schema)
+        logger.debug(f"Schema '{self._schema}' ready")
         # google-adk 2.4 made table preparation public as prepare_tables.
         prepare_tables = getattr(self, "prepare_tables", None) or self._prepare_tables
         await prepare_tables()

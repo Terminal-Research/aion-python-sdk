@@ -1,4 +1,19 @@
-from aion.db.postgres.utils import convert_pg_url
+from unittest.mock import AsyncMock
+
+import psycopg
+
+from aion.db.postgres.utils import connection_error, convert_pg_url, verify_connection
+
+
+async def test_connection_failure_keeps_driver_details_out_of_logs(monkeypatch, caplog):
+    url = "postgresql://user:private@localhost/db"
+    error = psycopg.OperationalError(f"failed to connect to {url}")
+    monkeypatch.setattr(psycopg.AsyncConnection, "connect", AsyncMock(side_effect=error))
+    assert not await verify_connection(url)
+    assert "OperationalError" in caplog.text
+    assert "private" not in caplog.text
+    assert await connection_error(url) == "OperationalError"
+
 
 class TestConvertPgUrl:
     """Test cases for convert_pg_url function."""

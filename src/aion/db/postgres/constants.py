@@ -6,7 +6,7 @@ from aion.db.schema_names import AION_SCHEMA as AION_SCHEMA
 from aion.db.schema_names import LANGGRAPH_SCHEMA as LANGGRAPH_SCHEMA
 
 MIGRATION_ADVISORY_LOCK_KEY = 7_382_194_611
-"""The advisory lock every runner of the SDK migrations, and the permission check before them, takes turns under.
+"""The advisory lock for SDK migrations and explicit permission diagnostics.
 
 The key of the schema without a prefix; a prefixed schema's lock is
 ``aion.db.postgres.schemas.MIGRATION_LOCK.of(schema)``.

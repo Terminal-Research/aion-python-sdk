@@ -11,6 +11,8 @@
 
 ### Bug Fixes
 
+* **server:** allow startup and `aion db migrate` on a current SDK schema without requiring permission to create test objects
+
 * **proxy:** signal a failed download if the agent connection ends before the response is complete.
 
 ## [0.2.3](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.2...v0.2.3) (2026-12-17)
