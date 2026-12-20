@@ -34,6 +34,9 @@ class Assurance(StrEnum):
     ACCOUNT = "account"
     """A verified Aion user credential and its resolved user."""
 
+    AGENT_CLIENT = "agent-client"
+    """An agent identity authenticated with its own client credential."""
+
     RUNTIME = "runtime"
     """A verified Version or AgentIdentity API credential."""
 

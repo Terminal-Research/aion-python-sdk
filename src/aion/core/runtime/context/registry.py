@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from aion.core.exceptions import AionAuthenticationError
+from .attribution import ForwardedAttribution
+from collections.abc import Iterator
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -37,6 +43,47 @@ class AionRuntimeContextProvider(ABC):
         """Async variant of set_current_context."""
 
 
+@dataclass(repr=False)
+class _HttpScope:
+    context: Optional["AionRuntimeContext"]
+    rejected: bool
+
+
+_http_scope: ContextVar[_HttpScope | None] = ContextVar("aion_http_scope", default=None)
+
+
+@contextmanager
+def http_callback_scope(carrier: str | None, *, rejected: bool) -> Iterator[None]:
+    """Scope the application request through ASGI response completion.
+
+    Args:
+        carrier: Opaque usage input covered by a verified invocation.
+        rejected: Evidence was present but could not be verified.
+    """
+    from .models import AionRuntimeContext
+
+    context = AionRuntimeContext(callback_attribution=ForwardedAttribution(carrier)) if carrier else None
+    scope = _HttpScope(context, rejected)
+    token = _http_scope.set(scope)
+    try:
+        yield
+    finally:
+        # Tasks that outlast the request inherit the scope object.
+        scope.rejected = rejected or context is not None
+        scope.context = None
+        _http_scope.reset(token)
+
+
+def http_callback_attribution() -> ForwardedAttribution | None:
+    """Prevent an SDK callback from losing or overriding a forwarded HTTP caller."""
+    scope = _http_scope.get()
+    if scope is None:
+        return None
+    if scope.rejected:
+        raise AionAuthenticationError("HTTP forwarding evidence could not be verified.")
+    return scope.context.callback_attribution if scope.context else None
+
+
 class AionRuntimeContextRegistry:
     """Central registry for get/set of the active AionRuntimeContext.
 
@@ -59,6 +106,8 @@ class AionRuntimeContextRegistry:
     @classmethod
     def get_current_context(cls) -> Optional["AionRuntimeContext"]:
         """Return the active AionRuntimeContext, or None if unavailable."""
+        if (scope := _http_scope.get()) is not None:
+            return scope.context
         if cls._provider is None:
             return None
         return cls._provider.get_current_context()
@@ -66,6 +115,8 @@ class AionRuntimeContextRegistry:
     @classmethod
     async def aget_current_context(cls) -> Optional["AionRuntimeContext"]:
         """Async variant of get_current_context."""
+        if (scope := _http_scope.get()) is not None:
+            return scope.context
         if cls._provider is None:
             return None
         return await cls._provider.aget_current_context()

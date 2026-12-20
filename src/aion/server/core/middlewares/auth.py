@@ -17,13 +17,14 @@ from aion.server.auth import (
     TokenVerifier,
     claimed_kind,
 )
+from aion.server.auth.http import application_invocation
 from aion.server.constants import CONFIGURATION_FILE_URL, HEALTH_CHECK_URL
 from aion.server.core.errors import AUTHENTICATION_REQUIRED_CODE, AuthenticationRequired
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute, Match
-from starlette.types import ASGIApp, Scope
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +79,8 @@ class AionAuthMiddleware(BaseHTTPMiddleware):
 
     The application's routes are those ``AppFactory`` mounts from
     ``AppRegistry`` (``application_routes``). Who may call them is the
-    application's to decide: this middleware passes their requests on
-    untouched, without reading their token or installing a caller. A request
+    application's to decide. Aion evidence is optional and request-scoped.
+    Application credentials and the Starlette user remain untouched. A request
     is the application's when the route the server would dispatch it to is
     one of them - the same choice Starlette's router makes, first full match,
     else first partial one - so a route of the application never opens a
@@ -133,12 +134,15 @@ class AionAuthMiddleware(BaseHTTPMiddleware):
     """
 
     def __init__(
-        self, app: ASGIApp, verifier: TokenVerifier, application_routes: Sequence[BaseRoute] = ()
+        self, app: ASGIApp, verifier: TokenVerifier, application_routes: Sequence[BaseRoute] = (),
+        agent_key: str | None = None, version_id: str | None = None,
     ) -> None:
         """
         Args:
             app: The application this middleware wraps.
             verifier: Verifies Aion's tokens in the server's mode.
+            agent_key: Agent mount selected by the local server.
+            version_id: Trusted rollout identity, when available.
             application_routes: The routes the application owns, open to its
                 own policy. Read on every request: ``AppFactory`` adds to it
                 when it mounts the ``AppRegistry`` routers, after the
@@ -147,9 +151,19 @@ class AionAuthMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self._verifier = verifier
         self._application_routes = application_routes
+        self._agent_key = agent_key
+        self._version_id = version_id
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Keep the context active through the last streamed body chunk.
+        if scope["type"] == "http" and self._is_application_route(scope):
+            async with application_invocation(Request(scope), self._verifier, self._agent_key, self._version_id):
+                await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        if request.url.path.rstrip("/") in PUBLIC_PATHS or self._is_application_route(request.scope):
+        if request.url.path.rstrip("/") in PUBLIC_PATHS:
             return await call_next(request)
 
         path = request.url.path

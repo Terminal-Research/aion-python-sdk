@@ -21,6 +21,7 @@ from .caller import (
     has_individual_access,
     verified_caller,
 )
+from .http import HttpCaller, HttpInvocation, get_http_invocation
 from .jwks import JwksKeySource
 from .mode import AuthConfigurationError, build_token_verifier, deployment_id, is_hosted
 from aion.core.principal import InvalidPrincipalError, Principal
@@ -40,6 +41,9 @@ __all__ = [
     "CallerCredentials",
     "CredentialKind",
     "GatewayCoordinates",
+    "HttpCaller",
+    "HttpInvocation",
+    "get_http_invocation",
     "InvalidPrincipalError",
     "InvalidTokenError",
     "JwksKeySource",

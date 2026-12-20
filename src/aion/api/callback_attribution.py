@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, MutableMapping
 
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
 from aion.core.exceptions import AionAuthenticationError
+from aion.core.runtime.context.registry import http_callback_attribution
 from aion.core.runtime.context import (
     AionRuntimeContext, ForwardedAttribution, get_aion_runtime_context,
 )
@@ -68,6 +69,11 @@ def callback_headers(
         supplied = explicit
     runtime = context if context is not None else get_aion_runtime_context()
     attribution = runtime.get_callback_attribution() if runtime is not None else None
+    forwarded = http_callback_attribution()
+    if forwarded is not None:
+        if attribution is not None and attribution != forwarded:
+            raise AionAuthenticationError("Callback attribution conflicts with the HTTP request.")
+        attribution = forwarded
     if supplied is not None:
         explicit = ForwardedAttribution(supplied)
         if attribution is not None and attribution != explicit:

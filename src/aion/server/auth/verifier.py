@@ -36,6 +36,7 @@ ALGORITHM = "ES256"
 
 INVOCATION_TYPE = "aion-invocation+jwt"
 SESSION_TYPE = "aion-session+jwt"
+HTTP_TYPE = "aion-http+jwt"
 
 ANONYMOUS_SESSION_AUDIENCE = "urn:aion:a2a:anonymous-session"
 
@@ -111,10 +112,10 @@ def claimed_kind(token: str) -> TokenClaim:
         claims = None if oversized else _parse_segment(segments[1])
     except _DuplicateMemberError:
         return TokenClaim.DAMAGED_AION
-    if header is not None and header.get("typ") in (INVOCATION_TYPE, SESSION_TYPE):
+    if header is not None and header.get("typ") in (INVOCATION_TYPE, SESSION_TYPE, HTTP_TYPE):
         return TokenClaim.AION
     token_use = claims.get("token_use") if claims is not None else None
-    if isinstance(token_use, str) and token_use in {kind.value for kind in CredentialKind}:
+    if isinstance(token_use, str) and token_use in {"http_invocation", *(kind.value for kind in CredentialKind)}:
         return TokenClaim.DAMAGED_AION
     return TokenClaim.FOREIGN
 
@@ -196,6 +197,30 @@ class TokenVerifier:
             KeysUnavailableError: No key is loaded to verify it with, or the key
                 set could not be fetched to look its key up.
         """
+        header, claims = self._parts(token)
+        token_type = header.get("typ")
+        if token_type == INVOCATION_TYPE and self.accepts_invocations:
+            credential, audience = CredentialKind.INVOCATION, self.invocation_audience
+        elif token_type == INVOCATION_TYPE:
+            raise InvalidTokenError("this server does not accept invocation tokens")
+        elif token_type == SESSION_TYPE and self.accept_sessions:
+            credential, audience = CredentialKind.SESSION, ANONYMOUS_SESSION_AUDIENCE
+        elif token_type == SESSION_TYPE:
+            raise InvalidTokenError("this server does not accept anonymous session tokens")
+        else:
+            raise InvalidTokenError("the bearer token is not an Aion invocation or session token")
+        verified = await self._verified(token, header, claims, audience)
+        return _caller(verified, credential=credential)
+
+    async def _http_claims(self, token: str) -> dict[str, Any]:
+        """Verify HTTP-only credentials without making them A2A credentials."""
+        header, claims = self._parts(token)
+        if header.get("typ") != HTTP_TYPE or not self.invocation_audience:
+            raise InvalidTokenError("expected an HTTP invocation for this runtime")
+        return await self._verified(token, header, claims, self.invocation_audience)
+
+    @staticmethod
+    def _parts(token: str) -> tuple[dict[str, Any], dict[str, Any]]:
         if len(token.encode("utf-8")) > MAX_TOKEN_BYTES:
             raise InvalidTokenError(f"the bearer token is longer than {MAX_TOKEN_BYTES} bytes")
         header, unverified_claims = _unverified_parts(token)
@@ -205,18 +230,10 @@ class TokenVerifier:
         unsupported = set(header) - _HEADER_PARAMETERS
         if unsupported:
             raise InvalidTokenError(f"the bearer token's header carries unsupported parameters: {sorted(unsupported)}")
-        token_type = header.get("typ")
-        if token_type == INVOCATION_TYPE:
-            if not self.accepts_invocations:
-                raise InvalidTokenError("this server does not accept invocation tokens")
-            credential, audience = CredentialKind.INVOCATION, self.invocation_audience
-        elif token_type == SESSION_TYPE:
-            if not self.accept_sessions:
-                raise InvalidTokenError("this server does not accept anonymous session tokens")
-            credential, audience = CredentialKind.SESSION, ANONYMOUS_SESSION_AUDIENCE
-        else:
-            raise InvalidTokenError("the bearer token is not an Aion invocation or session token")
+        return header, unverified_claims
 
+    async def _verified(self, token: str, header: dict[str, Any],
+                        unverified_claims: dict[str, Any], audience: str) -> dict[str, Any]:
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise InvalidTokenError("the bearer token has no 'kid' header")
@@ -225,9 +242,7 @@ class TokenVerifier:
         if key is None:
             key = await self._refreshed_key(kid, unverified_claims, audience=audience)
 
-        claims = _decode(token, unverified_claims, key=key.key, audience=audience, issuer=self.issuer)
-        return _caller(claims, credential=credential)
-
+        return _decode(token, unverified_claims, key=key.key, audience=audience, issuer=self.issuer)
 
     async def _refreshed_key(self, kid: str, unverified_claims: dict[str, Any], *, audience: str) -> Any:
         """The key ``kid`` names after the key set is fetched again, for a token that key could make valid."""
@@ -412,6 +427,9 @@ def _caller(claims: dict[str, Any], *, credential: CredentialKind) -> Authentica
     # rule tying them is that a session, and only a session, holds `session`.
     if (assurance is Assurance.SESSION) != (principal.type == ANONYMOUS_SESSION):
         raise InvalidTokenError("the bearer token's assurance does not fit its principal")
+
+    if assurance is Assurance.AGENT_CLIENT and principal.type != "AionAgentIdentity":
+        raise InvalidTokenError("agent-client assurance requires an agent identity")
 
     if credential is CredentialKind.SESSION:
         if principal.type != ANONYMOUS_SESSION:

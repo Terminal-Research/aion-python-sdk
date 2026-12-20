@@ -19,9 +19,12 @@ Configuration Guide](https://docs.aion.to/sdk/python/configuration/aion-yaml).
 Custom HTTP endpoints are added through `AppRegistry`: the agent module
 registers its own FastAPI routers before the server starts, and the factory
 mounts them on the application it builds. Those routes are the application's:
-the server's authentication leaves them alone - it neither asks for a token
-there nor installs a caller - so an application that needs to know who calls
-them authenticates the request itself. A router with a path the server
+they choose access policy. Import `get_http_invocation` from `aion.server.auth`
+and pass the request. Only `status == "verified"` supplies a caller. Require
+`workspace_membership_verified` for member-only reports. The signed HTTP
+credential binds the method, decoded path, raw query, agent and usage carrier.
+Unverified forwarding cannot start SDK callbacks. Direct application credentials
+remain available to the handler. A router with a path the server
 already serves is not mounted, and a request on a path the server routes to
 its own endpoint stays protected.
 `aion.yaml` declares agents and the

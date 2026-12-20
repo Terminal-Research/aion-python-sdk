@@ -301,7 +301,9 @@ class AppFactory:
         self.fastapi_app.add_middleware(TracingMiddleware)
         self.fastapi_app.add_middleware(AionContextMiddleware)
         self.fastapi_app.add_middleware(
-            AionAuthMiddleware, verifier=self.token_verifier, application_routes=self._application_routes
+            AionAuthMiddleware, verifier=self.token_verifier, application_routes=self._application_routes,
+            agent_key=self.aion_agent.id,
+            version_id=str(self.runtime_identity.version_id) if self.runtime_identity else None,
         )
         if self.runtime_identity is not None:
             self.fastapi_app.add_middleware(
