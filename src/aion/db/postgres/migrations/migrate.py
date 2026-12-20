@@ -19,9 +19,10 @@ logger = logging.getLogger(__name__)
 async def upgrade_to_head() -> None:
     """Upgrade the SDK's tables to the newest revision this SDK version knows.
 
-    Safe to call from several servers at once. The session lock in
-    ``env.run_migrations`` covers both the creation of a missing schema
-    and Alembic's transaction. PostgreSQL checks each operation as it runs.
+    A current revision needs only the read-only check. Otherwise the
+    session lock in ``env.run_migrations`` covers both the creation of a
+    missing schema and Alembic's transaction. PostgreSQL checks each
+    operation as it runs.
 
     A database migrated by a newer SDK version is at a revision this one does
     not know. It is left as it is, with a warning: migrations only add, so the
@@ -32,6 +33,8 @@ async def upgrade_to_head() -> None:
         RuntimeError: A database operation failed.
     """
     status = await check_sdk_schema()
+    if status.state is SchemaState.CURRENT:
+        return
     if status.state is SchemaState.AHEAD:
         logger.warning(
             "The database is newer than this SDK version (%s); its migrations are skipped",

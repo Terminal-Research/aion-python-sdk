@@ -118,9 +118,9 @@ async def migrate_session_tables(db_manager: DbManagerProtocol, schema: Optional
 async def check_session_tables(db_manager: DbManagerProtocol, schema: Optional[str] = None) -> SchemaCheck:
     """Report whether google-adk's session tables exist. Read-only.
 
-    google-adk versions its session schema itself and adapts to the version it
-    finds when a session service first touches the database, so presence of
-    the tables is all there is to check here.
+    Presence of these two tables is enough for a status report. The plugin
+    still runs google-adk's setup to prepare other tables, indexes and
+    schema metadata that this check does not inspect.
     """
     schema = schema if schema is not None else adk_schema()
     async with db_manager.get_engine().connect() as connection:

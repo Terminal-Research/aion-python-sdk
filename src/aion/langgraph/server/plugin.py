@@ -20,6 +20,9 @@ class LangGraphPlugin(AgentPluginProtocol):
     """LangGraph framework plugin."""
 
     NAME = "langgraph"
+    # The checkpoint and supported store checks read the same migration
+    # numbers as setup. The server uses the store without a vector index.
+    database_check_covers_setup = True
 
     def __init__(self):
         """Set up uninitialized plugin state; call initialize() before use."""

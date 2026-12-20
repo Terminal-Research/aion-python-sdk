@@ -26,6 +26,9 @@ class BasePluginProtocol(ABC):
     - Adapter: Handles runtime behavior (execution, state management)
     """
 
+    database_check_covers_setup = False
+    """Set to True only if a current check proves every setup step can be skipped."""
+
     @abstractmethod
     def name(self) -> str:
         """Get the unique identifier for this plugin.
@@ -61,8 +64,9 @@ class BasePluginProtocol(ABC):
         """Create or upgrade the tables this plugin keeps in the database.
 
         ``aion.server.database.migrate_database`` calls this after the SDK's
-        own migrations. It skips plugins whose :meth:`check_database`
-        reports newer tables. It only imports and constructs the plugin.
+        own migrations. It skips newer schemas and current schemas when
+        :attr:`database_check_covers_setup` is true. Without a check it
+        always runs setup. It only imports and constructs the plugin.
         This method must be safe when several servers run it at once.
         The default keeps no tables.
 

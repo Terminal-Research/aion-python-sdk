@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
@@ -73,7 +74,9 @@ async def database():
 
 
 @pytest_asyncio.fixture(loop_scope="module")
-async def db(database):
+async def db(database, monkeypatch):
+    # A current database skips Alembic during server startup.
+    monkeypatch.setattr(alembic_config, "cmd_opts", SimpleNamespace())
     await truncate()
     yield database
     await truncate()

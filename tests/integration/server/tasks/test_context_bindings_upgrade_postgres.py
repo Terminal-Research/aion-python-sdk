@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
@@ -38,7 +39,9 @@ async def db():
         await truncate()
 
 
-async def test_owners_with_tasks_are_bound_and_the_shared_anonymous_subject_is_not(db):
+async def test_owners_with_tasks_are_bound_and_the_shared_anonymous_subject_is_not(db, monkeypatch):
+    # A current database skips Alembic during server startup.
+    monkeypatch.setattr(alembic_config, "cmd_opts", SimpleNamespace())
     await asyncio.to_thread(command.downgrade, alembic_config, "006")
     async with db.get_session() as session:
         for context_id, kind in (("shared", "shared"), ("old", "blocked")):

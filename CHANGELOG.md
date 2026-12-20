@@ -4,6 +4,8 @@
 
 ### Features
 
+* **server:** skip migrations for current SDK and LangGraph schemas on startup and during `aion db migrate`
+
 * **core:** build authenticated previews or direct agent links with `public_url` and `AionRuntimeContext.public_url`
 * **core:** discover runtime preview and direct bases with `AionGqlClient.get_runtime_public_urls()`
 * **server:** stream uploads through the local multi-agent proxy

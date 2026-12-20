@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 import logging
+import time
 
 from pathlib import Path
 
 from alembic import context
 from alembic.config import Config
-from sqlalchemy import create_engine, Engine, text
+from sqlalchemy import Connection, create_engine, Engine, text
 
 logger = logging.getLogger(__name__)
 
 from aion.db.settings import db_settings
 from aion.db.postgres.utils import convert_pg_url
-from aion.db.postgres.schemas import MIGRATION_LOCK, ensure_schema_sync
+from aion.db.postgres.schemas import MIGRATION_LOCK, AdvisoryLock, SchemaOperationError, ensure_schema_sync
 from aion.db.schema_names import quote_identifier, sdk_schema, search_path_option
 
 # ``alembic.context`` exposes ``config`` only when executed via Alembic's
@@ -59,20 +60,44 @@ def _log_revision_end(
     logger.debug("Completed migration %s", step.up_revision_id)
 
 
+def _acquire_migration_lock(connection: Connection, lock: AdvisoryLock, schema: str) -> None:
+    """Wait for this schema without holding up other deployments' concurrent index builds."""
+    query, params = lock.sqlalchemy("pg_try_advisory_lock")
+    attempt = text(query)
+    started = time.monotonic()
+    if connection.execute(attempt, params).scalar_one():
+        return
+
+    # Polling splits the wait across statements. Preserve the time limits
+    # PostgreSQL applies to one blocking call (milliseconds, zero disables).
+    timeout_ms = connection.execute(
+        text("SELECT min(nullif(setting::bigint, 0)) FROM pg_settings "
+             "WHERE name IN ('lock_timeout', 'statement_timeout')")
+    ).scalar_one()
+    deadline = started + timeout_ms / 1000 if timeout_ms else float("inf")
+    logger.info("Waiting for the SDK migration lock")
+    while True:
+        # Release the snapshot before sleeping. A blocked SELECT can stall
+        # LangGraph's CREATE INDEX CONCURRENTLY even in a different schema.
+        connection.rollback()
+        time.sleep(max(0, min(0.1, deadline - time.monotonic())))
+        if time.monotonic() >= deadline:
+            raise SchemaOperationError(f"Timed out waiting for the SDK migration lock in {quote_identifier(schema)}.")
+        if connection.execute(attempt, params).scalar_one():
+            return
+
+
 def run_migrations() -> None:
     """Run Alembic migrations in the deployment's SDK schema, under that schema's lock."""
     engine = _get_engine()
     schema = sdk_schema()
     lock = MIGRATION_LOCK.of(schema)
-    lock_sql, lock_params = lock.sqlalchemy("pg_advisory_lock")
     unlock_sql, unlock_params = lock.sqlalchemy("pg_advisory_unlock")
 
     try:
         with engine.connect() as connection:
-            # Session-scoped, so that it also covers creating the schema,
-            # which runs before Alembic's own transaction and is itself racy:
-            # concurrent runners hit a unique violation on ``pg_namespace``.
-            connection.execute(text(lock_sql), lock_params)
+            # The session lock covers schema creation and Alembic's transaction.
+            _acquire_migration_lock(connection, lock, schema)
             try:
                 ensure_schema_sync(connection, schema)
                 connection.execute(text(f"SET search_path TO {quote_identifier(schema)}"))

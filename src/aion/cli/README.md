@@ -370,10 +370,13 @@ If PostgreSQL denies an operation, the command names the affected schema.
 For a missing schema, it prints the `CREATE SCHEMA` command an administrator
 can run.
 
-`aion db migrate` is safe to run while servers start. `aion db check` changes
-nothing; it prints one line per set of tables and exits non-zero when the
-database is behind this SDK version. A database migrated by a newer SDK
-version is reported and accepted, since migrations only add.
+`aion db migrate` is safe to run while servers start. It checks each schema
+independently and skips migrations for current SDK and LangGraph schemas.
+Google ADK still runs setup because its check covers only part of its tables.
+
+`aion db check` prints one line per set of tables without changing the
+database. It exits non-zero when the database is behind this SDK version.
+It reports and accepts migrations from a newer SDK version.
 
 **Usage:**
 

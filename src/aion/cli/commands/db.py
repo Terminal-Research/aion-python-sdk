@@ -25,9 +25,9 @@ def db() -> None:
 
 @db.command(name="migrate")
 async def migrate() -> None:
-    """Apply every migration: the SDK's tables, then each installed framework's.
+    """Apply pending SDK migrations, then check and upgrade each installed framework.
 
-    Safe to run while servers start; exits non-zero when a migration fails.
+    Safe to run while servers start. Exits non-zero when a migration fails.
     """
     database = _server_module("aion db migrate", "aion.server.database")
     async with _connected("aion db migrate") as db_manager:

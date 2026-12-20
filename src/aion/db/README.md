@@ -40,13 +40,19 @@ before anything connects: letters, digits, `_` and `-`, a letter first, at most
   prefix it is the single `bigint` key every release takes; with one, a pair
   of a class per set of tables and a hash of the schema name. Replicas of one
   deployment take turns, and deployments with different prefixes migrate side
-  by side.
+  by side. A replica waiting for the SDK lock releases its transaction
+  between attempts so LangGraph can build indexes concurrently in other
+  schemas. The wait respects PostgreSQL's lock and statement timeouts.
 
-Startup and `aion db migrate` rely on PostgreSQL to enforce permissions on
-the work they perform. A current SDK schema needs no `CREATE` privilege
-to read its revision. Framework setup can still require `CREATE` in its
-own schema, even for `CREATE TABLE IF NOT EXISTS`. A denied operation
-stops preparation and identifies the schema. The explicit
+Startup and `aion db migrate` check the SDK and each installed framework
+independently. A current SDK revision skips Alembic. LangGraph skips setup
+when its checkpoint and supported store migrations are current. Neither
+needs `CREATE` on a current schema. Other plugins still run setup unless
+their check covers every setup step. Google ADK, for example, also prepares
+tables and indexes outside its session check and may need `CREATE`.
+
+PostgreSQL enforces permissions on the operations that run. A denied
+operation stops preparation and identifies the schema. The explicit
 `validate_permissions()` diagnostic creates and rolls back test objects
 only when called directly.
 

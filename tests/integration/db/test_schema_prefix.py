@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
-import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,7 +33,7 @@ from psycopg import sql
 
 from aion.db.postgres.manager import db_manager
 from aion.db.postgres.migrations.env import config as alembic_config
-from aion.db.postgres.schemas import MIGRATION_LOCK
+from aion.db.postgres.schemas import LANGGRAPH_SETUP_LOCK, MIGRATION_LOCK
 from aion.db.postgres.utils import convert_pg_url
 from aion.db.schema_names import qualified, schema_names
 from aion.db.settings import db_settings
@@ -77,7 +76,7 @@ class Command:
             for key, value in os.environ.items()
             if not key.startswith(("POSTGRES_", "AION_", "DB_"))
         }
-        env.update(POSTGRES_URL=url, PYTHON_DOTENV_DISABLED="1")
+        env.update(POSTGRES_URL=url, PYTHON_DOTENV_DISABLED="1", LOG_LEVEL="INFO")
         if prefix is not None:
             env["POSTGRES_SCHEMA_PREFIX"] = prefix
         return env
@@ -98,7 +97,12 @@ class Command:
 
 async def finished(process: asyncio.subprocess.Process) -> tuple[int, str]:
     """The exit code and the output of a command started with :meth:`Command.start`."""
-    output, _ = await asyncio.wait_for(process.communicate(), COMMAND_TIMEOUT)
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), COMMAND_TIMEOUT)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
     return process.returncode, output.decode()
 
 
@@ -228,22 +232,6 @@ async def test_check_reports_each_deployment_on_its_own(command, cleanup):
     assert _schemas_like(empty) == set()
 
 
-async def _wait_for_advisory_waiters(count: int) -> None:
-    """Return once ``count`` sessions of this database wait on an advisory lock."""
-    deadline = time.monotonic() + 60
-    async with await psycopg.AsyncConnection.connect(_admin_url(), autocommit=True) as monitor:
-        while True:
-            cursor = await monitor.execute(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
-            )
-            (waiting,) = await cursor.fetchone()
-            if waiting >= count:
-                return
-            if time.monotonic() > deadline:
-                raise AssertionError(f"{waiting} of {count} sessions wait on an advisory lock")
-            await asyncio.sleep(0.1)
-
-
 async def test_deployments_migrate_side_by_side_and_replicas_take_turns(command, cleanup):
     first = cleanup.prefix("First-")
     second = cleanup.prefix("second-")
@@ -256,28 +244,58 @@ async def test_deployments_migrate_side_by_side_and_replicas_take_turns(command,
     results = [await finished(process) for process in processes]
     assert [code for code, _ in results] == [0] * 4, results
 
-    # While one deployment's migration lock is held, the other deployment
-    # migrates, and a replica of the first waits for the lock.
-    third = cleanup.prefix("third-")
-    lock = MIGRATION_LOCK.of(schema_names(first).sdk)
-    async with await psycopg.AsyncConnection.connect(_admin_url(), autocommit=True) as holder:
-        await holder.execute(*lock.psycopg("pg_advisory_lock"))
-        try:
-            code, output = await command.run("migrate", prefix=third)
-            assert code == 0, output
-
-            waiting = await command.start("migrate", url=_admin_url(), prefix=first)
-            await _wait_for_advisory_waiters(1)
-            assert waiting.returncode is None
-        finally:
-            await holder.execute(*lock.psycopg("pg_advisory_unlock"))
-    code, output = await finished(waiting)
-    assert code == 0, output
-
-    for prefix in (first, second, third):
+    for prefix in (first, second):
         code, output = await command.run("check", prefix=prefix)
         assert code == 0, output
         _assert_current(output)
+
+
+async def test_current_schemas_skip_the_sdk_and_langgraph_locks(command, cleanup):
+    prefix = cleanup.prefix("Current-")
+    code, output = await command.run("migrate", prefix=prefix)
+    assert code == 0, output
+    names = schema_names(prefix)
+    async with await psycopg.AsyncConnection.connect(_admin_url(), autocommit=True) as holder:
+        for lock in (MIGRATION_LOCK.of(names.sdk), LANGGRAPH_SETUP_LOCK.of(names.langgraph)):
+            await holder.execute(*lock.psycopg("pg_advisory_lock"))
+        code, output = await asyncio.wait_for(command.run("migrate", prefix=prefix), timeout=30)
+        assert code == 0, output
+
+
+async def test_a_missing_schema_waits_only_for_its_own_lock(command, cleanup):
+    blocked, other = cleanup.prefix("Blocked-"), cleanup.prefix("Other-")
+    lock = MIGRATION_LOCK.of(schema_names(blocked).sdk)
+    async with await psycopg.AsyncConnection.connect(_admin_url(), autocommit=True) as holder:
+        await holder.execute(*lock.psycopg("pg_advisory_lock"))
+        waiting = await command.start("migrate", url=_admin_url(), prefix=blocked)
+        try:
+            await asyncio.wait_for(waiting.stdout.readuntil(b"Waiting for the SDK migration lock"), timeout=30)
+            code, output = await asyncio.wait_for(command.run("migrate", prefix=other), timeout=30)
+            assert code == 0, output
+            assert waiting.returncode is None
+            assert _table(schema_names(blocked).sdk, "alembic_version") is None
+        finally:
+            await holder.execute(*lock.psycopg("pg_advisory_unlock"))
+            code, output = await finished(waiting)
+    assert code == 0, output
+
+    for prefix in (blocked, other):
+        code, output = await command.run("check", prefix=prefix)
+        assert code == 0, output
+        _assert_current(output)
+
+
+async def test_a_contended_upgrade_respects_the_database_lock_timeout(command, cleanup):
+    prefix = cleanup.prefix("Timeout-")
+    schema = schema_names(prefix).sdk
+    role, password = cleanup.role("waiting_")
+    async with await psycopg.AsyncConnection.connect(_admin_url(), autocommit=True) as holder:
+        await holder.execute(sql.SQL("ALTER ROLE {} SET lock_timeout = '250ms'").format(sql.Identifier(role)))
+        await holder.execute(*MIGRATION_LOCK.of(schema).psycopg("pg_advisory_lock"))
+        code, output = await asyncio.wait_for(command.run("migrate", url=_url_as(role, password), prefix=prefix), 30)
+        assert code != 0, output
+        assert "Timed out waiting for the SDK migration lock" in output
+        assert _table(schema, "alembic_version") is None
 
 
 @asynccontextmanager
@@ -369,7 +387,55 @@ async def test_a_missing_schema_the_login_cannot_create_is_named_with_how_to_cre
     assert _schemas_like(prefix) == set()
 
 
-async def test_a_current_sdk_schema_needs_no_create_permission(command, cleanup, configured):
+@pytest.mark.parametrize("startup", [False, True], ids=["cli", "startup"])
+async def test_each_schema_upgrades_independently(command, cleanup, configured, monkeypatch, startup):
+    prefix = cleanup.prefix("Mixed-")
+    names = schema_names(prefix)
+    sdk = qualified(names.sdk, "alembic_version")
+    graph = qualified(names.langgraph, "checkpoint_migrations")
+    monkeypatch.setattr(alembic_config, "cmd_opts", SimpleNamespace())
+
+    async def migrate():
+        if startup:
+            async with _deployment(_admin_url(), prefix):
+                await prepare_database(db_manager)
+        else:
+            code, output = await command.run("migrate", prefix=prefix)
+            assert code == 0, output
+
+    await migrate()
+    # The SDK is current. Only the first checkpoint migration has run.
+    with psycopg.connect(_admin_url()) as connection:
+        connection.execute(f"DELETE FROM {graph} WHERE v > 0")
+        connection.execute(f"DROP TABLE {qualified(names.langgraph, 'checkpoints')}")
+    await migrate()
+    assert _table(names.langgraph, "checkpoints")
+
+    # LangGraph is current. The SDK is one revision behind. ADK still
+    # reports current because it checks sessions and events only.
+    async with _deployment(_admin_url(), prefix):
+        alembic.downgrade(alembic_config, "011")
+    with psycopg.connect(_admin_url()) as connection:
+        assert connection.execute(f"SELECT version_num FROM {sdk}").fetchone() == ("011",)
+        connection.execute(f"DROP TABLE {qualified(names.adk, 'user_states')}")
+    await migrate()
+    assert _table(names.adk, "user_states")
+    code, output = await command.run("check", prefix=prefix)
+    assert code == 0, output
+    _assert_current(output)
+
+    # A newer deployment has since upgraded both schemas.
+    with psycopg.connect(_admin_url()) as connection:
+        connection.execute(f"UPDATE {sdk} SET version_num = '999'")
+        connection.execute(f"INSERT INTO {graph} (v) VALUES (999)")
+    await migrate()
+    code, output = await command.run("check", prefix=prefix)
+    assert code == 0, output
+    assert "SDK tables: ahead (" in output
+    assert "LangGraph checkpoint and store tables: ahead (" in output
+
+
+async def test_current_sdk_and_langgraph_schemas_need_no_create_permission(command, cleanup, configured):
     prefix = cleanup.prefix("Runtime-")
     names = schema_names(prefix)
     role, password = cleanup.role("runtime_")
@@ -377,8 +443,7 @@ async def test_a_current_sdk_schema_needs_no_create_permission(command, cleanup,
     code, output = await command.run("migrate", prefix=prefix)
     assert code == 0, output
 
-    # The framework setup routines still issue CREATE TABLE IF NOT EXISTS.
-    # Only the SDK schema withholds CREATE from the runtime login.
+    # ADK's table-presence check does not cover its full setup.
     with psycopg.connect(_admin_url()) as connection:
         for name in names.all():
             schema, login = sql.Identifier(name), sql.Identifier(role)
@@ -386,13 +451,14 @@ async def test_a_current_sdk_schema_needs_no_create_permission(command, cleanup,
             connection.execute(
                 sql.SQL("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {} TO {}").format(schema, login)
             )
-            if name != names.sdk:
+            if name == names.adk:
                 connection.execute(sql.SQL("GRANT CREATE ON SCHEMA {} TO {}").format(schema, login))
 
     with psycopg.connect(url) as connection:
-        assert not connection.execute(
-            "SELECT has_schema_privilege(current_user, %s, 'CREATE')", (names.sdk,)
-        ).fetchone()[0]
+        for name in (names.sdk, names.langgraph):
+            assert not connection.execute(
+                "SELECT has_schema_privilege(current_user, %s, 'CREATE')", (name,)
+            ).fetchone()[0]
     async with _deployment(url, prefix):
         await prepare_database(db_manager)
         await _save_and_read("restricted-agent")
@@ -446,7 +512,11 @@ async def test_a_denied_upgrade_preserves_the_previous_revision(command, cleanup
             )
         )
 
-    code, output = await command.run("migrate", url=_url_as(role, password), prefix=prefix)
+    url = _url_as(role, password)
+    async with _deployment(url, prefix):
+        with pytest.raises(PermissionError, match="CREATE INDEX"):
+            await prepare_database(db_manager)
+    code, output = await command.run("migrate", url=url, prefix=prefix)
     assert code != 0, output
     assert f'Permission denied for CREATE INDEX in schema "{schema}"' in output
     assert "task_events" not in output

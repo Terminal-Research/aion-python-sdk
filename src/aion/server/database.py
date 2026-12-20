@@ -41,10 +41,10 @@ class DatabaseBehindError(ConfigurationError):
 
 
 async def migrate_database(db_manager: DbManagerProtocol) -> None:
-    """Apply every migration: the SDK's tables, then each installed framework's.
+    """Apply pending SDK migrations, then check each installed framework independently.
 
-    Safe to run from several servers at once; each step takes its own advisory
-    lock. Tables a newer SDK version migrated are skipped with a warning.
+    Each upgrade takes its schema's advisory lock. A framework can skip
+    setup when its check verifies all the work setup would do.
 
     Args:
         db_manager: An initialized database manager.
@@ -52,9 +52,12 @@ async def migrate_database(db_manager: DbManagerProtocol) -> None:
     await upgrade_to_head()
     for plugin in await discover_installed_plugins():
         check = await plugin.check_database(db_manager)
-        if check is not None and check.state is SchemaState.AHEAD:
-            _warn_ahead(check)
-            continue
+        if check is not None:
+            if check.state is SchemaState.AHEAD:
+                _warn_ahead(check)
+                continue
+            if check.state is SchemaState.CURRENT and plugin.database_check_covers_setup:
+                continue
         await plugin.migrate_database(db_manager)
         logger.info("Migrated the %s tables", plugin.name())
 
