@@ -177,3 +177,13 @@ Actual user text takes precedence over welcome intent. The implementation
 chooses the greeting and completes through its existing task API; the SDK
 adds no greeting generator. Mark each intentional greeting with the URI in
 that response message's `extensions`; acknowledgment headers do not add it.
+
+### Agent links
+
+`from aion.core.runtime import public_url` provides an async helper with
+the same arguments as `AionRuntimeContext.public_url`. Use
+`await public_url("/reports/123")` for a Stable preview. Choose
+`target="version"` for the running Version or `mode="direct"` to bypass
+Aion login and presentation. Supply only the application path, query and
+optional fragment. An unbound runtime or missing selection raises
+`aion.core.exceptions.PublicUrlUnavailableError`.

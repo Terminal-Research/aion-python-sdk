@@ -78,6 +78,7 @@ async def test_lifespan_failure_logs_its_cause_in_the_startup_trace(
     failure = RuntimeError("lifespan initialization probe")
     if role == "Agent":
         factory = SimpleNamespace(
+            aion_agent=SimpleNamespace(id="support"),
             startup_context=startup.context, startup_callback=None, shutdown=AsyncMock(),
         )
         lifespan = AppLifespan(factory)
@@ -130,6 +131,7 @@ async def test_lifespan_initialization_is_traced_but_maintenance_and_shutdown_ar
         contexts["shutdown"] = trace.get_current_span().get_span_context()
 
     factory = SimpleNamespace(
+        aion_agent=SimpleNamespace(id="support"),
         startup_context=startup.context,
         startup_callback=lambda: contexts.update(
             lifespan=trace.get_current_span().get_span_context()),

@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 import logging
 from typing import TYPE_CHECKING, AsyncGenerator
 
+from aion.core.runtime.public_urls import bind_public_urls, unbind_public_urls
+from aion.server.core.app.public_urls import RuntimePublicUrls
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.server.agent.execution.context import RequestScopeRuntimeContextProvider
 from aion.server.opentelemetry import init_tracing
@@ -33,6 +35,7 @@ class AppLifespan:
     def __init__(self, app_factory: AppFactory):
         """Initialize the lifespan manager with an app factory."""
         self.app_factory: AppFactory = app_factory
+        self._public_urls = RuntimePublicUrls(app_factory.aion_agent.id)
         self._context_deletions: asyncio.Task | None = None
         self._abandoned_sweep: asyncio.Task | None = None
 
@@ -63,6 +66,8 @@ class AppLifespan:
         # Register runtime context provider so aion.api can resolve
         # the active principal selector without importing aion.server.
         AionRuntimeContextRegistry.set_provider(RequestScopeRuntimeContextProvider())
+
+        bind_public_urls(self._public_urls)
 
         # SETUP OPEN-TELEMETRY
         init_tracing()
@@ -103,4 +108,8 @@ class AppLifespan:
         if self._context_deletions is not None and not self._context_deletions.done():
             # Durable: whatever it did not finish, the next start resumes.
             self._context_deletions.cancel()
-        await self.app_factory.shutdown()
+        try:
+            await self.app_factory.shutdown()
+        finally:
+            unbind_public_urls(self._public_urls)
+            await self._public_urls.close()

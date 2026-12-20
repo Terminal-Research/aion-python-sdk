@@ -21,6 +21,7 @@ from aion.core.constants.a2a import (
     USAGE_ATTRIBUTION_EXTENSION_URI_V1,
 )
 from aion.core.a2a import A2AInbox
+from ..public_urls import Mode, Target, public_url
 from aion.core.a2a.extensions import (
     Behavior,
     CardActionEventPayload,
@@ -187,6 +188,23 @@ class AionRuntimeContext:
         """
         values = {field.name: getattr(self, field.name) for field in fields(self) if field.name != "graph_kwargs"}
         return AionRuntimeContext(**{**self.graph_kwargs, **values, **changes})
+
+    async def public_url(self, path: str, *, target: Target = "deployment", mode: Mode = "preview") -> str:
+        """Build a link to this agent's application route.
+
+        Args:
+            path: Application path, optionally including a query and fragment.
+            target: "deployment" follows Stable. "version" pins this runtime.
+            mode: "preview" opens Aion. "direct" addresses the agent server.
+
+        Returns:
+            The absolute URL for exactly the requested address.
+
+        Raises:
+            PublicUrlUnavailableError: No runtime or matching address is available.
+            ValueError: The path, target or mode is invalid.
+        """
+        return await public_url(path, target=target, mode=mode)
 
     def get_callback_attribution(self) -> Optional[ForwardedAttribution]:
         """Return the request carrier, or no attribution for deployment-owned work.

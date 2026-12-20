@@ -1,5 +1,6 @@
 """Runtime subsystem — context models, builder, and provider registry."""
 
+from .public_urls import public_url as public_url
 from .context import (
     AionRuntimeContext,
     AionRuntimeContextBuilder,

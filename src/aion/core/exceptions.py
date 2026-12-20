@@ -46,6 +46,7 @@ from typing import Optional, TypedDict, Unpack
 
 __all__ = [
     "AionError",
+    "PublicUrlUnavailableError",
     "TaskFailedError",
     "MissingOptionalDependency",
     "ConfigurationError",
@@ -187,6 +188,10 @@ class MissingOptionalDependency(AionError, ImportError):
     See ``aion.core.utils.optional_deps`` for that distinction and for the
     factories that build these errors with an install command in the message.
     """
+
+
+class PublicUrlUnavailableError(AionError):
+    """The running agent cannot supply the requested public address."""
 
 
 class ConfigurationError(AionError):

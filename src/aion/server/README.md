@@ -932,3 +932,12 @@ The local proxy streams uploads on demand and relays response bytes without
 decoding compressed content. HTTPX owns upstream framing. Route paths are
 encoded separately from the original query. Each response releases its
 upstream connection when the consumer finishes or disconnects.
+
+### Public agent links
+
+The lifespan of each agent process binds its own agent key for
+`aion.core.runtime.public_url`. A first call lazily requests addresses
+with Version credentials. Concurrent callers share discovery. Available
+bases expire after one minute. A missing Stable base is retried at the
+next request for that base. Local servers can start without credentials.
+Shutdown clears the binding and cancels pending discovery.
