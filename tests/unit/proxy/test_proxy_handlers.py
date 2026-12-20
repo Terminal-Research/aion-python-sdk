@@ -185,7 +185,7 @@ async def test_g3_hop_by_hop_request_headers_are_not_forwarded() -> None:
         extra_headers=[
             (b"connection", b"keep-alive"),
             (b"keep-alive", b"timeout=5"),
-            (b"transfer-encoding", b"chunked"),
+            (b"transfer-encoding", b"gzip, chunked"),
             (b"te", b"trailers"),
             (b"upgrade", b"websocket"),
             (b"proxy-authorization", b"Basic c2VjcmV0"),
@@ -196,12 +196,12 @@ async def test_g3_hop_by_hop_request_headers_are_not_forwarded() -> None:
 
     for dropped in (
         "keep-alive",
-        "transfer-encoding",
         "te",
         "upgrade",
         "proxy-authorization",
     ):
         assert dropped not in seen, f"{dropped} was forwarded upstream"
+    assert seen["transfer-encoding"] == "chunked"
     assert seen.get("host") != "proxy.local"
 
 
@@ -229,11 +229,13 @@ async def test_g3_ordinary_request_headers_reach_the_agent() -> None:
 # -- G4: content-length integrity -----------------------------------------
 
 
-async def test_g4_content_length_matches_the_forwarded_body() -> None:
+async def test_g4_httpx_frames_the_upload_without_trusting_content_length() -> None:
     seen: dict[str, str | None] = {}
 
     def transport_handler(request: httpx.Request) -> httpx.Response:
         seen["content-length"] = request.headers.get("content-length")
+        seen["transfer-encoding"] = request.headers.get("transfer-encoding")
+        assert request.content == body
         return httpx.Response(200, content=b"ok")
 
     handler = _make_handler(transport_handler)
@@ -244,7 +246,8 @@ async def test_g4_content_length_matches_the_forwarded_body() -> None:
 
     await handler.forward_request(AGENT_ID, "", request)
 
-    assert seen["content-length"] == str(len(body))
+    assert seen["content-length"] is None
+    assert seen["transfer-encoding"] == "chunked"
 
 
 # -- G5: request forwarding fidelity --------------------------------------
@@ -411,6 +414,7 @@ class _NeverAnswers(httpx.AsyncBaseTransport):
         self.cancelled = False
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        await request.aread()
         self.started.set()
         try:
             await asyncio.Event().wait()
@@ -480,3 +484,49 @@ async def test_g13_the_proxys_client_has_no_connection_limit() -> None:
     async with manager.lifespan() as client:
         # httpcore stands for "no limit" with the largest size.
         assert client._transport._pool._max_connections == sys.maxsize
+
+
+async def test_proxy_waits_for_upstream_demand_and_preserves_encoded_path_and_query():
+    seen = asyncio.Event()
+    resume = asyncio.Event()
+    reads = 0
+
+    async def receive():
+        nonlocal reads
+        reads += 1
+        return {"type": "http.request", "body": bytes([reads]), "more_body": reads < 3}
+
+    class Consumer(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            assert request.url.raw_path == b"/a%20b/%3F%23%25?n=1&n=2&x=%2F"
+            chunks = []
+            async for chunk in request.stream:
+                if chunk:
+                    chunks.append(chunk)
+                    seen.set()
+                    await resume.wait()
+            assert chunks == [b"\x01", b"\x02", b"\x03"]
+            return httpx.Response(204)
+
+    async with httpx.AsyncClient(transport=Consumer()) as client:
+        handler = RequestHandler({AGENT_ID: AGENT_URL}, client)
+        req = Request(_make_request(query_string=b"n=1&n=2&x=%2F").scope, receive)
+        task = asyncio.create_task(handler.forward_request(AGENT_ID, "a b/?#%", req))
+        await asyncio.wait_for(seen.wait(), 2)
+        assert reads == 1
+        resume.set()
+        assert (await task).status_code == 204
+
+
+async def test_client_disconnect_during_upload_stops_forwarding() -> None:
+    messages = iter([
+        {"type": "http.request", "body": b"partial", "more_body": True},
+        {"type": "http.disconnect"},
+    ])
+
+    async def receive() -> dict:
+        return next(messages)
+
+    handler = _make_handler(lambda _: pytest.fail("The upload did not finish"))
+    with pytest.raises(ClientDisconnect):
+        await handler.forward_request(AGENT_ID, "", Request(_make_request().scope, receive))

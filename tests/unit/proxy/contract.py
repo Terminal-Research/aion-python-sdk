@@ -17,8 +17,8 @@ The numbered guarantees are asserted, one test each, in
     response headers pass through.
  3. Hop-by-hop and framing request headers are not forwarded upstream.
     End-to-end request headers pass through unchanged.
- 4. The client's original ``content-length`` is not forwarded; httpx derives
-    the correct value from the forwarded body.
+ 4. HTTPX frames the upload stream without forwarding the client's original
+    content length. The next chunk is read when the upstream consumes it.
  5. The HTTP method, request body, and path are forwarded to the target URL
     built from the agent's base URL.
  6. Query parameters from the incoming request are appended to the target URL.

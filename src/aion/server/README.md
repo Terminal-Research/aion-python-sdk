@@ -925,3 +925,10 @@ startup to the backend deployment trace.
 An independently launched child process must configure its own logging or relay
 structured records to its parent. Environment inheritance alone does not carry
 Python handlers into that process. Raw subprocess stderr is not a log protocol.
+
+### Local multi-agent forwarding
+
+The local proxy streams uploads on demand and relays response bytes without
+decoding compressed content. HTTPX owns upstream framing. Route paths are
+encoded separately from the original query. Each response releases its
+upstream connection when the consumer finishes or disconnects.

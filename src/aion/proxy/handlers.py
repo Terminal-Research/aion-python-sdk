@@ -3,9 +3,11 @@
 import asyncio
 import logging
 from typing import Any, AsyncIterator, Dict
+from urllib.parse import quote
 
 import httpx
 from fastapi import Request, Response
+from starlette.requests import ClientDisconnect
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
@@ -187,7 +189,7 @@ class RequestHandler:
         Forward the incoming request to the target agent, streaming the
         response body through as it arrives.
 
-        The upstream response is not buffered: each chunk is relayed to the
+        Uploads stream from ASGI on demand. Response chunks are relayed to the
         client as soon as the agent produces it, so streaming transports
         (e.g. SSE task updates from SendStreamingMessage) deliver
         intermediate events in real time instead of one batch at completion.
@@ -216,24 +218,27 @@ class RequestHandler:
         # extension's ``context:get``, would otherwise be read as a URL scheme
         # and replace the agent's address altogether.
         agent_base_url = self.agent_urls[agent_id]
-        target_url = f"{agent_base_url.rstrip('/')}/{path}"
-
-        # Add query parameters if present
-        if request.url.query:
-            target_url = f"{target_url}?{request.url.query}"
+        # Starlette supplied a decoded route. Quote it before attaching the
+        # untouched query, including repeated parameters and percent escapes.
+        encoded = quote(path, safe="/:@!$&'()*+,;=-._~")
+        target_url = httpx.URL(f"{agent_base_url.rstrip('/')}/{encoded}").copy_with(
+            query=request.scope.get("query_string") or None
+        )
 
         try:
-            # Prepare headers: everything the client sent except what described
-            # its own hop to us (see _REQUEST_HEADERS_MANAGED_BY_PROXY). httpx
-            # frames the upstream request itself from `content`.
-            headers = {
-                key: value
-                for key, value in request.headers.items()
-                if key.lower() not in _REQUEST_HEADERS_MANAGED_BY_PROXY
-            }
+            hop = {name.strip().lower() for value in request.headers.getlist("connection")
+                   for name in value.split(",")}
+            excluded = _REQUEST_HEADERS_MANAGED_BY_PROXY | hop
+            headers = [(key, value) for key, value in request.headers.items() if key.lower() not in excluded]
 
-            # Read request body
-            body = await request.body()
+            # ASGI delivers upload chunks and disconnects on the same channel.
+            # Only the upload may read it until the last chunk has been sent.
+            uploaded = asyncio.Event()
+
+            async def upload() -> AsyncIterator[bytes]:
+                async for chunk in request.stream():
+                    yield chunk
+                uploaded.set()
 
             # Keep the upstream response open so streaming responses can flow
             # through the proxy without first being buffered in memory.
@@ -241,10 +246,13 @@ class RequestHandler:
                 method=request.method,
                 url=target_url,
                 headers=headers,
-                content=body,
+                content=upload(),
                 timeout=_FORWARD_TIMEOUT,
             )
-            response = await self._send_while_client_waits(upstream_request, request, agent_id)
+            # A shared HTTPX client must never supply a previous request's cookies.
+            if "cookie" not in request.headers or "cookie" in excluded:
+                upstream_request.headers.pop("cookie", None)
+            response = await self._send_while_client_waits(upstream_request, request, agent_id, uploaded)
             if response is None:
                 # Nobody is left to answer; the status only reaches the log.
                 request.state.logged_elsewhere = True
@@ -258,6 +266,8 @@ class RequestHandler:
                 agent_id,
             )
 
+        except ClientDisconnect:
+            raise
         except httpx.ConnectError:
             request.state.logged_elsewhere = True
             logger.error(f"Failed to connect to agent '{agent_id}' at {agent_base_url}")
@@ -278,22 +288,24 @@ class RequestHandler:
         upstream_request: httpx.Request,
         request: Request,
         agent_id: str,
+        uploaded: asyncio.Event,
     ) -> httpx.Response | None:
         """Send the request to the agent, giving up when the client leaves first.
 
         Waiting for the agent's answer has no time limit (``_FORWARD_TIMEOUT``),
         so without this a request whose client went away - an agent that hangs,
         a dead agent whose port still accepts, a long blocking call - would hold
-        its connection to the agent until the agent answered, if ever. The
-        request body is read by now, so the next message from the client is
-        its disconnect.
+        its connection to the agent until the agent answered, if ever. During the
+        upload, the request stream itself reports a client disconnect.
 
         Returns:
             The agent's open response, or None once the client has left and
             the request to the agent is cancelled.
         """
-        sending = asyncio.ensure_future(self.http_client.send(upstream_request, stream=True))
-        leaving = asyncio.ensure_future(_client_disconnect(request))
+        sending = asyncio.ensure_future(
+            self.http_client.send(upstream_request, stream=True, follow_redirects=False)
+        )
+        leaving = asyncio.ensure_future(_client_disconnect(request, uploaded))
         try:
             await asyncio.wait({sending, leaving}, return_when=asyncio.FIRST_COMPLETED)
         finally:
@@ -337,13 +349,14 @@ class RequestHandler:
         }
 
 
-async def _client_disconnect(request: Request) -> None:
-    """Return once the client of ``request``, whose body is already read, disconnects.
+async def _client_disconnect(request: Request, uploaded: asyncio.Event) -> None:
+    """Watch for a client disconnect once the upload has finished.
 
     After the body, ASGI has nothing else for the client to send; any other
     message means the server reports no disconnect, and this waits until it
     is cancelled.
     """
+    await uploaded.wait()
     if (await request.receive())["type"] == "http.disconnect":
         return
     await asyncio.Event().wait()
