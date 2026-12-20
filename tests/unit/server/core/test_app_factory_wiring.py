@@ -141,6 +141,8 @@ def test_the_caller_is_named_before_anything_reads_the_request(create_push, veri
     assert factory.fastapi_app.user_middleware[0].kwargs == {
         "verifier": verifier,
         "application_routes": factory._application_routes,
+        "agent_key": "agent-1",
+        "version_id": None,
     }
 
 
