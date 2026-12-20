@@ -4,6 +4,8 @@
 
 ### Features
 
+* **core:** discover runtime preview and direct bases with `AionGqlClient.get_runtime_public_urls()`
+
 * **server:** stream uploads through the local multi-agent proxy
 
 * **server:** inspect optional verified HTTP callers with `get_http_invocation(request)` and forward their usage on callbacks

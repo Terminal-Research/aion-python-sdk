@@ -343,6 +343,8 @@ type PromptTokensDetails {
 }
 
 type Queries {
+  "Public URL bases for this Version before the agent path. Null until the runtime is registered and available."
+  runtimePublicUrls: RuntimePublicUrls @auth(subjectType: "Version")
   "Resolves the authenticated Version identifier when the supplied client id belongs to it."
   versionIdByClientId("Client identifier to resolve" clientId: ID!): ID @auth(subjectType: "Version")
 """
@@ -404,6 +406,18 @@ Removing only `default: []` from `page_scopes` returns this issue.
   installableSkill("Stable skill ID." skillId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillCatalogEntryGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
   "Read the pinned manifest for an eligible skill installation."
   installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
+}
+
+"Preview and direct bases for the authenticated runtime."
+type RuntimePublicUrls {
+  "Product preview following Stable, when available."
+  deploymentPreviewUrl: String
+  "Published Stable server alias, when available."
+  deploymentDirectUrl: String
+  "Product preview pinned to the requesting Version."
+  versionPreviewUrl: String!
+  "Registered server base for the requesting Version."
+  versionDirectUrl: String!
 }
 
 "Catalog metadata visible in the selected workspace."

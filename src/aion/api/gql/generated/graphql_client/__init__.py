@@ -71,10 +71,12 @@ from .operations import (
     INSTALLABLE_SKILL_MATCHES_GQL,
     INSTALLABLE_SKILL_RELEASE_GQL,
     REPORT_SKILL_INSTALLATION_GQL,
+    RUNTIME_PUBLIC_URLS_GQL,
     VALIDATE_AGENT_REGISTRATION_GQL,
     VERSION_LOGS_GQL,
 )
 from .report_skill_installation import ReportSkillInstallation
+from .runtime_public_urls import RuntimePublicUrls, RuntimePublicUrlsRuntimePublicUrls
 from .validate_agent_registration import (
     ValidateAgentRegistration,
     ValidateAgentRegistrationValidateAgentRegistration,
@@ -137,7 +139,10 @@ __all__ = [
     "InstallableSkillReleaseInstallableSkillReleaseMembers",
     "MessageInput",
     "REPORT_SKILL_INSTALLATION_GQL",
+    "RUNTIME_PUBLIC_URLS_GQL",
     "ReportSkillInstallation",
+    "RuntimePublicUrls",
+    "RuntimePublicUrlsRuntimePublicUrls",
     "SkillSharingScope",
     "SubjectType",
     "Upload",

@@ -296,3 +296,12 @@ For a custom OpenAI HTTPX transport with the default callback error semantics, u
 request and response hooks. The OpenAI status check surfaces a local attribution conflict or a missing daemon
 directly, including on OpenAI versions that retry exceptions raised during HTTPX send. For a missing-daemon
 response, the exception retains the original HTTP response, its headers and its decoded body.
+
+### Runtime public addresses
+
+`await client.get_runtime_public_urls()` uses the current Version credential
+for the argument-free `RuntimePublicUrls` operation. A registered runtime has
+`version_preview_url` and `version_direct_url`. The two Stable fields,
+`deployment_preview_url` and `deployment_direct_url`, are independently
+optional. The operation returns `None` while the Version has no usable runtime
+and raises on API errors. No request attribution accompanies discovery.

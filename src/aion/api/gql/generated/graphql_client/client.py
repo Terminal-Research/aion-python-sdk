@@ -40,10 +40,12 @@ from .operations import (
     INSTALLABLE_SKILL_MATCHES_GQL,
     INSTALLABLE_SKILL_RELEASE_GQL,
     REPORT_SKILL_INSTALLATION_GQL,
+    RUNTIME_PUBLIC_URLS_GQL,
     VALIDATE_AGENT_REGISTRATION_GQL,
     VERSION_LOGS_GQL,
 )
 from .report_skill_installation import ReportSkillInstallation
+from .runtime_public_urls import RuntimePublicUrls
 from .validate_agent_registration import ValidateAgentRegistration
 from .version_logs import VersionLogs
 
@@ -239,6 +241,17 @@ class GqlClient(AionGraphQLTransport):
         )
         data = self.get_data(response)
         return FileUploadOptions.model_validate(data)
+
+    async def runtime_public_urls(self, **kwargs: Any) -> RuntimePublicUrls:
+        variables: dict[str, object] = {}
+        response = await self.execute(
+            query=RUNTIME_PUBLIC_URLS_GQL,
+            operation_name="RuntimePublicUrls",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return RuntimePublicUrls.model_validate(data)
 
     async def execute_custom_operation(
         self, *fields: GraphQLField, operation_type: OperationType, operation_name: str

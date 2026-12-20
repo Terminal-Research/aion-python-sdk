@@ -5,6 +5,7 @@ from typing import Any, Optional
 from .custom_fields import (
     AgentRegistrationValidationFields,
     FileUploadOptionsFields,
+    RuntimePublicUrlsFields,
     SkillCatalogEntryGQLFields,
     SkillCatalogPageGQLFields,
     SkillReleaseGQLFields,
@@ -13,6 +14,11 @@ from .custom_typing_fields import GraphQLField
 
 
 class Query:
+    @classmethod
+    def runtime_public_urls(cls) -> RuntimePublicUrlsFields:
+        """Public URL bases for this Version before the agent path. Null until the runtime is registered and available."""
+        return RuntimePublicUrlsFields(field_name="runtimePublicUrls")
+
     @classmethod
     def version_id_by_client_id(cls, client_id: str) -> GraphQLField:
         """Resolves the authenticated Version identifier when the supplied client id belongs to it."""

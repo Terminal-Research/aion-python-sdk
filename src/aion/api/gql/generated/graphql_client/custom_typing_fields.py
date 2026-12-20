@@ -171,6 +171,12 @@ class QueriesGraphQLField(GraphQLField):
         return self
 
 
+class RuntimePublicUrlsGraphQLField(GraphQLField):
+    def alias(self, alias: str) -> "RuntimePublicUrlsGraphQLField":
+        self._alias = alias
+        return self
+
+
 class SkillCatalogEntryGQLGraphQLField(GraphQLField):
     def alias(self, alias: str) -> "SkillCatalogEntryGQLGraphQLField":
         self._alias = alias

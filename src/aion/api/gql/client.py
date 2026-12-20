@@ -34,6 +34,9 @@ from .generated.graphql_client import (
 )
 from .generated.graphql_client.base_model import UNSET
 from .generated.graphql_client.client import GqlClient
+from .generated.graphql_client.runtime_public_urls import (
+    RuntimePublicUrlsRuntimePublicUrls as RuntimePublicUrls,
+)
 from .generated.graphql_client.custom_mutations import Mutation
 
 logger = logging.getLogger(__name__)
@@ -390,6 +393,27 @@ class AionGqlClient:
             behaviors=behaviors,
             version_id=UNSET if version_id is None else version_id,
         )
+
+    async def get_runtime_public_urls(self) -> RuntimePublicUrls | None:
+        """Look up the public bases for the authenticated Version.
+
+        Returns:
+            The registered runtime's preview and direct bases, or None before
+            registration. Each Stable base can be independently unavailable.
+
+        Raises:
+            AionAuthenticationError: The Version token is unavailable.
+            RuntimeError: The client has not been initialized.
+        """
+        self._validate_client_before_execute()
+        token = await self.jwt_manager.get_token()
+        if not token:
+            raise AionAuthenticationError("A Version token is required for URL discovery.")
+        # Share the connection pool. A long-lived client's URL may contain
+        # an older token and the original client may be in use concurrently.
+        query = GqlClient(url=self.gql_url, http_client=self.client.http_client)
+        result = await query.runtime_public_urls(headers={"Authorization": f"Bearer {token}"})
+        return result.runtime_public_urls
 
     async def get_current_deployment_version(self) -> Optional[str]:
         """

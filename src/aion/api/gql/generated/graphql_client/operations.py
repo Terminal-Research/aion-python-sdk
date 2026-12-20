@@ -9,6 +9,7 @@ __all__ = [
     "INSTALLABLE_SKILL_MATCHES_GQL",
     "INSTALLABLE_SKILL_RELEASE_GQL",
     "REPORT_SKILL_INSTALLATION_GQL",
+    "RUNTIME_PUBLIC_URLS_GQL",
     "VALIDATE_AGENT_REGISTRATION_GQL",
     "VERSION_LOGS_GQL",
 ]
@@ -204,6 +205,17 @@ query FileUploadOptions($organizationId: ID!, $fileName: String!, $agentIdentity
         expectedRevision
       }
     }
+  }
+}
+"""
+
+RUNTIME_PUBLIC_URLS_GQL = """
+query RuntimePublicUrls {
+  runtimePublicUrls {
+    deploymentPreviewUrl
+    deploymentDirectUrl
+    versionPreviewUrl
+    versionDirectUrl
   }
 }
 """

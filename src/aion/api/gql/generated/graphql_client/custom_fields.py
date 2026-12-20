@@ -12,6 +12,7 @@ from .custom_typing_fields import (
     FileUploadCandidateGraphQLField,
     FileUploadOptionsGraphQLField,
     FileUploadRetryGraphQLField,
+    RuntimePublicUrlsGraphQLField,
     SkillCatalogEntryGQLGraphQLField,
     SkillCatalogPageGQLGraphQLField,
     SkillMemberGQLGraphQLField,
@@ -252,6 +253,38 @@ class FileUploadRetryFields(GraphQLField):
         return self
 
     def alias(self, alias: str) -> "FileUploadRetryFields":
+        self._alias = alias
+        return self
+
+
+class RuntimePublicUrlsFields(GraphQLField):
+    """Preview and direct bases for the authenticated runtime."""
+
+    deployment_preview_url = GraphQLLeafField(
+        "deploymentPreviewUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Product preview following Stable, when available."
+    deployment_direct_url = GraphQLLeafField(
+        "deploymentDirectUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Published Stable server alias, when available."
+    version_preview_url = GraphQLLeafField(
+        "versionPreviewUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Product preview pinned to the requesting Version."
+    version_direct_url = GraphQLLeafField(
+        "versionDirectUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Registered server base for the requesting Version."
+
+    def fields(
+        self, *subfields: RuntimePublicUrlsGraphQLField
+    ) -> "RuntimePublicUrlsFields":
+        """Subfields should come from the RuntimePublicUrlsFields class"""
+        self._subfields.extend(subfields)
+        return self
+
+    def alias(self, alias: str) -> "RuntimePublicUrlsFields":
         self._alias = alias
         return self
 

@@ -118,3 +118,12 @@ query FileUploadOptions(
     retry { replacement { fileId expectedVersionId expectedRevision } }
   }
 }
+
+query RuntimePublicUrls {
+  runtimePublicUrls {
+    deploymentPreviewUrl
+    deploymentDirectUrl
+    versionPreviewUrl
+    versionDirectUrl
+  }
+}
