@@ -93,8 +93,8 @@ class UpstreamStreamingResponse(StreamingResponse):
 
         ``aiter_raw`` skips HTTPX content decoding, so the forwarded bytes stay
         consistent with the upstream headers - including ``content-encoding``.
-        A failure mid-stream cannot be reported downstream: the response status
-        and headers are already on the wire, so it is logged and the body ends.
+        After headers are sent, propagating a read failure interrupts the
+        downstream body. A normal end would report a partial download as complete.
 
         Yields:
             Raw response chunks in the order the agent produced them.
@@ -102,11 +102,8 @@ class UpstreamStreamingResponse(StreamingResponse):
         try:
             async for chunk in self._upstream_response.aiter_raw():
                 yield chunk
-        except httpx.HTTPError as e:
-            logger.error(
-                f"Error streaming response from agent "
-                f"'{self._agent_id}': {str(e)}"
-            )
+        except httpx.HTTPError:
+            raise ConnectionError(f"Interrupted response from agent '{self._agent_id}'") from None
 
     async def __call__(
         self,

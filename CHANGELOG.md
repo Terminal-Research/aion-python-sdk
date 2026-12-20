@@ -5,12 +5,13 @@
 ### Features
 
 * **core:** build authenticated previews or direct agent links with `public_url` and `AionRuntimeContext.public_url`
-
 * **core:** discover runtime preview and direct bases with `AionGqlClient.get_runtime_public_urls()`
-
 * **server:** stream uploads through the local multi-agent proxy
-
 * **server:** inspect optional verified HTTP callers with `get_http_invocation(request)` and forward their usage on callbacks
+
+### Bug Fixes
+
+* **proxy:** signal a failed download if the agent connection ends before the response is complete.
 
 ## [0.2.3](https://github.com/Terminal-Research/aion-python-sdk/compare/v0.2.2...v0.2.3) (2026-12-17)
 

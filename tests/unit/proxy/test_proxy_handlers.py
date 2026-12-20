@@ -344,10 +344,10 @@ async def test_g9_timeout_maps_to_timeout_exception() -> None:
         await handler.forward_request(AGENT_ID, "", _make_request())
 
 
-# -- G10: mid-stream error absorption --------------------------------------
+# -- G10: mid-stream error propagation --------------------------------------
 
 
-async def test_g10_mid_stream_error_ends_body_without_raising() -> None:
+async def test_g10_mid_stream_error_interrupts_the_downstream_body() -> None:
     async def chunks():
         yield b"first"
         raise httpx.ReadError("connection lost")
@@ -358,7 +358,9 @@ async def test_g10_mid_stream_error_ends_body_without_raising() -> None:
 
     response = await handler.forward_request(AGENT_ID, "", _make_request())
 
-    assert await _collect(response) == [b"first"]
+    assert await anext(response.body_iterator) == b"first"
+    with pytest.raises(ConnectionError, match="Interrupted response"):
+        await anext(response.body_iterator)
 
 
 # -- G11: upstream connection release --------------------------------------

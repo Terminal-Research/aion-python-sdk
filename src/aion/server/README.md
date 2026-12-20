@@ -931,7 +931,9 @@ Python handlers into that process. Raw subprocess stderr is not a log protocol.
 The local proxy streams uploads on demand and relays response bytes without
 decoding compressed content. HTTPX owns upstream framing. Route paths are
 encoded separately from the original query. Each response releases its
-upstream connection when the consumer finishes or disconnects.
+upstream connection when the consumer finishes or disconnects. If the
+agent connection fails after headers, the proxy interrupts the transfer
+so clients can detect a truncated download.
 
 ### Public agent links
 
