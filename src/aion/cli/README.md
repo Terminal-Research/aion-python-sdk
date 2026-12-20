@@ -78,9 +78,18 @@ This command reads your `aion.yaml` configuration and launches all configured AI
 * `--port-range-end INTEGER` - Ending port of the range for proxy and agents (default: port_range_start + 1000)
 * `--startup-timeout INTEGER` - Timeout in seconds to wait for startup confirmation from agents and proxy (0 to skip, default: 30)
 
-While Aion confirms runtime health, the server logs a notice and retries
-registration automatically. It warns after a minute if registration is still
-pending. A refusal is reported immediately and stops retries.
+For an Aion Remote deployment, sync the project in Composer. Open **Info**,
+select **Generate** under **Client Credentials**, save `AION_CLIENT_ID` and
+`AION_CLIENT_SECRET` in `.env`, and start or restart `aion serve`. The SDK
+registers the version on startup and connects after registration succeeds.
+The SDK retries transient failures and warns if registration remains pending
+after a minute. A refusal stops retries immediately.
+
+Without the pair, local serving continues. The SDK skips automatic registration
+and the platform connection. It cannot authenticate to the Aion API as the
+version or automatically associate local logs with it. Public declarations and
+health checks remain available. Managed agent invocations require the server
+to run with the version's client ID.
 
 **Configuration Requirements:**
 - At least one agent must be configured in your `aion.yaml` file

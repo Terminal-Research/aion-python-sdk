@@ -79,13 +79,19 @@ class ApiSettings(BaseEnvSettings):
     client_id: Optional[str] = Field(
         default=None,
         alias="AION_CLIENT_ID",
-        description="Deployment client ID exchanged with the client secret for an Aion access token"
+        description=(
+            "Version client ID required to accept managed agent invocations. "
+            "Pair it with AION_CLIENT_SECRET to authenticate to the Aion API."
+        )
     )
 
     client_secret: Optional[str] = Field(
         default=None,
         alias="AION_CLIENT_SECRET",
-        description="Client secret paired with AION_CLIENT_ID for Aion API authentication"
+        description=(
+            "Version secret used with AION_CLIENT_ID for Aion API authentication, "
+            "automatic registration and the platform connection."
+        )
     )
 
     api_host: str = Field(

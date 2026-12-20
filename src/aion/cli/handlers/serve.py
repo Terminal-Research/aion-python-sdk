@@ -196,27 +196,23 @@ class ServeHandler:
     async def _link_to_platform(self, agent_ids: list[str]) -> None:
         """Register the deployment version, then connect to the platform.
 
-        The connection announces a deployment version rather than an agent, so it
-        only means anything once the platform knows that version exists. Opened
-        unconditionally it claimed a healthy link on behalf of a deployment that
-        would never receive traffic, and sat in the log directly under the warning
-        saying registration had failed - which is how an operator reads past it.
-
-        Registration retries transient failures for as long as this runs, so this
-        can sit here for the life of the deployment and open the socket the moment
-        a tunnel or an ingress starts routing. It returns early only when there is
-        no platform to reach, or when the platform refuses the version outright.
+        Local serving continues without a credential pair. A configured server
+        retries transient registration failures and opens the connection once
+        the platform has accepted the version.
         """
         if not api_settings.has_credentials:
-            # Not a degraded deployment but a different mode of running one, and
-            # the only one the retry loop below cannot survive: with no credentials
-            # every attempt raises identically, so retrying announces a permanent
-            # local setup as an outage, once at startup and then forever.
-            logger.info(
-                "AION_CLIENT_ID / AION_CLIENT_SECRET are not set, so this "
-                "deployment has no identity on the platform: the agents serve "
-                "locally, no version is registered and no platform connection is "
-                "opened")
+            details = ["Public declarations and health checks are available."]
+            if not api_settings.client_id:
+                details.append(
+                    "Without AION_CLIENT_ID, the server cannot accept managed agent invocations from Aion."
+                )
+            details.extend([
+                "The SDK skips automatic version registration and the platform connection.",
+                "The SDK cannot authenticate to the Aion API as this version or automatically "
+                "associate local logs with it.",
+                "Set AION_CLIENT_ID and AION_CLIENT_SECRET in .env and restart aion serve to connect.",
+            ])
+            logger.info("Serving locally without a complete credential pair.\n- %s", "\n- ".join(details))
             return
 
         registered = await AionDeploymentRegisterVersionService().execute(agent_ids)

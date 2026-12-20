@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 import aion.cli.handlers.serve as serve
@@ -57,23 +59,40 @@ async def test_no_connection_when_the_version_is_not_registered(platform):
     assert platform["started"] == []
 
 
-async def test_nothing_is_attempted_without_credentials(platform, monkeypatch):
-    """Serving locally is a mode of running, not a platform outage.
-
-    Registering retries transient failures forever, and with no credentials every
-    attempt fails identically forever, so a local run would spend its life warning
-    about a value that is missing on purpose.
-    """
-    monkeypatch.setattr(serve.api_settings, "client_id", None)
+@pytest.mark.parametrize("client_id, secret", [
+    (None, None),
+    ("example-version-id", None),
+    (None, "example-version-secret"),
+])
+async def test_local_startup_explains_missing_credentials(
+    platform, monkeypatch, caplog, client_id, secret,
+):
+    """The client ID alone sets the audience. Linking requires both values."""
+    monkeypatch.setattr(serve.api_settings, "client_id", client_id)
+    monkeypatch.setattr(serve.api_settings, "client_secret", secret)
     registrations = []
     monkeypatch.setattr(
         serve, "AionDeploymentRegisterVersionService",
         lambda: registrations.append(1))
 
-    await serve.ServeHandler()._link_to_platform(["agent"])
+    with caplog.at_level(logging.INFO, logger=serve.logger.name):
+        await serve.ServeHandler()._link_to_platform(["agent"])
 
     assert registrations == []
+    assert platform["managers"] == 0
     assert platform["started"] == []
+    notice, = [record for record in caplog.records if record.name == serve.logger.name]
+    assert notice.levelno == logging.INFO
+    text = notice.getMessage()
+    assert "Public declarations and health checks" in text
+    assert ("managed agent invocations" in text) == (client_id is None)
+    assert "automatic version registration" in text
+    assert "platform connection" in text
+    assert "authenticate to the Aion API" in text
+    assert "local logs" in text
+    assert "AION_CLIENT_ID and AION_CLIENT_SECRET in .env" in text
+    assert "restart aion serve" in text
+    assert "example-version" not in text
 
 
 async def test_connection_opens_once_the_version_is_registered(platform):

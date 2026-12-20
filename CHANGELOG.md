@@ -13,6 +13,8 @@
 
 ### Bug Fixes
 
+* **cli:** explain local serving and how to connect when version credentials are missing
+
 * **server:** allow startup and `aion db migrate` on a current SDK schema without requiring permission to create test objects
 
 * **proxy:** signal a failed download if the agent connection ends before the response is complete.
