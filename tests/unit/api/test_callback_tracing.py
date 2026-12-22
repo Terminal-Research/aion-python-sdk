@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 import httpx
 import pytest
@@ -11,7 +12,7 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 from aion.api.model_service_client import AionModelClientConfig, aion_model_request_headers
 from aion.core.a2a.extensions.traceability import TraceabilityExtensionV1, TraceStateEntry
 from aion.core.constants import TRACEABILITY_EXTENSION_URI_V1
-from aion.core.runtime.context import AionRuntimeContext, AionRuntimeExtensions
+from aion.core.runtime.context import AionRuntimeContext, AionRuntimeExtensions, ForwardedAttribution
 from aion.mcp import aion_mcp_authorization_headers
 from aion.mcp.endpoints import aion_mcp_http_client
 
@@ -50,7 +51,9 @@ def test_scoped_model_tracing_stops_at_redirect_to_another_origin(monkeypatch):
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
     config = AionModelClientConfig("https://model.test/v1", "token")
     with config.openai_kwargs()["http_client"] as client, active(FIRST):
-        client.get("https://model.test/v1/models")
+        client.get("https://model.test/v1/models", headers={"Aion-Usage-Attribution": "opaque-stage"})
+    assert seen[0]["Aion-Usage-Attribution"] == "opaque-stage"
+    assert "Aion-Usage-Attribution" not in seen[1]
     assert seen[0]["traceparent"] == FIRST
     assert seen[0]["tracestate"] == "vendor=test"
     assert "traceparent" not in seen[1] and "tracestate" not in seen[1]
@@ -59,6 +62,8 @@ def test_scoped_model_tracing_stops_at_redirect_to_another_origin(monkeypatch):
 @pytest.mark.parametrize("target", ["model", "mcp"])
 async def test_shared_clients_resolve_traces_at_send_time(monkeypatch, target):
     seen = {}
+    stage = ContextVar("stage", default=None)
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", stage.get)
 
     async def handle(_, request):
         await asyncio.sleep(0)
@@ -73,16 +78,25 @@ async def test_shared_clients_resolve_traces_at_send_time(monkeypatch, target):
         client = aion_mcp_http_client(headers=aion_mcp_authorization_headers("token"))
 
     async def send(path, parent):
-        with active(parent):
-            await client.post("https://api.test/" + path)
+        token = stage.set(AionRuntimeContext(callback_attribution=ForwardedAttribution("opaque-" + path)))
+        try:
+            with active(parent):
+                async with client.stream(
+                    "POST", "https://api.test/" + path, headers={"Baggage": "private=discard"}
+                ) as response:
+                    await response.aread()
+        finally:
+            stage.reset(token)
 
     async with client:
         await asyncio.gather(send("one", FIRST), send("two", SECOND))
         await client.post("https://api.test/three")
     for path, parent in (("/one", FIRST), ("/two", SECOND)):
+        assert seen[path].get_list("Aion-Usage-Attribution") == ["opaque-" + path[1:]]
         assert seen[path].get_list("traceparent") == [parent]
         assert seen[path]["tracestate"] == "vendor=test"
         assert "baggage" not in seen[path]
+    assert "Aion-Usage-Attribution" not in seen["/three"]
     assert "traceparent" not in seen["/three"] and "tracestate" not in seen["/three"]
 
 

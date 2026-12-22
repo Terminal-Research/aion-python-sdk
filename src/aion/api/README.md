@@ -92,6 +92,12 @@ explicit model request parent takes precedence. The SDK does not copy
 baggage from the inbound request. Model client hooks remove trace context
 on redirects away from the configured origin.
 
+Managed model and MCP calls return the current request's opaque
+`Aion-Usage-Attribution` carrier alongside the W3C parent. Aion checks
+the signed stage and trace before associating a callback with a behavior.
+The SDK drops HTTP baggage, including explicitly supplied baggage. Each
+invocation resolves its own carrier, even on a shared streaming client.
+
 ### Decisions
 
 `create_decision` and `create_decision_async` wrap a caller-owned OpenAI client

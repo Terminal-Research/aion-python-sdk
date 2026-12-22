@@ -13,6 +13,8 @@
 
 ### Bug Fixes
 
+* **core:** drop explicit HTTP baggage on managed model and MCP callbacks while preserving the current stage carrier
+
 * **cli:** explain local serving and how to connect when version credentials are missing
 
 * **server:** allow startup and `aion db migrate` on a current SDK schema without requiring permission to create test objects

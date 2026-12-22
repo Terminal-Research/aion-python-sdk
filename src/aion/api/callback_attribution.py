@@ -54,7 +54,7 @@ def callback_headers(
         normalized = key.strip().casefold()
         if normalized == _SELECTOR.casefold():
             reject_callback_selector(value)
-        if normalized == _RETIRED_CALLER.casefold():
+        if normalized == _RETIRED_CALLER.casefold() or (include_trace and normalized == "baggage"):
             continue
         if normalized == AION_USAGE_ATTRIBUTION_HEADER.casefold():
             if supplied is not None or not isinstance(value, str) or not value.strip():
@@ -99,8 +99,10 @@ def apply_callback_headers(
         default_usage: A carrier from fixed client defaults, valid only when confirmed by this turn.
     """
     headers.pop(_RETIRED_CALLER, None)
+    # Only the signed carrier can associate the calling behavior with this request.
+    headers.pop("baggage", None)
     if not same_origin:
-        for key in ("Authorization", _SELECTOR, AION_USAGE_ATTRIBUTION_HEADER, "traceparent", "tracestate", "baggage"):
+        for key in ("Authorization", _SELECTOR, AION_USAGE_ATTRIBUTION_HEADER, "traceparent", "tracestate"):
             headers.pop(key, None)
         return
     reject_callback_selector(headers.get(_SELECTOR))
