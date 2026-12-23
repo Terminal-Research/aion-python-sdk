@@ -74,7 +74,32 @@ class Agent:
         invocation = get_http_invocation(request)
         if invocation.status == "verified":
             assert callback_headers()["Aion-Usage-Attribution"]
-            assert "cookie" not in request.headers
+            assert set(request.cookies) <= {"__Host-palette", "__Host-settings"}
+        if path.startswith("dashboard/"):
+            if not invocation.is_authenticated_user:
+                return Response(status_code=403)
+            if path == "dashboard/style.css":
+                return Response("body {color: rgb(12, 34, 56)}", media_type="text/css")
+            if path == "dashboard/submit":
+                if not invocation.workspace_membership_verified:
+                    return Response(status_code=403)
+                return Response(status_code=303, headers={"Location": "./saved"})
+            if path == "dashboard/saved":
+                return Response("Saved", media_type="text/plain")
+            if path == "dashboard/data":
+                return JSONResponse([self.index, invocation.workspace_membership_verified, request.cookies])
+            page = Response("""<!doctype html><title>Weekly support report</title>
+                <link rel="stylesheet" href="style.css"><h1>Weekly support report</h1>
+                <form method="post" action="submit"><button>Save</button></form>
+                <script>fetch("data").then(r => r.json()).then(([version, member, cookies]) => {
+                    document.title = [version, member, cookies["__Host-palette"], cookies["__Host-settings"]].join(",");
+                })</script>""", media_type="text/html")
+            page.set_cookie("__Host-palette", "blue", secure=True)
+            page.set_cookie("__Host-settings", "compact", secure=True, httponly=True)
+            page.set_cookie("site", "ignored", domain="aionapp.ai", secure=True)
+            return page
+        if path == "signed-in" and not invocation.is_authenticated_user:
+            return Response(status_code=403)
         if path == "protected" and not invocation.workspace_membership_verified:
             return Response(status_code=403)
         if path == "upload":
@@ -137,6 +162,70 @@ async def run(directory):
             await exercise(directory, config, http, agents)
 
 
+async def exercise_apps(directory, config, http, settings, client):
+    """Route hosted aliases to synthetic SDK listeners without external DNS."""
+    (directory / "hosted").touch()
+    resolver = runtime.RuntimePublicUrls("support")
+    with patch.object(runtime, "api_settings", settings), patch.object(runtime, "AionGqlContextClient", client):
+        bind_public_urls(resolver)
+        try:
+            stable = await public_url("/dashboard/?view=weekly", mode="proxy")
+            pin = await AionRuntimeContext().public_url("/dashboard/", mode="proxy", target="version")
+        finally:
+            unbind_public_urls(resolver)
+            await resolver.close()
+    assert urlsplit(stable).hostname != urlsplit(pin).hostname
+    assert all(urlsplit(link).hostname.startswith("app-") for link in (stable, pin))
+    local = f"http://127.0.0.1:{config['port']}"
+    portal = {"Origin": "https://app.example"}
+
+    async def login(url):
+        host = urlsplit(url).netloc
+        start = await http.get(local + "/agents/support/dashboard/", headers={
+            "host": host, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document",
+        })
+        assert start.status_code == 303
+        request = start.headers["location"].split("/")[-1]
+        grant = await http.post(local + "/agent-app/authorize", content=request + ":" + "a" * 64,
+                                headers={**portal, "host": "api.example", "authorization": "Bearer " + config["member"]})
+        assert grant.status_code == 200 and grant.json()["host"] == host
+        ticket = {"grant": grant.json()["grant"]}
+        headers = {**portal, "host": host, "cookie": start.headers["set-cookie"].split(";")[0]}
+        enter = await http.post(local + "/.aion/enter", data=ticket, headers=headers)
+        assert enter.status_code == 303
+        assert (await http.post(local + "/.aion/enter", data=ticket, headers=headers)).status_code == 403
+        session, = [v.split(";")[0] for v in enter.headers.get_list("set-cookie") if v.startswith("__Host-aion-session=")]
+        return {"host": host, "cookie": session, "origin": "https://" + host}
+
+    try:
+        alias, version = await login(stable), await login(pin)
+        root = local + "/agents/support/dashboard/"
+        assert (await http.get(root, headers={**alias, "host": version["host"]})).status_code == 401
+        for choice in (0, 1, 0):
+            (directory / "stable").write_text(str(choice))
+            assert (await http.get(root + "data", headers=alias)).json()[:2] == [choice, True]
+            assert (await http.get(root + "data", headers=version)).json()[:2] == [0, True]
+        page = await http.get(root, headers=alias)
+        assert page.status_code == 200 and len(page.headers.get_list("set-cookie")) == 2
+        assert (await http.post(root + "submit", headers=alias)).status_code == 303
+        (directory / "revoked").touch()
+        assert (await http.get(root + "data", headers=alias)).json()[:2] == [0, False]
+        assert (await http.post(root + "submit", headers=alias)).status_code == 403
+        (directory / "revoked").unlink()
+        assert (await http.post(local + "/agent-app/revoke", content="a" * 64,
+                                headers={**portal, "host": "api.example"})).status_code == 204
+        assert (await http.post(root + "submit", headers=alias)).status_code == 401
+        if (directory / "browser").exists():
+            (directory / "links").write_text(json.dumps([stable, pin]))
+            async with asyncio.timeout(90):
+                while not (directory / "browser-done").exists():
+                    await asyncio.sleep(0.1)
+    finally:
+        (directory / "hosted").unlink()
+        (directory / "stable").write_text("0")
+    print("Hosted app checks passed", flush=True)
+
+
 async def exercise(directory, config, http, agents):
     control = f"http://localhost:{config['port']}"
     proxy = f"http://127.0.0.1:{config['port']}"
@@ -171,6 +260,12 @@ async def exercise(directory, config, http, agents):
         try:
             stable = await AionRuntimeContext().public_url(path)
             pin = await public_url(path, target="version")
+            for target in ("deployment", "version"):
+                try:
+                    await public_url(path, mode="proxy", target=target)
+                    raise AssertionError("Unexpected browser app origin for a remote runtime")
+                except PublicUrlUnavailableError:
+                    pass
             direct = await public_url("catalog", target="version", mode="direct")
             try:
                 await public_url(path, mode="direct")
@@ -188,22 +283,41 @@ async def exercise(directory, config, http, agents):
     assert (await http.get(direct.replace("catalog", "protected"))).status_code == 403
     preview = stable.replace("https://app.example", proxy)
     fixed = pin.replace("https://app.example", proxy)
-    raw = preview.split("/reports/")[0].replace("/preview/", "/")
+    # Raw HTTP clients have their own API route. SDK browser links never use it.
+    base = f"{proxy}/deployments/{config['deployment']}"
+    suffix = "/http/agents/support/reports/a%20b?part=1&part=2"
+    served = base + suffix
+    served_pin = f"{base}/versions/{config['versions'][0]}" + suffix
+    assert served.endswith("/agents/support/reports/a%20b?part=1&part=2")
+    raw = served.split("/reports/")[0]
     assert (await http.get(raw + "/catalog")).json() == [0, "verified", False, "ExternalAnonymous"]
     assert (await http.get(raw + "/protected", headers=member)).status_code == 403
     for choice in (0, 1, 0, -1, 0):
         (directory / "stable").write_text(str(choice))
         selected = await http.get(preview, headers=member)
+        content = await http.get(served)
         if choice == -1:
-            assert selected.status_code == 404
+            assert selected.status_code == content.status_code == 404
         else:
             assert selected.json() == [choice, "verified", True, "AionUser"]
+            assert content.json() == [choice, "verified", False, "ExternalAnonymous"]
         assert (await http.get(fixed, headers=member)).json() == [0, "verified", True, "AionUser"]
+        assert (await http.get(served_pin, headers=member)).json() == [0, "verified", False, "AionUser"]
+    root = preview.split("/reports/")[0]
+    assert (await http.get(root + "/protected", headers=member)).status_code == 200
+    assert (await http.get(raw + "/signed-in", headers=member)).status_code == 200
+    assert (await http.get(raw + "/signed-in")).status_code == 403
     reads = agents[0].reads
     (directory / "revoked").touch()
-    assert (await http.get(preview, headers=member)).status_code == 403
-    (directory / "revoked").unlink()
+    assert (await http.get(root + "/signed-in")).status_code == 401
     assert agents[0].reads == reads
+    for link in (root, fixed.split("/reports/")[0]):
+        assert (await http.get(link + "/signed-in", headers=member)).json() == [0, "verified", False, "AionUser"]
+        assert (await http.get(link + "/protected", headers=member)).status_code == 403
+    assert agents[0].reads == reads + 4
+    (directory / "revoked").unlink()
+    assert (await http.get(root + "/protected", headers=member)).status_code == 200
+    reads = agents[0].reads
     for status in (404, 410, 503):
         response = await http.get(raw + "/" + str(status))
         assert response.status_code == status and response.text == "unavailable"
@@ -217,6 +331,7 @@ async def exercise(directory, config, http, agents):
         yield b"\xfflast"
 
     assert (await http.post(raw + "/upload", content=upload())).content == b"\x00first\xfflast"
+    await exercise_apps(directory, config, http, settings, client)
     await measure("Idle")
     async with http.stream("GET", raw + "/events") as first, http.stream("GET", raw + "/events") as second:
         streams = [first.aiter_lines(), second.aiter_lines()]

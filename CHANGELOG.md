@@ -6,12 +6,15 @@
 
 * **server:** skip migrations for current SDK and LangGraph schemas on startup and during `aion db migrate`
 
-* **core:** build authenticated previews or direct agent links with `public_url` and `AionRuntimeContext.public_url`
-* **core:** discover runtime preview and direct bases with `AionGqlClient.get_runtime_public_urls()`
+* **core:** build preview, signed-in interactive proxy and direct agent links with `public_url` and `AionRuntimeContext.public_url`
+* **core:** discover runtime preview, interactive proxy and direct bases with `AionGqlClient.get_runtime_public_urls()`
 * **server:** stream uploads through the local multi-agent proxy
 * **server:** inspect optional verified HTTP callers with `get_http_invocation(request)` and forward their usage on callbacks
+* **server:** distinguish signed-in Aion users from workspace members on previews and interactive proxy links
 
 ### Bug Fixes
+
+* **proxy:** preserve separate `Set-Cookie` headers on custom routes behind the multi-agent proxy
 
 * **core:** drop explicit HTTP baggage on managed model and MCP callbacks while preserving the current stage carrier
 

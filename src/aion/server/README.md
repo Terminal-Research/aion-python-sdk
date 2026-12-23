@@ -25,8 +25,9 @@ and pass the request. A verified caller can be anonymous. Require
 `workspace_membership_verified` for a member of the deployment's workspace.
 Previews and interactive proxy links require sign-in. Both carry a signed
 membership result on each request. Use the first SDK release after 0.2.3
-with the browser invocation contract (v2) for these checks. Programmatic
-requests can identify a user but do not verify membership. The signed HTTP
+with the browser invocation contract (v2) for these checks. Rebuild and
+redeploy the agent with that SDK before sharing a browser link.
+Programmatic requests can identify a user but do not verify membership. The signed HTTP
 credential binds the method, decoded path, raw query, agent and usage carrier.
 Unverified forwarding cannot start SDK callbacks. Direct application credentials
 remain available to the handler. A router with a path the server
