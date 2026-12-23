@@ -87,6 +87,12 @@ class UpstreamStreamingResponse(StreamingResponse):
             status_code=upstream_response.status_code,
             headers=headers,
         )
+        # A cookie expiry may contain a comma. Preserve separate setters
+        # through the local proxy, including on redirects.
+        if "set-cookie" in headers:
+            del self.headers["set-cookie"]
+            for cookie in upstream_response.headers.get_list("set-cookie"):
+                self.headers.append("set-cookie", cookie)
 
     async def _relay_upstream(self) -> AsyncIterator[bytes]:
         """Yield upstream body bytes, ending the body on a transport failure.

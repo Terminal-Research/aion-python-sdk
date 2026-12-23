@@ -532,3 +532,21 @@ async def test_client_disconnect_during_upload_stops_forwarding() -> None:
     handler = _make_handler(lambda _: pytest.fail("The upload did not finish"))
     with pytest.raises(ClientDisconnect):
         await handler.forward_request(AGENT_ID, "", Request(_make_request().scope, receive))
+
+
+async def test_cookie_setters_stay_separate_and_do_not_follow_the_next_user() -> None:
+    cookies = ["__Host-one=a; Secure; Path=/", "__Host-two=b; Secure; Path=/"]
+    seen = []
+
+    async def agent(request):
+        seen.append(request.headers.get("cookie"))
+        return httpx.Response(303, headers=[("set-cookie", value) for value in cookies])
+
+    handler = _make_handler(agent)
+    async with handler.http_client:
+        first = _make_request(extra_headers=[(b"cookie", b"__Host-one=a")])
+        for request in [first, _make_request()]:
+            response = await handler.forward_request(AGENT_ID, "report", request)
+            assert response.headers.getlist("set-cookie") == cookies
+            await response._upstream_response.aclose()
+    assert seen == ["__Host-one=a", None]
