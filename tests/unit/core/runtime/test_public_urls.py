@@ -55,7 +55,9 @@ async def test_registration_failure_and_missing_stable_retry_without_fallback(re
     assert (await public_url("a", mode="direct")).startswith("https://stable.example/")
 
 
-@pytest.mark.parametrize(("prefix", "portal"), [("", "app.aion.to"), ("stg-", "app-staging.aion.to")])
+@pytest.mark.parametrize(
+    ("prefix", "portal"), [("", "app.aion.to"), ("staging-", "app-staging.aion.to")]
+)
 async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resolver, monkeypatch, prefix, portal):
     now = 0
     monkeypatch.setattr(server, "monotonic", lambda: now)
