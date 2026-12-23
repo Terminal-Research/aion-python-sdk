@@ -55,7 +55,7 @@ async def _report(request):
         except AionAuthenticationError:
             carrier = "blocked"
         yield json.dumps([evidence.status, caller.principal.type if caller else None,
-                          evidence.workspace_membership_verified, carrier])
+                          evidence.is_authenticated_user, evidence.workspace_membership_verified, carrier])
 
     return StreamingResponse(stream())
 
@@ -83,12 +83,17 @@ async def test_scala_http_callers_remain_distinct_through_stream_completion(cloc
     async with _client(checker) as client:
         responses = await asyncio.gather(*(
             client.get(PATH, headers=_headers(name))
-            for name in ("preview", "account", "guest", "client", "anonymous")
+            for name in ("preview", "nonmember", "account", "guest", "client", "anonymous")
         ), client.get(PATH, headers={"Authorization": "Bearer private-application-token"}))
     assert [r.json() for r in responses] == [
-        ["verified", kind, i == 0, VECTORS["usage"]]
-        for i, kind in enumerate(("AionUser", "AionUser", "AnonymousSession", "AionAgentIdentity", "ExternalAnonymous"))
-    ] + [["absent", None, False, None]]
+        ["verified", "AionUser", True, True, VECTORS["usage"]],
+        ["verified", "AionUser", True, False, VECTORS["usage"]],
+        ["verified", "AionUser", True, False, VECTORS["usage"]],
+        ["verified", "AnonymousSession", False, False, VECTORS["usage"]],
+        ["verified", "AionAgentIdentity", False, False, VECTORS["usage"]],
+        ["verified", "ExternalAnonymous", False, False, VECTORS["usage"]],
+        ["absent", None, False, False, None],
+    ]
     assert USAGE not in callback_headers()
     with pytest.raises(InvalidTokenError):
         await checker.verify(VECTORS["preview"])
@@ -124,8 +129,53 @@ async def test_unverified_requests_still_reach_public_handlers_without_callback_
     async with _client(checker, agent="other" if change == "agent" else "support",
                        version="other" if change == "version" else VECTORS["version_id"]) as client:
         response = await client.request("POST" if change == "method" else "GET", path, headers=headers)
-    assert response.json() == ["unavailable" if plane.failing else "invalid", None, False, "blocked"]
+    assert response.json() == ["unavailable" if plane.failing else "invalid", None, False, False, "blocked"]
     assert USAGE not in callback_headers()
+
+
+@pytest.mark.parametrize(("name", "updates"), [
+    ("app", None),
+    ("app", {"workspace_member": "false"}),
+    ("app", {"contract_version": 1}),
+    ("client", {"route": "app", "contract_version": 2, "workspace_member": True}),
+    ("preview", None),
+    ("preview", {"workspace_member": None}),
+    ("preview", {"workspace_member": "false"}),
+    ("preview", {"workspace_member": 1}),
+    ("preview", {"contract_version": 1}),
+    ("account", {"workspace_member": True}),
+    ("client", {"route": "preview", "contract_version": 2, "workspace_member": True}),
+])
+async def test_inconsistent_verified_claims_grant_neither_identity_nor_membership(clock, monkeypatch, name, updates):
+    checker = _checker()
+    await checker.load()
+    claims = await checker._http_claims(VECTORS[name])
+    if updates is None:
+        del claims["workspace_member"]
+    else:
+        claims.update(updates)
+
+    async def verified_claims(_):
+        return claims
+
+    monkeypatch.setattr(checker, "_http_claims", verified_claims)
+    async with _client(checker) as client:
+        response = await client.get(PATH, headers=_headers(name))
+    assert response.json() == ["invalid", None, False, False, "blocked"]
+
+
+async def test_app_assets_and_forms_bind_the_method_and_current_membership(clock):
+    checker = _checker()
+    await checker.load()
+    async with _client(checker) as client:
+        asset = await client.get(PATH, headers=_headers("app"))
+        form = await client.post(PATH, headers=_headers("form"))
+        wrong = await client.get(PATH, headers=_headers("form"))
+        direct = await client.post(PATH)
+    assert asset.json() == ["verified", "AionUser", True, False, VECTORS["usage"]]
+    assert form.json() == ["verified", "AionUser", True, True, VECTORS["usage"]]
+    assert wrong.json()[0:4] == ["invalid", None, False, False]
+    assert direct.json()[0:4] == ["absent", None, False, False]
 
 
 async def test_a2a_agent_client_is_distinct_from_a_version():

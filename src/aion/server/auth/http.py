@@ -21,6 +21,7 @@ from .verifier import (
 )
 
 _SCOPE_KEY = "aion.http_invocation"
+_BROWSER_CONTRACT_VERSION = 2
 _PRINCIPALS = {
     Assurance.ACCOUNT: "AionUser",
     Assurance.AGENT_CLIENT: "AionAgentIdentity",
@@ -39,13 +40,23 @@ class HttpCaller:
 
 @dataclass(frozen=True)
 class HttpInvocation:
-    """Evidence for one HTTP call. Only a verified preview proves workspace membership."""
+    """Aion's evidence for one request to a custom HTTP route.
+
+    A verified request can be anonymous. Use ``is_authenticated_user`` for
+    account access and ``workspace_membership_verified`` for members of the
+    deployment's workspace. Aion checks membership for previews and interactive proxy links.
+    """
 
     status: Literal["verified", "absent", "invalid", "unavailable"]
     caller: HttpCaller | None = None
     workspace_membership_verified: bool = False
     deployment_id: str | None = None
     version_id: str | None = None
+
+    @property
+    def is_authenticated_user(self) -> bool:
+        """Whether Aion verified a signed-in user account for this request."""
+        return self.status == "verified" and self.caller is not None and self.caller.assurance is Assurance.ACCOUNT
 
 
 def get_http_invocation(request: Request) -> HttpInvocation:
@@ -79,17 +90,24 @@ async def _check(request: Request, verifier: TokenVerifier, agent_key: str | Non
     claims = await verifier._http_claims(tokens[0])
     principal = Principal.from_subject(claims["sub"])
     assurance = Assurance(claims["assurance"])
-    preview = claims.get("route") == "preview"
+    # Only browser routes carry an explicit membership result.
+    member = claims.get("workspace_member")
+    route = claims.get("route")
+    if route in ("preview", "app"):
+        if (claims["contract_version"] != _BROWSER_CONTRACT_VERSION or not isinstance(member, bool)
+                or (route == "preview" and request.method != "GET") or assurance is not Assurance.ACCOUNT):
+            return HttpInvocation("invalid"), None
+    elif (route != "programmatic" or claims["contract_version"] != CONTRACT_VERSION
+          or "workspace_member" in claims):
+        return HttpInvocation("invalid"), None
     deployment = canonical_uuid(claims.get("deployment_id"))
     version = canonical_uuid(claims.get("version_id"))
     binding = b"\n".join((request.method.encode(), request.scope["path"].encode(), request.scope["query_string"]))
     if (
-        claims["token_use"] != "http_invocation" or claims["contract_version"] != CONTRACT_VERSION
+        claims["token_use"] != "http_invocation"
         or claims["iat"] != claims["nbf"] or claims["exp"] - claims["iat"] != 300
         or not deployment or not version or deployment_id() not in (None, deployment)
         or version_id not in (None, version) or claims.get("agent_key") != agent_key
-        or claims.get("route") not in ("preview", "programmatic")
-        or preview and (request.method != "GET" or assurance is not Assurance.ACCOUNT)
         or _PRINCIPALS.get(assurance) != principal.type
         or (principal.id != "external-anonymous" if assurance is Assurance.UNATTRIBUTED
             else canonical_uuid(principal.id) is None)
@@ -97,7 +115,10 @@ async def _check(request: Request, verifier: TokenVerifier, agent_key: str | Non
         or claims.get("usage_sha256") != sha256(carriers[0].encode()).hexdigest()
     ):
         return HttpInvocation("invalid"), None
-    return HttpInvocation("verified", HttpCaller(principal, assurance), preview, deployment, version), carriers[0]
+    invocation = HttpInvocation("verified", HttpCaller(principal, assurance),
+                                workspace_membership_verified=member is True,
+                                deployment_id=deployment, version_id=version)
+    return invocation, carriers[0]
 
 
 @asynccontextmanager
