@@ -213,8 +213,10 @@ RUNTIME_PUBLIC_URLS_GQL = """
 query RuntimePublicUrls {
   runtimePublicUrls {
     deploymentPreviewUrl
+    deploymentProxyUrl
     deploymentDirectUrl
     versionPreviewUrl
+    versionProxyUrl
     versionDirectUrl
   }
 }

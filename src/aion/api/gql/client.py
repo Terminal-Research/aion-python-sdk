@@ -398,8 +398,9 @@ class AionGqlClient:
         """Look up the public bases for the authenticated Version.
 
         Returns:
-            The registered runtime's preview and direct bases, or None before
-            registration. Each Stable base can be independently unavailable.
+            The runtime's preview, interactive proxy and direct bases, or None
+            before registration. Stable addresses and proxy addresses
+            can be unavailable.
 
         Raises:
             AionAuthenticationError: The Version token is unavailable.

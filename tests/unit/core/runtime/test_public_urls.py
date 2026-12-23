@@ -16,6 +16,8 @@ from aion.server.core.app import public_urls as server
 
 def _bases(stable="https://app.example/preview/d/http", alias="https://stable.example"):
     return SimpleNamespace(deployment_preview_url=stable, deployment_direct_url=alias,
+                           deployment_proxy_url="https://app-stable.example" if stable else None,
+                           version_proxy_url="https://app-pin.example",
                            version_preview_url="https://app.example/preview/d/v/http",
                            version_direct_url="https://server.example/team/")
 
@@ -39,11 +41,31 @@ async def test_concurrent_calls_on_both_surfaces_and_exact_encoded_paths(resolve
     suffix = "/agents/sales%20%26%20support/reports/a%20b/%C3%A9.pdf/?part=1&part=2#page=4"
     urls = await asyncio.gather(
         public_url(path), AionRuntimeContext().public_url(path, target="version"),
+        public_url(path, mode="proxy"), AionRuntimeContext().public_url(path, mode="proxy", target="version"),
         public_url(path, mode="direct"), public_url(path, target="version", mode="direct"))
     assert urls == [base + suffix for base in (
         "https://app.example/preview/d/http", "https://app.example/preview/d/v/http",
+        "https://app-stable.example", "https://app-pin.example",
         "https://stable.example", "https://server.example/team")]
     resolver.assert_awaited_once()
+
+
+async def test_proxy_waits_for_stable_but_the_version_link_works_before_promotion(resolver):
+    resolver.side_effect = [_bases(None, None), _bases(None, None), _bases(alias=None)]
+    assert (await public_url("report", target="version", mode="proxy")).startswith("https://app-pin.example/")
+    with pytest.raises(PublicUrlUnavailableError, match="deployment proxy"):
+        await public_url("report", mode="proxy")
+    assert (await public_url("report", mode="proxy")).startswith("https://app-stable.example/")
+
+
+async def test_disabled_proxy_does_not_substitute_a_preview_or_direct_url(resolver):
+    unavailable = _bases()
+    unavailable.version_proxy_url = unavailable.deployment_proxy_url = None
+    resolver.return_value = unavailable
+    for target in ("deployment", "version"):
+        with pytest.raises(PublicUrlUnavailableError, match=f"{target} proxy"):
+            await public_url("report", mode="proxy", target=target)
+    assert (await public_url("report")).startswith("https://app.example/preview/")
 
 
 async def test_registration_failure_and_missing_stable_retry_without_fallback(resolver):
@@ -62,6 +84,8 @@ async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resol
     now = 0
     monkeypatch.setattr(server, "monotonic", lambda: now)
     preview = f"https://{portal}/preview/deployments/d"
+    app = f"https://{prefix}app-{'a' * 25}.aionapp.ai"
+    pinned = f"https://{prefix}app-{'a' * 25}-{'b' * 25}.aionapp.ai"
     suffix = "/agents/sales%20%26%20support/report"
     context = AionRuntimeContext()
 
@@ -69,6 +93,8 @@ async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resol
         return SimpleNamespace(
             deployment_preview_url=f"{preview}/http",
             version_preview_url=f"{preview}/versions/v/http",
+            deployment_proxy_url=app,
+            version_proxy_url=pinned,
             deployment_direct_url=f"https://{stable_host}",
             version_direct_url=f"https://{pin_host}",
         )
@@ -92,12 +118,16 @@ async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resol
             context.public_url("report", target="version", mode="direct"),
             public_url("report"),
             context.public_url("report", target="version"),
+            context.public_url("report", mode="proxy"),
+            public_url("report", mode="proxy", target="version"),
         )
         assert urls == [
             f"https://{stable}{suffix}",
             f"https://{pin}{suffix}",
             f"{preview}/http{suffix}",
             f"{preview}/versions/v/http{suffix}",
+            app + suffix,
+            pinned + suffix,
         ]
     assert resolver.await_count == 3
 

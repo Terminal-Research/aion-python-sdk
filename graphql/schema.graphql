@@ -408,14 +408,18 @@ Removing only `default: []` from `page_scopes` returns this issue.
   installableSkillRelease("Stable skill ID." skillId: ID!, "Immutable release belonging to this skill." releaseId: ID!, "Signed usage attribution from the active Aion request, if available." usageAttribution: String): SkillReleaseGQL @auth(subjectTypes: [User, Version, AgentIdentityClient])
 }
 
-"Preview and direct bases for the authenticated runtime."
+"Preview, HTTP proxy and direct bases for this runtime."
 type RuntimePublicUrls {
   "Product preview following Stable, when available."
   deploymentPreviewUrl: String
+  "Signed-in browser app on the hosted Stable origin."
+  deploymentProxyUrl: String
   "Published Stable server alias, when available."
   deploymentDirectUrl: String
   "Product preview pinned to the requesting Version."
   versionPreviewUrl: String!
+  "Signed-in browser app pinned to this hosted Version."
+  versionProxyUrl: String
   "Registered server base for the requesting Version."
   versionDirectUrl: String!
 }

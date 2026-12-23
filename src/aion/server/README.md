@@ -20,8 +20,13 @@ Custom HTTP endpoints are added through `AppRegistry`: the agent module
 registers its own FastAPI routers before the server starts, and the factory
 mounts them on the application it builds. Those routes are the application's:
 they choose access policy. Import `get_http_invocation` from `aion.server.auth`
-and pass the request. Only `status == "verified"` supplies a caller. Require
-`workspace_membership_verified` for member-only reports. The signed HTTP
+and pass the request. A verified caller can be anonymous. Require
+`is_authenticated_user` for any signed-in Aion user or
+`workspace_membership_verified` for a member of the deployment's workspace.
+Previews and interactive proxy links require sign-in. Both carry a signed
+membership result on each request. Use the first SDK release after 0.2.3
+with the browser invocation contract (v2) for these checks. Programmatic
+requests can identify a user but do not verify membership. The signed HTTP
 credential binds the method, decoded path, raw query, agent and usage carrier.
 Unverified forwarding cannot start SDK callbacks. Direct application credentials
 remain available to the handler. A router with a path the server
@@ -939,7 +944,8 @@ so clients can detect a truncated download.
 
 The lifespan of each agent process binds its own agent key for
 `aion.core.runtime.public_url`. A first call lazily requests addresses
-with Version credentials. Concurrent callers share discovery. Available
-bases expire after one minute. A missing Stable base is retried at the
-next request for that base. Local servers can start without credentials.
+with Version credentials. Concurrent callers share one lookup for the
+preview, interactive proxy and direct addresses. Available bases expire after
+one minute. A missing address is retried on the next request for that
+address. Local servers can start without credentials.
 Shutdown clears the binding and cancels pending discovery.

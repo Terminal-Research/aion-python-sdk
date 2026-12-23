@@ -307,7 +307,9 @@ response, the exception retains the original HTTP response, its headers and its 
 
 `await client.get_runtime_public_urls()` uses the current Version credential
 for the argument-free `RuntimePublicUrls` operation. A registered runtime has
-`version_preview_url` and `version_direct_url`. The two Stable fields,
-`deployment_preview_url` and `deployment_direct_url`, are independently
-optional. The operation returns `None` while the Version has no usable runtime
+`version_preview_url` and `version_direct_url`, plus `version_proxy_url` when
+the runtime has a hosted app origin. The corresponding Stable fields are
+`deployment_preview_url`, `deployment_direct_url` and `deployment_proxy_url`.
+Remote deployments support previews and pinned direct links. The
+operation returns `None` while the Version has no usable runtime
 and raises on API errors. No request attribution accompanies discovery.

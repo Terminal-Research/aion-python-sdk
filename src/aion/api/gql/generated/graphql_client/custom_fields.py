@@ -258,12 +258,16 @@ class FileUploadRetryFields(GraphQLField):
 
 
 class RuntimePublicUrlsFields(GraphQLField):
-    """Preview and direct bases for the authenticated runtime."""
+    """Preview, HTTP proxy and direct bases for this runtime."""
 
     deployment_preview_url = GraphQLLeafField(
         "deploymentPreviewUrl", RuntimePublicUrlsGraphQLField
     )
     "Product preview following Stable, when available."
+    deployment_proxy_url = GraphQLLeafField(
+        "deploymentProxyUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Signed-in browser app on the hosted Stable origin."
     deployment_direct_url = GraphQLLeafField(
         "deploymentDirectUrl", RuntimePublicUrlsGraphQLField
     )
@@ -272,6 +276,10 @@ class RuntimePublicUrlsFields(GraphQLField):
         "versionPreviewUrl", RuntimePublicUrlsGraphQLField
     )
     "Product preview pinned to the requesting Version."
+    version_proxy_url = GraphQLLeafField(
+        "versionProxyUrl", RuntimePublicUrlsGraphQLField
+    )
+    "Signed-in browser app pinned to this hosted Version."
     version_direct_url = GraphQLLeafField(
         "versionDirectUrl", RuntimePublicUrlsGraphQLField
     )

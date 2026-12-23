@@ -24,7 +24,10 @@ async def test_version_lookup_isolated_from_the_invocation_and_renews_tokens(sta
             body = json.loads(request.content)
             assert body["operationName"] == "RuntimePublicUrls"
             assert not body["variables"]
+            assert "deploymentProxyUrl" in body["query"] and "versionProxyUrl" in body["query"]
             data = {"deploymentPreviewUrl": stable, "deploymentDirectUrl": alias,
+                    "deploymentProxyUrl": "https://app-stable.example" if stable else None,
+                    "versionProxyUrl": f"https://app-stable-{identity}.example",
                     "versionPreviewUrl": f"https://app.example/{identity}",
                     "versionDirectUrl": f"https://{identity}.example/team"}
             if len(calls) == 3:
@@ -42,6 +45,8 @@ async def test_version_lookup_isolated_from_the_invocation_and_renews_tokens(sta
                 urls = await sdk.get_runtime_public_urls()
                 assert urls.deployment_preview_url == stable
                 assert urls.deployment_direct_url == alias
+                assert urls.deployment_proxy_url == ("https://app-stable.example" if stable else None)
+                assert urls.version_proxy_url == f"https://app-stable-{identity}.example"
                 assert urls.version_direct_url == f"https://{identity}.example/team"
                 assert await sdk.get_runtime_public_urls() is None
                 with pytest.raises(GraphQLClientGraphQLMultiError):

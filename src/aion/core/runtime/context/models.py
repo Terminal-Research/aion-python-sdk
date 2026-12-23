@@ -195,7 +195,9 @@ class AionRuntimeContext:
         Args:
             path: Application path, optionally including a query and fragment.
             target: "deployment" follows Stable. "version" pins this runtime.
-            mode: "preview" opens Aion. "direct" addresses the agent server.
+            mode: "preview" opens the viewer. "proxy" serves a hosted app on
+                its own origin. Both require Aion sign-in. "direct" bypasses
+                Aion sign-in and forwarding.
 
         Returns:
             The absolute URL for exactly the requested address.

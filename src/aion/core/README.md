@@ -182,8 +182,9 @@ that response message's `extensions`; acknowledgment headers do not add it.
 
 `from aion.core.runtime import public_url` provides an async helper with
 the same arguments as `AionRuntimeContext.public_url`. Use
-`await public_url("/reports/123")` for a Stable preview. Choose
-`target="version"` for the running Version or `mode="direct"` to bypass
-Aion login and presentation. Supply only the application path, query and
-optional fragment. An unbound runtime or missing selection raises
-`aion.core.exceptions.PublicUrlUnavailableError`.
+`await public_url("/reports/123")` for a signed-in preview. Set
+`mode="proxy"` for an interactive hosted app with Aion sign-in.
+Use `mode="direct"` to bypass Aion sign-in and forwarding. All modes follow Stable by
+default. Set `target="version"` to pin the running Version. Supply only the
+application path, query and optional fragment. An unbound runtime or
+missing selection raises `aion.core.exceptions.PublicUrlUnavailableError`.

@@ -54,7 +54,7 @@ class RuntimePublicUrls:
             self._expires = monotonic() + 60
         base = getattr(self._bases, field)
         if not base:
-            raise PublicUrlUnavailableError(f"{message}. This deployment has no matching Stable address.")
+            raise PublicUrlUnavailableError(f"{message}. Aion has no matching address for this target.")
         return base, self._agent_key
 
     def _finished(self, task: asyncio.Task) -> None:

@@ -122,8 +122,10 @@ query FileUploadOptions(
 query RuntimePublicUrls {
   runtimePublicUrls {
     deploymentPreviewUrl
+    deploymentProxyUrl
     deploymentDirectUrl
     versionPreviewUrl
+    versionProxyUrl
     versionDirectUrl
   }
 }

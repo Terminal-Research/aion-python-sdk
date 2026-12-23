@@ -11,7 +11,7 @@ from aion.core.agent_path import build_agent_path
 from aion.core.exceptions import PublicUrlUnavailableError
 
 Target = Literal["deployment", "version"]
-Mode = Literal["preview", "direct"]
+Mode = Literal["preview", "proxy", "direct"]
 Resolver = Callable[[Target, Mode], Awaitable[tuple[str, str]]]
 
 # The SDK runs each agent in its own process. Lifespan and requests run
@@ -56,7 +56,9 @@ async def public_url(path: str, *, target: Target = "deployment", mode: Mode = "
     Args:
         path: Application path, optionally including a query and fragment.
         target: "deployment" follows Stable. "version" pins this runtime.
-        mode: "preview" opens Aion for a member. "direct" goes to the agent.
+        mode: "preview" opens the Aion file viewer. "proxy" serves a hosted
+            app on its own origin. Both require Aion sign-in. "direct"
+            bypasses Aion sign-in and forwarding.
 
     Returns:
         An absolute URL including this agent's mount. The URL grants no access.
@@ -66,8 +68,10 @@ async def public_url(path: str, *, target: Target = "deployment", mode: Mode = "
             the selected address is unavailable.
         ValueError: The path, target or mode is invalid.
     """
-    if target not in ("deployment", "version") or mode not in ("preview", "direct"):
-        raise ValueError("Expected deployment or version and preview or direct")
+    if target not in ("deployment", "version"):
+        raise ValueError("Expected target 'deployment' or 'version'")
+    if mode not in ("preview", "proxy", "direct"):
+        raise ValueError("Expected mode 'preview', 'proxy' or 'direct'")
     relative, query, fragment = _validate_path(path)
     if _resolver is None:
         raise PublicUrlUnavailableError(f"Start an Aion agent server to build a {target} {mode} link.")

@@ -16,8 +16,10 @@ class RuntimePublicUrls(BaseModel):
 
 class RuntimePublicUrlsRuntimePublicUrls(BaseModel):
     deployment_preview_url: Optional[str] = Field(alias="deploymentPreviewUrl")
+    deployment_proxy_url: Optional[str] = Field(alias="deploymentProxyUrl")
     deployment_direct_url: Optional[str] = Field(alias="deploymentDirectUrl")
     version_preview_url: str = Field(alias="versionPreviewUrl")
+    version_proxy_url: Optional[str] = Field(alias="versionProxyUrl")
     version_direct_url: str = Field(alias="versionDirectUrl")
 
 
