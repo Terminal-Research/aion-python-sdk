@@ -55,6 +55,52 @@ async def test_registration_failure_and_missing_stable_retry_without_fallback(re
     assert (await public_url("a", mode="direct")).startswith("https://stable.example/")
 
 
+async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resolver, monkeypatch):
+    now = 0
+    monkeypatch.setattr(server, "monotonic", lambda: now)
+    preview = "https://app.aion.to/preview/deployments/d"
+    suffix = "/agents/sales%20%26%20support/report"
+    context = AionRuntimeContext()
+
+    def discovered(stable_domain, pin_domain):
+        return SimpleNamespace(
+            deployment_preview_url=f"{preview}/http",
+            version_preview_url=f"{preview}/versions/v/http",
+            deployment_direct_url=f"https://agent-stable.{stable_domain}",
+            version_direct_url=f"https://agent-pin.{pin_domain}",
+        )
+
+    resolver.side_effect = [
+        discovered("aion.to", "aion.to"),
+        discovered("aionapp.ai", "aion.to"),
+        discovered("aionapp.ai", "aionapp.ai"),
+        RuntimeError("Discovery unavailable"),
+    ]
+    for now, stable, pin in [
+        (0, "aion.to", "aion.to"),
+        (59, "aion.to", "aion.to"),
+        (60, "aionapp.ai", "aion.to"),
+        (120, "aionapp.ai", "aionapp.ai"),
+    ]:
+        urls = await asyncio.gather(
+            public_url("report", mode="direct"),
+            context.public_url("report", target="version", mode="direct"),
+            public_url("report"),
+            context.public_url("report", target="version"),
+        )
+        assert urls == [
+            f"https://agent-stable.{stable}{suffix}",
+            f"https://agent-pin.{pin}{suffix}",
+            f"{preview}/http{suffix}",
+            f"{preview}/versions/v/http{suffix}",
+        ]
+    assert resolver.await_count == 3
+
+    now = 180
+    with pytest.raises(PublicUrlUnavailableError, match="discovery failed"):
+        await public_url("report", mode="direct")
+
+
 async def test_expiry_identity_change_and_shutdown(resolver, monkeypatch):
     monkeypatch.setattr(server, "monotonic", lambda: 0)
     await public_url("a")
