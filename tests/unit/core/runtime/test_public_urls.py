@@ -55,32 +55,35 @@ async def test_registration_failure_and_missing_stable_retry_without_fallback(re
     assert (await public_url("a", mode="direct")).startswith("https://stable.example/")
 
 
-async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resolver, monkeypatch):
+@pytest.mark.parametrize(("prefix", "portal"), [("", "app.aion.to"), ("stg-", "app-staging.aion.to")])
+async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resolver, monkeypatch, prefix, portal):
     now = 0
     monkeypatch.setattr(server, "monotonic", lambda: now)
-    preview = "https://app.aion.to/preview/deployments/d"
+    preview = f"https://{portal}/preview/deployments/d"
     suffix = "/agents/sales%20%26%20support/report"
     context = AionRuntimeContext()
 
-    def discovered(stable_domain, pin_domain):
+    def discovered(stable_host, pin_host):
         return SimpleNamespace(
             deployment_preview_url=f"{preview}/http",
             version_preview_url=f"{preview}/versions/v/http",
-            deployment_direct_url=f"https://agent-stable.{stable_domain}",
-            version_direct_url=f"https://agent-pin.{pin_domain}",
+            deployment_direct_url=f"https://{stable_host}",
+            version_direct_url=f"https://{pin_host}",
         )
 
+    old_stable, old_pin = "agent-stable.aion.to", "agent-pin.aion.to"
+    new_stable, new_pin = f"{prefix}agent-stable.aionapp.ai", f"{prefix}agent-pin.aionapp.ai"
     resolver.side_effect = [
-        discovered("aion.to", "aion.to"),
-        discovered("aionapp.ai", "aion.to"),
-        discovered("aionapp.ai", "aionapp.ai"),
+        discovered(old_stable, old_pin),
+        discovered(new_stable, old_pin),
+        discovered(new_stable, new_pin),
         RuntimeError("Discovery unavailable"),
     ]
     for now, stable, pin in [
-        (0, "aion.to", "aion.to"),
-        (59, "aion.to", "aion.to"),
-        (60, "aionapp.ai", "aion.to"),
-        (120, "aionapp.ai", "aionapp.ai"),
+        (0, old_stable, old_pin),
+        (59, old_stable, old_pin),
+        (60, new_stable, old_pin),
+        (120, new_stable, new_pin),
     ]:
         urls = await asyncio.gather(
             public_url("report", mode="direct"),
@@ -89,8 +92,8 @@ async def test_domain_move_refreshes_stable_and_pinned_bases_independently(resol
             context.public_url("report", target="version"),
         )
         assert urls == [
-            f"https://agent-stable.{stable}{suffix}",
-            f"https://agent-pin.{pin}{suffix}",
+            f"https://{stable}{suffix}",
+            f"https://{pin}{suffix}",
             f"{preview}/http{suffix}",
             f"{preview}/versions/v/http{suffix}",
         ]
