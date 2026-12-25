@@ -1,16 +1,10 @@
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+from a2a.types import Part
 from aion.langgraph.authoring.invocation.message import Message, User
 from aion.core.constants import EVENT_EXTENSION_URI_V1
 
 from .helpers import make_mock_context, make_mock_event, make_mock_inbox
-
-
-def make_mock_part(text=None, metadata=None):
-    part = Mock()
-    part.text = text
-    part.metadata = metadata if metadata is not None else {}
-    return part
 
 
 def make_message(context=None, thread=None):
@@ -63,7 +57,7 @@ class TestMessageParseId:
 class TestMessageParseText:
     def test_joins_text_parts(self):
         # multiple text parts are joined with newline
-        parts = [make_mock_part(text="Hello"), make_mock_part(text="World")]
+        parts = [Part(text="Hello"), Part(text="World")]
         inbox_msg = Mock()
         inbox_msg.message_id = "m1"
         inbox_msg.parts = parts
@@ -75,21 +69,17 @@ class TestMessageParseText:
         # single text part is returned without extra newlines
         inbox_msg = Mock()
         inbox_msg.message_id = "m1"
-        inbox_msg.parts = [make_mock_part(text="Only one")]
+        inbox_msg.parts = [Part(text="Only one")]
         ctx = make_mock_context(event=None, inbox=make_mock_inbox(message=inbox_msg))
         msg = make_message(context=ctx)
         assert msg.text == "Only one"
 
-    def test_filters_extension_uri_parts(self):
-        # parts carrying EVENT_EXTENSION_URI_V1 metadata are excluded from text
-        normal = make_mock_part(text="real text")
-        ext = make_mock_part(text="extension data", metadata={EVENT_EXTENSION_URI_V1: "some-value"})
-        inbox_msg = Mock()
-        inbox_msg.message_id = "m1"
-        inbox_msg.parts = [normal, ext]
-        ctx = make_mock_context(event=None, inbox=make_mock_inbox(message=inbox_msg))
-        msg = make_message(context=ctx)
-        assert msg.text == "real text"
+    def test_includes_text_with_event_metadata(self):
+        tagged = Part(text="Recorded question")
+        tagged.metadata[EVENT_EXTENSION_URI_V1] = {"schema": "urn:example:text"}
+        inbox = make_mock_inbox(message=Mock(parts=[tagged]))
+        msg = make_message(context=make_mock_context(event=None, inbox=inbox))
+        assert msg.text == "Recorded question"
 
     def test_returns_none_when_no_inbox_message(self):
         # text is None when the inbox carries no message
@@ -97,14 +87,12 @@ class TestMessageParseText:
         msg = make_message(context=ctx)
         assert msg.text is None
 
-    def test_returns_none_when_all_parts_filtered(self):
-        # text is None when all parts are stripped by the extension filter
-        ext = make_mock_part(text="data", metadata={EVENT_EXTENSION_URI_V1: "val"})
-        inbox_msg = Mock()
-        inbox_msg.message_id = "m1"
-        inbox_msg.parts = [ext]
-        ctx = make_mock_context(event=None, inbox=make_mock_inbox(message=inbox_msg))
-        msg = make_message(context=ctx)
+    def test_returns_none_for_event_data_without_text(self):
+        payload = Part()
+        payload.data.struct_value.update({"text": "provider copy"})
+        payload.metadata[EVENT_EXTENSION_URI_V1] = {"schema": "urn:example:payload"}
+        inbox = make_mock_inbox(message=Mock(parts=[payload]))
+        msg = make_message(context=make_mock_context(event=None, inbox=inbox))
         assert msg.text is None
 
     def test_returns_none_when_parts_list_is_empty(self):
@@ -117,9 +105,9 @@ class TestMessageParseText:
         assert msg.text is None
 
     def test_skips_parts_with_no_text(self):
-        # parts with text=None are skipped; remaining parts are joined
-        p1 = make_mock_part(text=None)
-        p2 = make_mock_part(text="actual text")
+        # parts without text are skipped; remaining parts are joined
+        p1 = Part(raw=b"file")
+        p2 = Part(text="actual text")
         inbox_msg = Mock()
         inbox_msg.message_id = "m1"
         inbox_msg.parts = [p1, p2]

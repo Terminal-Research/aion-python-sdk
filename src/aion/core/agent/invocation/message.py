@@ -11,7 +11,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Optional
 
-from aion.core.constants import EVENT_EXTENSION_URI_V1
+from aion.core.a2a.content import text_of
 from aion.core.runtime.context import AionRuntimeContext
 from aion.core.a2a.files import ConversationFile, files_of
 
@@ -64,14 +64,9 @@ class BaseMessage(ABC):
         return None
 
     def _parse_text(self) -> Optional[str]:
-        """Concatenate plain-text parts from inbox message, skipping aion extension parts."""
-        if self.context.inbox.message is None:
-            return None
-        parts = [
-            p.text for p in self.context.inbox.message.parts
-            if p.text and EVENT_EXTENSION_URI_V1 not in p.metadata
-        ]
-        return "\n".join(parts) if parts else None
+        """Join all text parts, including speech transcripts, in message order."""
+        message = self.context.inbox.message
+        return (text_of(message.parts, separator="\n") or None) if message is not None else None
 
     @property
     def files(self) -> list[ConversationFile]:

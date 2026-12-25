@@ -99,8 +99,12 @@ issues every reader a link of their own.
 
 `aion.core.a2a` reads any message, artifact or task the same way:
 `text_of`, `data_of`, `files_of` - its files as `ConversationFile` -
-`conversation_messages(task)` and `answer_text(task)`. For the current
-response, `answer_text` uses this order:
+`conversation_messages(task)` and `answer_text(task)`. Both `text_of` and
+`Message.text` include all text parts in order, including speech transcripts.
+Use the individual parts and their metadata to distinguish a caption from
+a transcript. Data and file parts contribute no text.
+
+For the current response, `answer_text` uses this order:
 
 1. The latest `aion:assistant-answer` artifact, if present. An empty,
    whitespace-only, or file-only answer returns `None` without fallback.

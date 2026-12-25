@@ -28,7 +28,6 @@ from a2a.types import Artifact, Message, Part, Role, Task
 from google.protobuf import json_format
 
 from aion.core.a2a.enums import A2AMetadataKey, ArtifactId, MessageType
-from aion.core.constants.a2a import EVENT_EXTENSION_URI_V1
 
 __all__ = [
     "PartsSource",
@@ -61,8 +60,8 @@ def parts_of(content: PartsSource) -> list[Part]:
 def text_of(content: PartsSource, *, separator: Optional[str] = None) -> str:
     """The text of the text parts, joined.
 
-    A text part that carries the Event extension's markup is the envelope of
-    an event, not what was said, and is left out.
+    Includes every text part in order, including speech transcripts marked
+    with Event metadata. Data and file parts contribute no text.
 
     Args:
         content: A message, an artifact, an ``ArtifactVersion``, or parts.
@@ -78,7 +77,7 @@ def text_of(content: PartsSource, *, separator: Optional[str] = None) -> str:
     return separator.join(
         part.text
         for part in parts_of(content)
-        if part.WhichOneof("content") == "text" and part.text and EVENT_EXTENSION_URI_V1 not in part.metadata
+        if part.WhichOneof("content") == "text" and part.text
     )
 
 

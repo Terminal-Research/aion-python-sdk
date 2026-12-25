@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* **core:** include every text part in `text_of()` and `Message.text`, including speech transcripts with Event metadata
+
 ### Features
 
 * **server:** skip migrations for current SDK and LangGraph schemas on startup and during `aion db migrate`

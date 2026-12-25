@@ -14,7 +14,7 @@ from aion.core.a2a.content import (
     text_of,
 )
 from aion.core.a2a.enums import A2AMetadataKey, ArtifactId, MessageType
-from aion.core.constants.a2a import EVENT_EXTENSION_URI_V1
+from aion.core.constants.a2a import EVENT_EXTENSION_URI_V1, MESSAGING_EXTENSION_URI_V1
 
 
 def message(text: str, role: int = Role.ROLE_USER, message_id: str = "") -> Message:
@@ -50,16 +50,22 @@ def test_the_text_of_a_message_keeps_its_paragraphs_apart() -> None:
     assert text_of(said, separator=" ") == "One Two"
 
 
-def test_text_leaves_out_files_data_and_the_envelope_of_an_event() -> None:
-    envelope = Part(text="event")
-    envelope.metadata[EVENT_EXTENSION_URI_V1] = {"type": "x"}
-    said = Message(
-        message_id="m",
-        role=Role.ROLE_USER,
-        parts=[envelope, Part(text="Hi"), Part(raw=b"bytes", filename="a.bin"), *data_artifact({"n": 1}).parts],
-    )
+def test_text_includes_a_tagged_transcript_but_omits_the_file_and_event_data() -> None:
+    transcript = Part(text="Do I need a permit?")
+    transcript.metadata[EVENT_EXTENSION_URI_V1] = {
+        "schema": f"{MESSAGING_EXTENSION_URI_V1}#TranscriptPartMetadata",
+        "origin": "speech-to-text",
+        "mediaId": "clip",
+    }
+    payload = data_artifact({"text": "provider copy"}).parts[0]
+    payload.metadata[EVENT_EXTENSION_URI_V1] = {"schema": f"{MESSAGING_EXTENSION_URI_V1}#SourceSystemEventPayload"}
+    said = Message(role=Role.ROLE_USER, parts=[
+        Part(text="Question"), transcript, Part(url="https://example.org/clip.ogg"), payload,
+    ])
 
-    assert text_of(said) == "Hi"
+    assert text_of(said) == "Question\nDo I need a permit?"
+    assert text_of(transcript) == "Do I need a permit?"
+    assert text_of(Artifact(parts=[transcript, Part(text=" More")])) == "Do I need a permit? More"
 
 
 def test_data_parts_come_back_as_plain_python() -> None:
