@@ -235,3 +235,23 @@ async def test_snapshot_requires_same_invocation(posts):
         await endpoint.headers.source.headers()
     with turn(None), pytest.raises(AionCapabilityResolutionError):
         await endpoint.headers.source.headers()
+
+
+async def test_runtime_distribution_changes_on_same_executor_and_workspace(posts):
+    from types import SimpleNamespace
+    from aion.api import CapabilitySubjectSource, RuntimeCapabilityReference
+
+    h = Harness()
+    runtime = RuntimeCapabilityReference.primary_mcp(CapabilitySubjectSource.INCOMING_DISTRIBUTION)
+    for distribution in ("one", "two", "one"):
+        with turn() as ctx:
+            ctx = ctx.replace(distribution_extension_payload=SimpleNamespace(distribution=SimpleNamespace(id=distribution)))
+            binding = await h.cache.select(ctx, h.refs, (runtime,), h.manager, BASE, h.load)
+            assert binding.entry.key.references[-1].subject.value == distribution
+    assert len(posts.calls) == 2
+    h.manager._token.organization_id = ID
+    with turn() as ctx:
+        ctx = ctx.replace(distribution_extension_payload=SimpleNamespace(distribution=SimpleNamespace(id="one")))
+        await h.cache.select(ctx, h.refs, (runtime,), h.manager, BASE, h.load)
+    assert len(posts.calls) == 3
+    await h.cache.close()

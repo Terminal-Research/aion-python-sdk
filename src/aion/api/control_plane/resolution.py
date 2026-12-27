@@ -9,7 +9,7 @@ from enum import StrEnum
 import httpx
 
 from aion.api.callback_attribution import callback_headers
-from aion.api.callback_errors import callback_response_hook
+from aion.api.callback_errors import callback_response_hook, raise_callback_error
 from aion.api.http import AionJWTManager, aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER
 from aion.core.exceptions import AionAuthenticationError, AionCapabilityResolutionError
@@ -88,6 +88,14 @@ def _parse(response: httpx.Response, keys: list[str]) -> CapabilityResolutionBat
     if response.status_code in (404, 405):
         raise AionCapabilityResolutionError("This API does not support nearest capability resolution.")
     callback_response_hook(response)
+    if response.status_code == 409:
+        # Discovery returns bare configuration details. The direct MCP
+        # endpoint puts the same details in JSON-RPC error.data.
+        try:
+            details = response.json()
+        except ValueError:
+            details = None
+        raise_callback_error({"error": details})
     response.raise_for_status()
     try:
         data = response.json()

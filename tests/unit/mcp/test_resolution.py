@@ -136,3 +136,21 @@ def test_no_fallback(posts, status):
     with pytest.raises(AionCapabilityResolutionError if status in (404, 405) else httpx.HTTPStatusError):
         resolve_capabilities_sync(["x"], **OPTIONS)
     assert len(posts.calls) == 1
+
+
+def test_missing_daemon_from_bare_resolution_details(posts):
+    from aion.api import AionDaemonIdentityRequired
+
+    posts.status = 409
+    posts.body = {"code": "daemon_identity_required", "resourceType": "Deployment",
+                  "resourceId": ID, "retryable": False}
+    with pytest.raises(AionDaemonIdentityRequired) as exc:
+        resolve_capabilities_sync(["x"], **OPTIONS)
+    assert exc.value.resource_id == ID
+
+
+@pytest.mark.parametrize("size,count", [(0, 0), (1, 1), (50, 1), (51, 2)])
+def test_request_count_per_distinct_key_set(size, count, posts):
+    refs = [Ref.nearest_mcp(key=str(i)) for i in range(size)]
+    aion_runtime_context_mcp_endpoints_sync(None, capability_references=[Ref.global_mcp(), *refs, *refs], **OPTIONS)
+    assert len(posts.calls) == count

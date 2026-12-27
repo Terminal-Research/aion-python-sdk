@@ -26,6 +26,15 @@ def _object(value: str) -> dict:
     return obj
 
 
+def _principal(value):
+    if not isinstance(value, dict) or not isinstance(value.get("principalId"), str) or not value["principalId"]:
+        raise ValueError
+    kind = value["principalType"]
+    if not isinstance(kind, dict) or len(kind) != 1 or not next(iter(kind)) or next(iter(kind.values())) != {}:
+        raise ValueError
+    return next(iter(kind))
+
+
 def _execution(claims: dict, version: str, deployment: str | None, ion: str | None) -> _Execution:
     expected = {"principalId": version, "principalType": {"AionVersion": {}}}
     if (not canonical_uuid(version) or type(claims["version"]) is not int or claims["version"] != 1
@@ -33,19 +42,26 @@ def _execution(claims: dict, version: str, deployment: str | None, ion: str | No
             or any(_object(claims[field]) != expected for field in ("sub", "presenter"))):
         raise ValueError
     context = _object(claims["metered_usage_context"])
-    payer = canonical_uuid(context["payerOrganizationId"])
+    payer = context.get("payerOrganizationId")
     attribution = context["attribution"]
-    if not payer or not isinstance(attribution, dict):
+    if (payer is not None and not canonical_uuid(payer)) or not isinstance(attribution, dict):
+        raise ValueError
+    _principal(attribution["originatorPrincipal"])
+    agent = attribution.get("agentPrincipal")
+    if agent is not None and _principal(agent) != "AionAgentIdentity":
         raise ValueError
     executor = attribution.get("executionPrincipal")
     if deployment is not None:
         root = context["admission"]
-        if (not canonical_uuid(deployment) or claims["http_deployment_id"] != deployment
+        if (not payer or not canonical_uuid(deployment) or claims["http_deployment_id"] != deployment
                 or not isinstance(root, dict) or not canonical_uuid(root["rootId"])
                 or root["organizationId"] != payer or not datetime.fromisoformat(root["admittedAt"]).tzinfo
                 or executor is not None or attribution.get("agentPrincipal") is not None
                 or root.get("agentPrincipal") is not None
-                or root.get("originatorPrincipal") != attribution.get("originatorPrincipal")):
+                or root["originatorPrincipal"] != attribution["originatorPrincipal"]):
+            raise ValueError
+        coverage = root.get("fileCoverage")
+        if coverage is not None and (not isinstance(coverage, dict) or coverage.get("ownerOnly") is not False):
             raise ValueError
         return _Execution("http", deployment)
     if "http_deployment_id" in claims or not isinstance(executor, dict):
@@ -73,6 +89,8 @@ def usage_scope(verifier: TokenVerifier | None, version: str | None, *,
     def decode(token, expected, key):
         signed = jwt.decode(token, key=key.key, algorithms=[ALGORITHM], issuer=verifier.issuer,
                             audience=_AUDIENCE, options={"require": _REQUIRED, "strict_aud": True})
+        if signed["iss"] != verifier.issuer:
+            raise ValueError
         return _Evidence(_execution(signed, expected, deployment, ion), signed["exp"])
 
     async def verify(token: str, expected: str) -> _Evidence:

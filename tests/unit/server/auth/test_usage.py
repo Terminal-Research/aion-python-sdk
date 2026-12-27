@@ -126,3 +126,43 @@ async def test_sync_helpers_share_the_invocation_check_and_fail_closed():
         assert await asyncio.to_thread(request.execution_sync, TOKEN, OWNER) == checked
     with usage_scope(verifier, OWNER.version) as request, pytest.raises(AionAuthenticationError):
         request.execution_sync(TOKEN + "bad", OWNER)
+
+
+async def test_rotated_keys_share_a_refresh_and_failure_never_downgrades():
+    from aion.server.auth.verifier import KeysUnavailableError
+    from tests.unit.support.tokens import Clock
+
+    keys = ControlPlane()
+    verifier = TokenVerifier(keys.key_source(Clock()), issuer=DATA["issuer"])
+    await verifier.load()
+    keys.document = DATA["jwks"]
+
+    async def resolve():
+        with usage_scope(verifier, OWNER.version) as request:
+            return await request.execution(TOKEN, OWNER)
+
+    results = await asyncio.gather(*(resolve() for _ in range(5)))
+    assert keys.requests == 2 and all(result.id == DATA["daemon"]["id"] for result in results)
+    keys.failing = True
+    with usage_scope(verifier, OWNER.version) as request, pytest.raises(KeysUnavailableError):
+        await request.execution(AION_KEY.sign(CLAIMS, typ=USAGE_TYPE), OWNER)
+    await verifier.aclose()
+
+
+async def test_ordinary_usage_can_have_no_payer_but_http_needs_a_covered_root():
+    verifier = TokenVerifier(ControlPlane().key_source(), issuer=DATA["issuer"])
+    claims = dict(CLAIMS)
+    context = json.loads(claims["metered_usage_context"])
+    context["payerOrganizationId"] = None
+    claims["metered_usage_context"] = json.dumps(context)
+    with usage_scope(verifier, OWNER.version) as request:
+        result = await request.execution(AION_KEY.sign(claims, typ=USAGE_TYPE), OWNER)
+        assert result.id == DATA["daemon"]["id"]
+    claims = jwt.decode(DATA["http"]["token"], options={"verify_signature": False})
+    context = json.loads(claims["metered_usage_context"])
+    context["admission"]["fileCoverage"] = {"subjects": [], "ownerOnly": True}
+    claims["metered_usage_context"] = json.dumps(context)
+    with usage_scope(verifier, OWNER.version, deployment=DATA["deployment"]) as request:
+        with pytest.raises(AionAuthenticationError):
+            await request.execution(AION_KEY.sign(claims, typ=USAGE_TYPE), OWNER)
+    await verifier.aclose()

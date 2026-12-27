@@ -23,6 +23,8 @@ def _rejected(status, body, request):
         # InvalidParams responses. A bare session miss proves nothing.
         return ("mcp-session-id" not in request.headers or
                 (code == -32602 and "id" in body and not data))
+    if status == 409 and body.get("code") == "daemon_identity_required":
+        return True
     if status == 403 or reason == "daemon_identity_required" or code == -32003:
         return True
     rpc, _ = request.extensions.get("aion.mcp.rpc", (None, None))
