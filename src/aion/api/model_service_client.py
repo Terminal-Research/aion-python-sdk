@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Mapping, NoReturn
+from uuid import uuid4
 
 import httpx
 from aion.api.control_plane import (
@@ -127,12 +128,22 @@ class AionModelClientConfig:
         """Configure OpenAI with send-time attribution and callback error handling.
 
         Args:
-            http_client: Optional replacement with its own event hooks. Closing
-                the OpenAI client also closes the supplied HTTP client.
+            http_client: Optional replacement with its own attribution and
+                response hooks. For a callable key the SDK adds a request
+                hook scoped to this configuration. Closing the OpenAI client
+                also closes the supplied HTTP client.
         """
         kwargs = self._client_kwargs()
+        provider = self.api_key if callable(self.api_key) else None
+        if provider is not None:
+            # OpenAI stores a callable's result on the shared sync client
+            # before building headers. Another thread can overwrite that key
+            # in between. Resolve the bearer on the sending thread's request
+            # instead, alongside its attribution, without serializing calls.
+            kwargs["api_key"] = (_AION_OPENAI_API_KEY_PLACEHOLDER if http_client is None
+                                 else _custom_client_key(http_client, self.base_url, provider))
         kwargs["http_client"] = http_client if http_client is not None else _aion_model_http_client(
-            None, self.base_url, ModelHttpClient, self._default_usage
+            provider, self.base_url, ModelHttpClient, self._default_usage
         )
         return kwargs
 
@@ -163,20 +174,10 @@ class AionModelClientConfig:
 
     def langchain_openai_kwargs(self) -> dict[str, object]:
         """Configure LangChain with request-scoped credentials and typed Aion callback errors."""
-        kwargs = self._client_kwargs()
-        api_key_provider: ModelApiKeyProvider | None = None
-        if callable(self.api_key):
-            api_key_provider = self.api_key
-            # LangChain/OpenAI validates api_key as a concrete string during
-            # model construction. Aion resolves JWTs per request, so this
-            # placeholder only satisfies construction; the request hook below
-            # replaces Authorization with a fresh bearer token before send.
-            kwargs["api_key"] = _AION_OPENAI_API_KEY_PLACEHOLDER
-        kwargs["http_client"] = _aion_model_http_client(
-            api_key_provider, self.base_url, ModelHttpClient, self._default_usage,
-        )
+        kwargs = self.openai_kwargs()
         kwargs["http_async_client"] = _aion_model_async_http_client(
-            self._async_key if api_key_provider or self.async_api_key else None, self.base_url, AsyncModelHttpClient,
+            self._async_key if callable(self.api_key) or self.async_api_key else None,
+            self.base_url, AsyncModelHttpClient,
             self._default_usage,
         )
         kwargs["max_retries"] = 0
@@ -348,6 +349,25 @@ def aion_openai_config() -> AionModelClientConfig:
         api_key=aion_model_api_key_provider(),
         async_api_key=aion_jwt_api_key,
     )
+
+
+def _custom_client_key(client: httpx.Client, base_url: str, provider: ModelApiKeyProvider) -> str:
+    """Scope a send-time bearer hook to one user of a caller-owned HTTP client."""
+    # Two OpenAI clients can share a pool and origin with different key
+    # providers. A unique placeholder keeps each hook from authenticating
+    # the other's calls or unrelated HTTP requests made through that pool.
+    placeholder = f"{_AION_OPENAI_API_KEY_PLACEHOLDER}-{uuid4().hex}"
+
+    def authorize(request: httpx.Request) -> None:
+        if request.headers.get("Authorization") != f"Bearer {placeholder}":
+            return
+        if _same_origin(request.url, base_url):
+            request.headers["Authorization"] = f"Bearer {provider()}"
+        else:
+            del request.headers["Authorization"]
+
+    client.event_hooks["request"].insert(0, authorize)
+    return placeholder
 
 
 def _aion_model_http_client(

@@ -106,7 +106,11 @@ attach current request attribution, and disable additional SDK retries for the
 call. The client retains its credentials, timeout and lifecycle. The async helper
 accepts `AsyncOpenAI`; build it with `AsyncOpenAI(**aion_openai_config().async_openai_kwargs())`.
 Both configurations install origin-scoped request attribution and callback error handling.
-Supply a custom HTTPX client via `http_client=…` on the kwargs method. It owns its hooks, and closing OpenAI closes that client.
+The synchronous client resolves a callable bearer on the sending request so
+threads can share one model client. A custom HTTPX client passed via
+`http_client=…` supplies its own attribution and response hooks. For a callable
+synchronous key, the SDK installs a bearer hook scoped to that configuration.
+Closing OpenAI closes the supplied client.
 
 Import the helpers and their request and answer types from `aion.api.decisions`:
 

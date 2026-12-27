@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **core:** keep synchronous model credentials paired with their request when threads share a client
+
 * **langgraph:** reject pending nearest tool calls when another turn invalidates their selection
 
 * **core:** discard a nearest MCP selection when a stream reports a missing or denied target

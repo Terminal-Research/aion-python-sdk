@@ -1,6 +1,10 @@
 import asyncio
+import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
+from functools import partial
+from threading import Barrier
 from types import SimpleNamespace
 
 import httpx
@@ -102,7 +106,7 @@ def test_builds_openai_compatible_kwargs(monkeypatch, caplog):
     kwargs.pop("http_client").close()
     assert kwargs == {
         "base_url": "https://api.example.test/v1",
-        "api_key": api_key,
+        "api_key": "aion-runtime-token",
     }
     assert config.litellm_kwargs() == {
         "api_base": "https://api.example.test/v1",
@@ -112,6 +116,76 @@ def test_builds_openai_compatible_kwargs(monkeypatch, caplog):
         },
     }
     assert "without principal attribution" not in caplog.text
+
+
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize("deployment", [False, True])
+def test_shared_sync_client_pairs_each_model_with_its_own_bearer_and_attribution(monkeypatch, custom, deployment):
+    from openai import OpenAI
+    from aion.core.runtime.context import ForwardedAttribution
+
+    current = ContextVar("caller")
+    seen = {}
+    monkeypatch.setattr("aion.api.callback_attribution.get_aion_runtime_context", current.get)
+
+    def token():
+        return "deployment" if deployment else "token-" + current.get().get_callback_attribution().carrier
+
+    def handle(_, request):
+        model = json.loads(request.content)["model"]
+        seen[model] = request.headers["Authorization"], request.headers["Aion-Usage-Attribution"]
+        return httpx.Response(200, json={"id": "answer", "model": model, "choices": []})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", token)
+    hook = partial(model_service_client.aion_model_request_hook, base_url=config.base_url)
+    http = model_service_client.ModelHttpClient(event_hooks={"request": [hook]}) if custom else None
+    with OpenAI(**config.openai_kwargs(http_client=http), max_retries=0) as client:
+        build = client._build_request
+        ready = Barrier(2, timeout=5)
+
+        def together(*args, **kwargs):
+            # Pause after OpenAI prepares both requests but before either
+            # reads its Authorization header. Both would read the last key written.
+            ready.wait()
+            return build(*args, **kwargs)
+
+        monkeypatch.setattr(client, "_build_request", together)
+
+        def send(caller):
+            current.set(AionRuntimeContext(callback_attribution=ForwardedAttribution(caller)))
+            client.chat.completions.create(model=caller, messages=[])
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            list(workers.map(send, ["first", "second"]))
+
+    assert seen == {name: ("Bearer deployment" if deployment else f"Bearer token-{name}", name)
+                    for name in ("first", "second")}
+
+
+def test_custom_model_transport_only_resolves_credentials_for_its_own_requests():
+    from openai import OpenAI
+
+    seen = []
+
+    def reply(request):
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(200, json={"data": []})
+
+    base = "https://model.test/v1"
+    with httpx.Client(transport=httpx.MockTransport(reply)) as http:
+        first = model_service_client.AionModelClientConfig(base, lambda: "first")
+        second = model_service_client.AionModelClientConfig(base, lambda: "second")
+        with (
+            OpenAI(**first.openai_kwargs(http_client=http)) as a,
+            OpenAI(**second.openai_kwargs(http_client=http)) as b,
+        ):
+            a.models.list()
+            b.models.list()
+            http.get(base + "/models")
+            a.with_options(base_url="https://other.test/v1").models.list()
+            a.models.list()
+    assert seen == ["Bearer first", "Bearer second", None, None, "Bearer first"]
 
 
 def test_static_kwargs_do_not_resolve_request_attribution(monkeypatch):
