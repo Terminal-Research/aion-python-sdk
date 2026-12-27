@@ -28,6 +28,8 @@ from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
 from aion.core.runtime.context import AionRuntimeContext, AionRuntimeExtensions, get_aion_runtime_context
+from aion.mcp._authority import _snapshot_guard
+from aion.mcp._failures import _observe
 from aion.mcp._session import SessionRequests, mcp_major
 
 
@@ -58,6 +60,9 @@ class _CallbackSource:
     fallback: AionRuntimeContext | None = None
     invocation: ContextVar[AionRuntimeContext | None] | None = None
 
+    invalidate: Any = None
+    guard: Any = None
+
     async def token_headers(self) -> dict[str, str]:
         """Refresh transport credentials without reading the opener's invocation."""
         if isinstance(self.manager, str):
@@ -71,11 +76,11 @@ class _CallbackSource:
         return {"Authorization": f"Bearer {token}"}
 
     async def headers(self) -> dict[str, str]:
-        return callback_headers(
-            await self.token_headers(),
-            context=get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback),
-            include_trace=True,
-        )
+        auth = await self.token_headers()
+        context = get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback)
+        if self.guard is not None:
+            await self.guard(auth["Authorization"][7:], context)
+        return callback_headers(auth, context=context, include_trace=True)
 
 
 def _explicit_fallback(context: AionRuntimeContext | None) -> AionRuntimeContext | None:
@@ -193,7 +198,7 @@ class AionMcpEndpoint:
             return self.headers.defaults()
         return dict(self.headers)
 
-    def _for_pool(self, invocation: ContextVar) -> AionMcpEndpoint:
+    def _for_pool(self, invocation: ContextVar, *, invalidate=None, guard=None) -> AionMcpEndpoint:
         """Keep a renewing credential provider and stable defaults on a pooled connection."""
         if not isinstance(self.headers, _GeneratedHeaders):
             return self
@@ -202,7 +207,8 @@ class AionMcpEndpoint:
         if not isinstance(source.manager, str):
             defaults.pop("Authorization", None)
         headers = _GeneratedHeaders(defaults)
-        headers.source = replace(source, fallback=None, invocation=invocation)
+        headers.source = replace(source, fallback=None, invocation=invocation,
+                                 invalidate=invalidate, guard=guard or source.guard)
         return replace(self, headers=headers)
 
     def _session_cache_key(self) -> tuple:
@@ -285,8 +291,7 @@ def _message_builder(client, session: SessionRequests | None):
                 kwargs["json"] = {**payload, "params": {**params, "_meta": {**clean, **selected}}}
 
         request = build(method, url, **kwargs)
-        if session:
-            request.extensions["aion.mcp.rpc"] = (rpc, identifier)
+        request.extensions["aion.mcp.rpc"] = (rpc, identifier)
         if selected:
             request.headers.pop("tracestate", None)
             request.headers.update(selected)
@@ -374,6 +379,8 @@ def aion_mcp_http_client(
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
     client.build_request = _message_builder(client, session)
     client.event_hooks["request"].append(prepare)
+    if source and source.invalidate:
+        client.event_hooks["response"].append(_observe(_url, source.invalidate))
     client.event_hooks["response"].append(async_callback_response_hook)
     return client
 
@@ -563,7 +570,8 @@ async def _batch(references, token, manager, base_url, context, usage=None):
     if chunks:
         await _check(manager, token, headers)
         batch = await _resolve(chunks, headers, base_url)
-        await _check(manager, token, headers)
+        execution = await _check(manager, token, headers)
+        headers.source = replace(headers.source, guard=_snapshot_guard(manager, token, headers, execution))
     return _destinations(references, headers, base_url, batch)
 
 
@@ -573,7 +581,8 @@ def _batch_sync(references, token, manager, base_url, context, usage=None):
     if chunks:
         _check_sync(manager, token, headers)
         batch = _resolve_sync(chunks, headers, base_url)
-        _check_sync(manager, token, headers)
+        execution = _check_sync(manager, token, headers)
+        headers.source = replace(headers.source, guard=_snapshot_guard(manager, token, headers, execution))
     return _destinations(references, headers, base_url, batch)
 
 

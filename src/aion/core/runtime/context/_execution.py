@@ -51,6 +51,8 @@ class _Invocation:
         self._evidence: _Evidence | None = None
         self.closed = False
         self.local: dict = {}
+        self.identity = object()
+        self.on_exit: list[Callable[[], None]] = []
 
     def _bind(self, carrier, owner):
         binding = (sha256(carrier.encode()).digest() if carrier else None, owner)
@@ -99,6 +101,9 @@ class _Invocation:
     def close(self) -> None:
         self.closed = True
         self.local.clear()
+        for release in self.on_exit:
+            release()
+        self.on_exit.clear()
         self._verify = self._cached = self._binding = self._evidence = None
 
 

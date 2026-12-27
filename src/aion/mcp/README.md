@@ -91,3 +91,11 @@ helpers. They resolve distinct keys in order, up to 50 per request, before
 connecting. A tie or an unavailable key raises `AionCapabilityResolutionError`
 and stops the entire load. Choose an explicit subject to disambiguate.
 Subjectless `mcp(key=...)` and `global_mcp()` still go directly to the control plane.
+
+The reusable adapters select both routes and complete tool definitions.
+Reuse lasts at most 60 seconds from discovery, sometimes less. A new
+execution or receiving environment gets its own selection. An unknown
+owner or unverified attribution prevents sharing across invocations.
+The original credentials and trace are obtained anew for every call.
+A rejected destination or changed inventory invalidates its tools. Load
+again for a new model decision. The SDK never retries on another account.
