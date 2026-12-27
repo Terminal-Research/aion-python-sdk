@@ -18,6 +18,9 @@ def _rejected(status, body, request):
     reason = data.get("code")
     if data.get("kind") in ("spend_policy_denied", "credit_admission_denied"):
         return False
+    # A terminal event may carry the target's original failure after HTTP 200.
+    if reason in ("mcp_target_denied", "mcp_target_not_found"):
+        return True
     if status == 404:
         # Session expiry also uses 404. Aion target misses are correlated
         # InvalidParams responses. A bare session miss proves nothing.

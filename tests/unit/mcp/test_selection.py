@@ -175,6 +175,7 @@ async def test_capacity_and_uncertain_identity(posts):
 @pytest.mark.parametrize("status,body,session,evict", [
     (403, {}, False, True), (404, {}, False, True), (404, {}, True, False),
     (404, {"id": 1, "error": {"code": -32602}}, True, True),
+    (404, {"id": 1, "error": {"code": -32602, "data": {"code": "mcp_target_not_found"}}}, True, True),
     (409, {"error": {"data": {"code": "daemon_identity_required"}}}, True, True),
     (200, {"error": {"code": -32003}}, True, True),
     (200, {"error": {"code": -32602}}, True, False),
@@ -192,8 +193,14 @@ async def test_direct_signals_only(status, body, session, evict):
     assert bool(hits) == evict
 
 
-async def test_terminal_sse_error_without_consuming_or_replaying():
-    parts = [b"data: {}\r\n\r\nda", b"ta: " + json.dumps({"error": {"code": -32003}}).encode(), b"\n\n"]
+@pytest.mark.parametrize("error,evict", [
+    ({"code": -32003}, True),
+    ({"code": -32600, "data": {"code": "mcp_target_denied"}}, True),
+    ({"code": -32602, "data": {"code": "mcp_target_not_found"}}, True),
+    ({"code": -32602, "message": "Requested MCP target or capability was not found"}, False),
+])
+async def test_terminal_sse_error_without_consuming_or_replaying(error, evict):
+    parts = [b"data: {}\r\n\r\nda", b"ta: " + json.dumps({"error": error}).encode(), b"\n\n"]
 
     async def stream():
         for part in parts:
@@ -205,7 +212,7 @@ async def test_terminal_sse_error_without_consuming_or_replaying():
     await _observe(BASE, lambda: hits.append(1))(response)
     assert not hits
     assert [part async for part in response.aiter_bytes()] == parts
-    assert hits == [1]
+    assert hits == ([1] if evict else [])
 
 
 async def test_zero_age_keeps_only_local_entry_and_closes_after_calls(posts):

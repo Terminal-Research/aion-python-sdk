@@ -99,3 +99,6 @@ owner or unverified attribution prevents sharing across invocations.
 The original credentials and trace are obtained anew for every call.
 A rejected destination or changed inventory invalidates its tools. Load
 again for a new model decision. The SDK never retries on another account.
+For a stream that has already returned HTTP 200, the API identifies a rejected
+target with `mcp_target_denied` or `mcp_target_not_found` in `error.data.code`.
+An unmarked invalid argument error leaves the selection intact.

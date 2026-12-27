@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **core:** discard a nearest MCP selection when a stream reports a missing or denied target
+
 * **adk:** match nearest tool approvals to the original session and function call
 
 * **langgraph:** keep nearest tools from a custom client factory within the current invocation
