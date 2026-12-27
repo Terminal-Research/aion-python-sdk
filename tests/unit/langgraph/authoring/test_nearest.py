@@ -99,6 +99,23 @@ async def test_real_model_tools_model_and_reuse(middleware, discoveries):
         await resolver.close()
 
 
+async def assert_target_denied(tool):
+    if mcp_major() == 2:
+        assert "-32003" in str(await tool.ainvoke({}))
+        return
+
+    from mcp.shared.exceptions import McpError
+
+    # Older adapters propagate the denial inside the transport's task
+    # group. Require exactly that error before testing invalidation.
+    with pytest.raises((McpError, ExceptionGroup)) as denied:
+        await tool.ainvoke({})
+    error = denied.value
+    while isinstance(error, ExceptionGroup):
+        error, = error.exceptions
+    assert isinstance(error, McpError) and error.error.code == -32003
+
+
 @pytest.mark.parametrize("replacement_cached", [False, True])
 async def test_tool_node_cannot_replace_a_selection_invalidated_during_the_model_call(replacement_cached):
     deciding, resume = asyncio.Event(), asyncio.Event()
@@ -122,11 +139,7 @@ async def test_tool_node_cannot_replace_a_selection_invalidated_during_the_model
                 with turn("A-2") as other:
                     tool, = await resolver.load_tools(other)
                     api.failure = -32003
-                    if mcp_major() == 2:
-                        assert "-32003" in str(await tool.ainvoke({}))
-                    else:
-                        with pytest.raises(Exception, match="rejected"):
-                            await tool.ainvoke({})
+                    await assert_target_denied(tool)
                     api.failure = None
                 # Both accounts offer "report". A replacement may already be
                 # warm when the model returns its answer for account A.
@@ -204,12 +217,7 @@ async def test_parallel_snapshot_resume_and_denial(discoveries):
                 await current.ainvoke({"type": "tool_call", "name": "report", "id": "old", "args": {}})
             assert len(api.calls) == 2
             api.failure = -32003
-            if mcp_major() == 2:
-                assert "-32003" in str(await current.ainvoke({}))
-            else:
-                with pytest.raises(Exception) as exc:
-                    await current.ainvoke({})
-                assert "rejected" in repr(exc.value)
+            await assert_target_denied(current)
             assert len(api.calls) == 3 and len(api.resolutions) == 2
             api.failure = None
             with pytest.raises(AionCapabilityResolutionError, match="new model decision"):
