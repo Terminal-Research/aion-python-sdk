@@ -9,13 +9,14 @@ from contextvars import ContextVar
 from copy import copy
 from inspect import isawaitable
 from typing import TYPE_CHECKING, Any, Callable
+from weakref import WeakKeyDictionary
 
 from aion.api.callback_errors import reraise_callback_error
 from aion.api.control_plane import (
     CapabilityReference,
     RuntimeCapabilityReference,
 )
-from aion.core.exceptions import AionError
+from aion.core.exceptions import AionCapabilityResolutionError, AionError
 from aion.core.runtime.context.registry import AionRuntimeContextRegistry
 from aion.mcp import (
     AionMcpEndpoint,
@@ -24,6 +25,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
+from aion.mcp._selection import _SelectionCache, _STALE
 from aion.mcp._session import InvocationSession, mcp_major, session_setup
 from aion.mcp.endpoints import _explicit_fallback
 
@@ -46,6 +48,10 @@ def aion_adk_mcp_toolset(
     require_confirmation: bool | Callable[..., bool] = False,
 ) -> Any:
     """Create a context-aware ADK ``BaseToolset`` for Aion MCP endpoints.
+
+    For nearest keys each collection checks the active execution before
+    applying the request's filters and prefix. Use one toolset per agent and
+    await its close method at shutdown.
 
     A pooled session resolves credentials and the turn's attribution and
     trace for each request. If MCP 1 session hooks are unavailable, the
@@ -82,6 +88,7 @@ def aion_adk_mcp_toolset(
     provider = context_provider or default_adk_runtime_context
     references = tuple(capability_references)
     runtime_references = tuple(runtime_capability_references)
+    nearest = any(ref.nearest for ref in references)
 
     class AionAdkMcpToolset(BaseToolset):
         """ADK toolset that resolves Aion MCP endpoints per invocation."""
@@ -92,12 +99,24 @@ def aion_adk_mcp_toolset(
             # BaseToolset.__init__ sets. The filter and the prefix go to each
             # endpoint's McpToolset instead, so they stay unset here.
             super().__init__()
+            if nearest:
+                self.tool_filter = tool_filter
+                self._selections = _SelectionCache()
+                self._confirmations = WeakKeyDictionary()
             self._toolsets: dict[tuple[Any, ...], Any] = {}
             self._invocation = ContextVar("adk_mcp_invocation", default=None)
 
         async def get_tools(self, readonly_context: Any | None = None) -> list[Any]:
             """Return ADK tools available to the current Aion runtime context."""
             context = provider(readonly_context)
+            if nearest:
+                binding = await self._selections.select(
+                    context, references, runtime_references, jwt_manager, base_url, self._discover,
+                    (tool_name_prefix, id(tool_filter), id(require_confirmation)),
+                )
+                pending = self._confirmations.setdefault(binding.entry, set())
+                return [_selected_tool(tool, binding, provider, pending) for tool in binding.entry.tools
+                        if self._is_tool_selected(tool, readonly_context)]
             endpoints = await _endpoints(
                 context,
                 capability_references=references,
@@ -125,8 +144,42 @@ def aion_adk_mcp_toolset(
                     tools.append(tool)
             return tools
 
+        async def _discover(self, endpoints, resources):
+            tools = []
+            for endpoint in endpoints:
+                toolset = _adk_mcp_toolset_from_endpoint(
+                    endpoint, tool_filter=None, tool_name_prefix=None, require_confirmation=require_confirmation,
+                )
+                resources.push_async_callback(toolset.close)
+                try:
+                    tools.extend(await toolset.get_tools(None))
+                except Exception as error:
+                    reraise_callback_error(error)
+                    raise
+            if len({tool.name for tool in tools}) != len(tools):
+                raise AionCapabilityResolutionError("Duplicate tool names in the selected MCP servers.")
+            return tools
+
+        async def get_tools_with_prefix(self, readonly_context=None):
+            """Collect for this execution even when ADK has repeated or missing invocation IDs."""
+            if not nearest:
+                return await super().get_tools_with_prefix(readonly_context)
+            selected = await self.get_tools(readonly_context)
+            if not tool_name_prefix:
+                return selected
+
+            # Let ADK adapt the declaration and name, keeping its prefix
+            # cache on a throwaway view which cannot outlive this collection.
+            class Prefixed(BaseToolset):
+                async def get_tools(self, readonly_context=None):
+                    return selected
+
+            return await Prefixed(tool_name_prefix=tool_name_prefix).get_tools_with_prefix()
+
         async def close(self) -> None:
             """Close cached ADK MCP toolsets when they expose a close method."""
+            if nearest:
+                await self._selections.close()
             cached, self._toolsets = self._toolsets, {}
             for toolset in cached.values():
                 close = getattr(toolset, "close", None)
@@ -150,6 +203,38 @@ def aion_adk_mcp_toolset(
             return toolset
 
     return AionAdkMcpToolset()
+
+
+def _selected_tool(tool, binding, provider, pending):
+    """Bind one ADK tool without changing the pooled MCP implementation."""
+    bound = copy(tool)
+    # ADK decorates the session call with retry_on_errors, which also
+    # retries tool denials. Skip only that decorator on this private copy.
+    # Keep ADK's public confirmation, authentication and error handling.
+    implementation = getattr(bound, "_run_async_impl", None)
+    code = getattr(implementation, "__code__", None)
+    if code and code.co_qualname == "retry_on_errors.<locals>.wrapper" and hasattr(implementation, "__wrapped__"):
+        bound._run_async_impl = implementation.__wrapped__.__get__(bound)
+    run = bound.run_async
+
+    async def run_async(*, args, tool_context):
+        call_id = getattr(tool_context, "function_call_id", None)
+        confirmation = getattr(tool_context, "tool_confirmation", None)
+        async with binding.calling(provider(tool_context)):
+            # An approval can arrive after a resume. Only the same still-live
+            # inventory can honor a confirmation it originally requested.
+            if confirmation and call_id:
+                if (call_id, tool.name) not in pending:
+                    raise AionCapabilityResolutionError(_STALE)
+                pending.remove((call_id, tool.name))
+            result = await run(args=args, tool_context=tool_context)
+            actions = getattr(tool_context, "actions", None)
+            if not confirmation and call_id and call_id in getattr(actions, "requested_tool_confirmations", {}):
+                pending.add((call_id, tool.name))
+            return result
+
+    bound.run_async = run_async
+    return bound
 
 
 def _invocation_tool(tool: Any, invocation: ContextVar, fallback: AionRuntimeContext) -> Any:

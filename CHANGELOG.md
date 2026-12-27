@@ -8,6 +8,8 @@
 
 ### Features
 
+* **adk:** select nearest MCP tools per execution while preserving filtering, prefixes and confirmation
+
 * **langgraph:** switch nearest MCP tools per execution in custom graphs and async `create_agent` middleware
 
 * **core:** resolve nearest MCP keys in batches and address deployment controls directly

@@ -75,7 +75,13 @@ applies to the tools returned by that discovery call. Close the toolset when
 the agent stops to release its sessions.
 
 Use `aion_adk_mcp_toolset` to resolve Aion MCP tools from the current runtime
-context.
+context. Register a toolset with
+`capability_references=[CapabilityReference.nearest_mcp(key="mcp.analytics")]`
+once on the agent. ADK receives the tools selected for each execution,
+including calls without a readonly context. Filters, prefixes and confirmation
+apply to each collection or call. If a confirmation no longer matches the
+selected tools, ask the model for a new decision. Synchronous toolsets are
+fixed snapshots. Build them again when the execution changes.
 
 ```python
 from google.adk.agents import Agent
