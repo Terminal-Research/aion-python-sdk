@@ -106,11 +106,17 @@ attach current request attribution, and disable additional SDK retries for the
 call. The client retains its credentials, timeout and lifecycle. The async helper
 accepts `AsyncOpenAI`; build it with `AsyncOpenAI(**aion_openai_config().async_openai_kwargs())`.
 Both configurations install origin-scoped request attribution and callback error handling.
-The synchronous client resolves a callable bearer on the sending request so
-threads can share one model client. A custom HTTPX client passed via
-`http_client=…` supplies its own attribution and response hooks. For a callable
-synchronous key, the SDK installs a bearer hook scoped to that configuration.
-Closing OpenAI closes the supplied client.
+The synchronous OpenAI client resolves a callable bearer on each sending
+thread. Explicit API keys and request authorization headers take precedence.
+Managed LangChain clients always refresh the configured provider's bearer.
+A custom HTTPX client passed via `http_client=…` supplies its own attribution
+and response hooks. One bearer hook on the shared pool routes requests to
+their live OpenAI configurations. Closing OpenAI closes the supplied client.
+
+Concurrent first responses in OpenAI 2.54.0 with Pydantic 2.13.5 can fail
+while building response schemas. If affected, set
+`DEFER_PYDANTIC_BUILD=false` before importing `openai` to build them at
+import time. Aion leaves that process-wide startup choice to the application.
 
 Import the helpers and their request and answer types from `aion.api.decisions`:
 

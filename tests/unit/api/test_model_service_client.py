@@ -1,10 +1,12 @@
 import asyncio
+import gc
 import json
 import logging
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from functools import partial
-from threading import Barrier
+from threading import Barrier, Event
 from types import SimpleNamespace
 
 import httpx
@@ -154,13 +156,78 @@ def test_shared_sync_client_pairs_each_model_with_its_own_bearer_and_attribution
 
         def send(caller):
             current.set(AionRuntimeContext(callback_attribution=ForwardedAttribution(caller)))
-            client.chat.completions.create(model=caller, messages=[])
+            # Inspect the outgoing requests without racing the OpenAI
+            # client's separate first-use Pydantic response schema build.
+            client.chat.completions.with_raw_response.create(model=caller, messages=[])
 
         with ThreadPoolExecutor(max_workers=2) as workers:
             list(workers.map(send, ["first", "second"]))
 
     assert seen == {name: ("Bearer deployment" if deployment else f"Bearer token-{name}", name)
                     for name in ("first", "second")}
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_sync_model_overrides_do_not_use_or_replace_the_dynamic_key(monkeypatch, custom):
+    from openai import OpenAI
+
+    seen = []
+    tokens = iter(("first", "second"))
+
+    def reply(_, request):
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(200, json={"data": []})
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reply)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", lambda: next(tokens))
+    kwargs = config.openai_kwargs(http_client=httpx.Client() if custom else None)
+    with OpenAI(**kwargs, max_retries=0) as client:
+        client.models.list()
+        client.with_options(api_key="other").models.list()
+        client.models.list(extra_headers={"Authorization": "Bearer explicit"})
+        kwargs["http_client"].get(config.base_url + "/models")
+        client.with_options().models.list()
+    assert seen == ["Bearer first", "Bearer other", "Bearer explicit", None, "Bearer second"]
+
+
+@pytest.mark.parametrize("first_key", ["first", lambda: "first"], ids=["first-hook", "existing-hook"])
+def test_registering_during_send_runs_custom_hook_once_and_releases_unused_provider(first_key):
+    from openai import OpenAI
+
+    base = "https://model.test/v1"
+    entered, resume = Event(), Event()
+    observed, sent = [], []
+
+    def observe(request):
+        observed.append(request.headers["Authorization"])
+        entered.set()
+        assert resume.wait(5)
+
+    def reply(request):
+        sent.append(request.headers["Authorization"])
+        return httpx.Response(200, json={"data": []})
+
+    def temporary_config(http):
+        def provider():
+            return "temporary"
+
+        config = model_service_client.AionModelClientConfig(base, provider)
+        config.openai_kwargs(http_client=http)
+        return weakref.ref(provider)
+
+    with httpx.Client(transport=httpx.MockTransport(reply), event_hooks={"request": [observe]}) as http:
+        config = model_service_client.AionModelClientConfig(base, first_key)
+        with OpenAI(**config.openai_kwargs(http_client=http)) as client, ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(client.models.list)
+            try:
+                assert entered.wait(5)
+                provider = temporary_config(http)
+            finally:
+                resume.set()
+            pending.result()
+            assert observed == sent == ["Bearer first"]
+            gc.collect()
+            assert provider() is None
 
 
 def test_custom_model_transport_only_resolves_credentials_for_its_own_requests():
@@ -225,6 +292,35 @@ def test_langchain_kwargs_add_request_scoped_clients(monkeypatch):
     assert isinstance(kwargs["http_async_client"], httpx.AsyncClient)
     kwargs["http_client"].close()
     asyncio.run(kwargs["http_async_client"].aclose())
+
+
+async def test_managed_langchain_requests_refresh_credentials_over_extra_headers(monkeypatch):
+    from langchain_openai import ChatOpenAI
+
+    tokens = iter(("first", "second"))
+    seen = []
+
+    def reply(_, request):
+        seen.append(request.headers.get("Authorization"))
+        return httpx.Response(200, json={
+            "id": "mock", "object": "chat.completion", "model": "test", "created": 1712345678,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        })
+
+    async def async_reply(transport, request):
+        return reply(transport, request)
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reply)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", async_reply)
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", lambda: next(tokens))
+    kwargs = config.langchain_openai_kwargs()
+    with kwargs["http_client"]:
+        async with kwargs["http_async_client"]:
+            model = ChatOpenAI(model="test", **kwargs)
+            extra = {"Authorization": "Bearer stale"}
+            model.invoke("hello", extra_headers=extra)
+            await model.ainvoke("hello", extra_headers=extra)
+    assert seen == ["Bearer first", "Bearer second"]
 
 
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["invoke", "ainvoke"])

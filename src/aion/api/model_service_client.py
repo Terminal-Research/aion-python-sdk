@@ -6,8 +6,10 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Any, Mapping, NoReturn
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 import httpx
 from aion.api.control_plane import (
@@ -129,22 +131,25 @@ class AionModelClientConfig:
 
         Args:
             http_client: Optional replacement with its own attribution and
-                response hooks. For a callable key the SDK adds a request
-                hook scoped to this configuration. Closing the OpenAI client
-                also closes the supplied HTTP client.
+                response hooks. For callable keys the SDK installs one
+                hook per client. Closing the OpenAI client also closes the
+                supplied HTTP client.
         """
         kwargs = self._client_kwargs()
-        provider = self.api_key if callable(self.api_key) else None
-        if provider is not None:
+        client = http_client if http_client is not None else _aion_model_http_client(
+            None, self.base_url, ModelHttpClient, self._default_usage
+        )
+        if callable(self.api_key):
             # OpenAI stores a callable's result on the shared sync client
             # before building headers. Another thread can overwrite that key
-            # in between. Resolve the bearer on the sending thread's request
-            # instead, alongside its attribution, without serializing calls.
-            kwargs["api_key"] = (_AION_OPENAI_API_KEY_PLACEHOLDER if http_client is None
-                                 else _custom_client_key(http_client, self.base_url, provider))
-        kwargs["http_client"] = http_client if http_client is not None else _aion_model_http_client(
-            provider, self.base_url, ModelHttpClient, self._default_usage
-        )
+            # in between. Resolve the bearer on the sending thread's request.
+            if http_client is None:
+                key = _RequestKey(self.base_url, self.api_key, _AION_OPENAI_API_KEY_PLACEHOLDER)
+                client.event_hooks["request"].insert(0, key.authorize)
+                kwargs["api_key"] = key.placeholder
+            else:
+                kwargs["api_key"] = _SharedClientKeys.register(client, self.base_url, self.api_key)
+        kwargs["http_client"] = client
         return kwargs
 
     def async_openai_kwargs(self, *, http_client: httpx.AsyncClient | None = None) -> dict[str, object]:
@@ -174,9 +179,19 @@ class AionModelClientConfig:
 
     def langchain_openai_kwargs(self) -> dict[str, object]:
         """Configure LangChain with request-scoped credentials and typed Aion callback errors."""
-        kwargs = self.openai_kwargs()
+        # Aion owns authentication for managed models. Refresh even if a
+        # graph forwards stale extra headers from a previous invocation.
+        # Raw OpenAI clients allow explicit key overrides, so their hook
+        # only replaces the placeholder issued to that client.
+        kwargs = self._client_kwargs()
+        provider = self.api_key if callable(self.api_key) else None
+        if provider is not None:
+            kwargs["api_key"] = _AION_OPENAI_API_KEY_PLACEHOLDER
+        kwargs["http_client"] = _aion_model_http_client(
+            provider, self.base_url, ModelHttpClient, self._default_usage,
+        )
         kwargs["http_async_client"] = _aion_model_async_http_client(
-            self._async_key if callable(self.api_key) or self.async_api_key else None,
+            self._async_key if provider is not None or self.async_api_key else None,
             self.base_url, AsyncModelHttpClient,
             self._default_usage,
         )
@@ -351,23 +366,56 @@ def aion_openai_config() -> AionModelClientConfig:
     )
 
 
-def _custom_client_key(client: httpx.Client, base_url: str, provider: ModelApiKeyProvider) -> str:
-    """Scope a send-time bearer hook to one user of a caller-owned HTTP client."""
-    # Two OpenAI clients can share a pool and origin with different key
-    # providers. A unique placeholder keeps each hook from authenticating
-    # the other's calls or unrelated HTTP requests made through that pool.
-    placeholder = f"{_AION_OPENAI_API_KEY_PLACEHOLDER}-{uuid4().hex}"
+@dataclass(frozen=True, repr=False)
+class _RequestKey:
+    """Keep the same placeholder across threads. Only the HTTP request gets the actual bearer."""
 
-    def authorize(request: httpx.Request) -> None:
-        if request.headers.get("Authorization") != f"Bearer {placeholder}":
+    base_url: str
+    provider: ModelApiKeyProvider
+    placeholder: str
+
+    def __call__(self) -> str:
+        return self.placeholder
+
+    def authorize(self, request: httpx.Request) -> None:
+        # A per-request header or with_options(api_key=...) takes precedence.
+        if request.headers.get("Authorization") != f"Bearer {self.placeholder}":
             return
-        if _same_origin(request.url, base_url):
-            request.headers["Authorization"] = f"Bearer {provider()}"
+        if _same_origin(request.url, self.base_url):
+            request.headers["Authorization"] = f"Bearer {self.provider()}"
         else:
             del request.headers["Authorization"]
 
-    client.event_hooks["request"].insert(0, authorize)
-    return placeholder
+
+class _SharedClientKeys:
+    """Dispatch a caller-owned HTTP client's requests to their own credential providers."""
+
+    _registration = Lock()
+
+    def __init__(self):
+        # The OpenAI client owns its callable key. A long-lived HTTP pool
+        # must not keep discarded providers or their captured turns alive.
+        self.keys: WeakValueDictionary[str, _RequestKey] = WeakValueDictionary()
+
+    @classmethod
+    def register(cls, client: httpx.Client, base_url: str, provider: ModelApiKeyProvider) -> _RequestKey:
+        key = _RequestKey(base_url, provider, f"{_AION_OPENAI_API_KEY_PLACEHOLDER}-{uuid4().hex}")
+        # Serialize registration only. HTTPX may already be iterating the
+        # hooks on another thread. Inserting into that list can run a caller's
+        # hook twice, so install one hook on a new list and reuse it.
+        with cls._registration:
+            hooks = client.event_hooks["request"]
+            shared = next((hook for hook in hooks if isinstance(hook, cls)), None)
+            if shared is None:
+                shared = cls()
+                client.event_hooks["request"] = [shared, *hooks]
+            shared.keys[f"Bearer {key.placeholder}"] = key
+        return key
+
+    def __call__(self, request: httpx.Request) -> None:
+        key = self.keys.get(request.headers.get("Authorization"))
+        if key is not None:
+            key.authorize(request)
 
 
 def _aion_model_http_client(
