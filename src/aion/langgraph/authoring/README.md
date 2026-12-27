@@ -358,9 +358,16 @@ For the complete mapping reference, see [Message Mapping](https://docs.aion.to/s
 
 Construct an `AionLangGraphMcpResolver` once with
 `capability_references=[CapabilityReference.nearest_mcp(key="mcp.analytics")]`.
-In a custom graph, await `resolver.load_tools(runtime.context)` in the model
-node and again in the tools node. Bind the first list to the model and give
-the second to `ToolNode`. With async `create_agent` on LangChain 1.2.7 or later, supply
+In a custom graph under `aion serve`, bind the tools from
+`await resolver.load_tools(runtime.context, new_decision=True)` before each
+model decision. Pass `await resolver.load_tools(runtime.context)` to
+`ToolNode`. If another turn invalidates the selection, the second load
+raises `AionCapabilityResolutionError`. Ask the model again with fresh tools
+before dispatching. A tool with the same name may reach a different account.
+
+Outside a server invocation or for parallel decisions within one turn,
+keep each decision's list in the node that both binds and runs those tools.
+With async `create_agent` on LangChain 1.2.7 or later, supply
 `middleware=[resolver.middleware()]` instead. Static tool names must be distinct.
 
 Use the same custom `client_factory` object in both nodes when supplying one.

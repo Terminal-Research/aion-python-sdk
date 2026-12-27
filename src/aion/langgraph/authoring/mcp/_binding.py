@@ -84,7 +84,9 @@ def _middleware(resolver):
 
     class _McpMiddleware(AgentMiddleware):
         async def awrap_model_call(self, request, handler):
-            tools = _unique(await resolver.load_tools(request.runtime.context), request.tools)
+            # Only the model hook may replace a rejected selection. The tool
+            # hook consumes the exact implementation saved for each call ID.
+            tools = _unique(await resolver.load_tools(request.runtime.context, new_decision=True), request.tools)
             dynamic = {tool.name: tool for tool in tools}
             response = await handler(request.override(tools=[*request.tools, *tools]))
             model = getattr(response, "model_response", response)

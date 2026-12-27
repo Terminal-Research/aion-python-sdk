@@ -118,7 +118,7 @@ class _SelectionCache:
         self.closed = False
 
     async def select(self, context, references, templates, manager, base_url, load, settings=(), *,
-                     request_dependency=None):
+                     request_dependency=None, new_decision=True):
         manager = manager or aion_jwt_manager
         origin = AionControlPlanePaths(base_url).api_base_url()
         effective = _effective(context, references, templates)
@@ -140,7 +140,11 @@ class _SelectionCache:
             if invocation and invocation.closed:
                 raise AionCapabilityResolutionError(_STALE)
             entry = invocation.local.get(local_key) if invocation else None
-            if entry is None or entry.invalid:
+            # A different turn can invalidate this entry while our model
+            # is deciding. Even a warm replacement may point at a different
+            # account with the same tool name. Leave the original entry for
+            # binding.check to reject unless the caller will ask the model again.
+            if entry is None or (entry.invalid and new_decision):
                 entry = self.entries.get(key) if reusable else None
                 if entry is not None and monotonic() >= entry.deadline:
                     self._retire(entry)

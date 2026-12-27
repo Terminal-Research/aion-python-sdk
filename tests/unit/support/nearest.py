@@ -21,13 +21,14 @@ class Gateway:
         self.resolutions = []
         self.listings = []
         self.calls = []
+        self.accounts = {}
         self.failure = None
         self.age = 60
 
     async def handle(self, request: Request):
         payload = await request.json()
         carrier = request.headers.get("aion-usage-attribution", "startup")
-        account = carrier.split("-")[0]
+        account = self.accounts.get(carrier, carrier.split("-")[0])
         destination = TARGETS[account]
         path = f"/environments/{destination}/mcp/capabilities/{KEY}"
         if request.url.path == "/capabilities/resolve":

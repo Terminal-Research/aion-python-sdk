@@ -61,7 +61,7 @@ class Model(BaseChatModel):
 
 def custom(resolver, model):
     async def decide(state: MessagesState, runtime: Runtime[AionRuntimeContext]):
-        tools = await resolver.load_tools(runtime.context)
+        tools = await resolver.load_tools(runtime.context, new_decision=True)
         return {"messages": [await model.bind_tools(tools).ainvoke(state["messages"])]}
 
     async def run(state: MessagesState, runtime: Runtime[AionRuntimeContext], config):
@@ -99,6 +99,57 @@ async def test_real_model_tools_model_and_reuse(middleware, discoveries):
         await resolver.close()
 
 
+@pytest.mark.parametrize("replacement_cached", [False, True])
+async def test_tool_node_cannot_replace_a_selection_invalidated_during_the_model_call(replacement_cached):
+    deciding, resume = asyncio.Event(), asyncio.Event()
+
+    class PausedModel(Model):
+        async def _agenerate(self, messages, **kwargs):
+            deciding.set()
+            await resume.wait()
+            return self._generate(messages)
+
+    async with gateway() as api, asyncio.timeout(10):
+        resolver = AionLangGraphMcpResolver([REF], base_url=api.url, jwt_manager=Version())
+        model = PausedModel()
+        graph = custom(resolver, model)
+        pending = None
+        try:
+            with turn("A-1") as context:
+                pending = asyncio.create_task(graph.ainvoke({"messages": [("user", "report")]}, context=context))
+                await deciding.wait()
+                assert model.seen == [[("report", "Read A")]]
+                with turn("A-2") as other:
+                    tool, = await resolver.load_tools(other)
+                    api.failure = -32003
+                    if mcp_major() == 2:
+                        assert "-32003" in str(await tool.ainvoke({}))
+                    else:
+                        with pytest.raises(Exception, match="rejected"):
+                            await tool.ainvoke({})
+                    api.failure = None
+                # Both accounts offer "report". A replacement may already be
+                # warm when the model returns its answer for account A.
+                api.accounts.update({"A-1": "B", "A-3": "B"})
+                if replacement_cached:
+                    with turn("A-3") as third:
+                        await resolver.load_tools(third)
+                resume.set()
+                with pytest.raises(AionCapabilityResolutionError, match="new model decision"):
+                    await pending
+                assert api.calls == ["A-2"]
+                assert api.resolutions == (["A-1", "A-3"] if replacement_cached else ["A-1"])
+                fresh, = await resolver.load_tools(context, new_decision=True)
+                assert fresh.description == "Read B"
+                assert "result-B" in str(await fresh.ainvoke({}))
+                assert api.calls == ["A-2", "A-1"]
+        finally:
+            if pending and not pending.done():
+                pending.cancel()
+                await asyncio.gather(pending, return_exceptions=True)
+            await resolver.close()
+
+
 async def test_parallel_snapshot_resume_and_denial(discoveries):
     async with gateway() as api:
         resolver = AionLangGraphMcpResolver([REF], base_url=api.url, jwt_manager=Version())
@@ -128,7 +179,9 @@ async def test_parallel_snapshot_resume_and_denial(discoveries):
                 assert "rejected" in repr(exc.value)
             assert len(api.calls) == 3 and len(api.resolutions) == 2
             api.failure = None
-            await resolver.load_tools(context)
+            with pytest.raises(AionCapabilityResolutionError, match="new model decision"):
+                await resolver.load_tools(context)
+            await resolver.load_tools(context, new_decision=True)
             assert len(api.resolutions) == len(discoveries) == 3
         await resolver.close()
 

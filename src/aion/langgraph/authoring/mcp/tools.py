@@ -142,6 +142,7 @@ class AionLangGraphMcpResolver:
         context: AionRuntimeContext | None = None,
         *,
         client_factory: ClientFactory | None = None,
+        new_decision: bool = False,
     ) -> list[Any]:
         """Load LangChain tools from the resolved Aion MCP endpoints.
 
@@ -151,15 +152,22 @@ class AionLangGraphMcpResolver:
             client_factory: Optional test or customization hook for creating
                 the MCP client from a ``MultiServerMCPClient`` config. A custom
                 factory's nearest tools are scoped to one invocation.
+            new_decision: Set only before asking the model to choose tools.
+                Allows replacing an invalidated nearest selection. Leave
+                unset when dispatching an existing decision.
 
         Returns:
             LangChain-compatible tools; see :func:`load_aion_mcp_tools` for
             the MCP library that loads them.
+
+        Raises:
+            AionCapabilityResolutionError: A previous selection was invalidated
+                and dispatch would require a new model decision.
         """
         references = tuple(self.capability_references)
         if any(ref.nearest for ref in references):
             return await _nearest(self._cache, context, references, tuple(self.runtime_capability_references),
-                                  self.jwt_manager, self.base_url, client_factory)
+                                  self.jwt_manager, self.base_url, client_factory, new_decision=new_decision)
         return await load_aion_mcp_tools(
             context,
             capability_references=self.capability_references,
@@ -379,13 +387,13 @@ async def load_aion_mcp_tools(
     return await _discover(endpoints, client_factory)
 
 
-async def _nearest(cache, context, references, templates, manager, base_url, client_factory):
+async def _nearest(cache, context, references, templates, manager, base_url, client_factory, *, new_decision=False):
     async def load(endpoints, resources):
         return _unique(await _discover(endpoints, client_factory))
 
     # A custom client can build user-specific schemas and implementations.
     binding = await cache.select(context, references, templates, manager, base_url, load,
-                                 request_dependency=client_factory)
+                                 request_dependency=client_factory, new_decision=new_decision)
     return [_tool(tool, binding) for tool in binding.entry.tools]
 
 

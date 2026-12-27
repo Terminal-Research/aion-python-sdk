@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **langgraph:** reject pending nearest tool calls when another turn invalidates their selection
+
 * **core:** discard a nearest MCP selection when a stream reports a missing or denied target
 
 * **adk:** match nearest tool approvals to the original session and function call
