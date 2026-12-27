@@ -64,6 +64,7 @@ __all__ = [
     "AionImageError",
     "AionVideoWaitTimeout",
     "InvalidPrincipalError",
+    "AionCapabilityResolutionError",
     "AionDaemonIdentityRequired",
     "ExtensionRejection",
     "ConversationUnavailableError",
@@ -94,6 +95,10 @@ class AionError(Exception):
         sentence instead.
         """
         return None
+
+
+class AionCapabilityResolutionError(AionError):
+    """A nearest lookup failed or a pending tool needs a fresh model decision."""
 
 
 class AionVideoWaitTimeout(AionError, TimeoutError):

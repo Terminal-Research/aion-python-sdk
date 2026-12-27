@@ -313,3 +313,13 @@ the runtime has a hosted app origin. The corresponding Stable fields are
 Remote deployments support previews and pinned direct links. The
 operation returns `None` while the Version has no usable runtime
 and raises on API errors. No request attribution accompanies discovery.
+
+### Inspect the nearest MCP destination
+
+`await resolve_capabilities(["mcp.example"])` returns a
+`CapabilityResolutionBatch`. Its ordered `results` distinguish `resolved`,
+`ambiguous` and `unavailable`. Only successes include a direct `reference`
+and winning `scope`. Use `resolve_capabilities_sync` in synchronous code.
+Pass the same `base_url` to resolution and execution. Use
+`CapabilitySubject.deployment(id)` to address deployment controls explicitly.
+A nearest reference must be resolved before building a path.

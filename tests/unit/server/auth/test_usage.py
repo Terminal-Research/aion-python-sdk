@@ -114,3 +114,15 @@ async def test_request_cancellation_and_unverified_fallback():
             await task
         assert seen[0].closed
         assert _current.get() is invocation
+
+
+async def test_sync_helpers_share_the_invocation_check_and_fail_closed():
+    verifier = TokenVerifier(ControlPlane(DATA["jwks"]).key_source(), issuer=DATA["issuer"])
+    await verifier.load()
+    with usage_scope(verifier, OWNER.version) as request:
+        checked = request.execution_sync(TOKEN, OWNER)
+        assert checked.id == DATA["daemon"]["id"]
+        assert await request.execution(TOKEN, OWNER) == checked
+        assert await asyncio.to_thread(request.execution_sync, TOKEN, OWNER) == checked
+    with usage_scope(verifier, OWNER.version) as request, pytest.raises(AionAuthenticationError):
+        request.execution_sync(TOKEN + "bad", OWNER)

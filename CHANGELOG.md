@@ -8,6 +8,8 @@
 
 ### Features
 
+* **core:** resolve nearest MCP keys in batches and address deployment controls directly
+
 * **server:** verify signed execution attribution for request-local tool selection
 
 * **server:** skip migrations for current SDK and LangGraph schemas on startup and during `aion db migrate`

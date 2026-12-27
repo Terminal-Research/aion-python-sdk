@@ -34,6 +34,7 @@ class PrincipalSelectorKind(str, Enum):
 class CapabilitySubjectKind(str, Enum):
     """Supported capability subject address kinds."""
 
+    DEPLOYMENT = "deployment"
     DISTRIBUTION = "distribution"
     ENVIRONMENT = "environment"
     AGENT_IDENTITY = "agent-identity"
@@ -227,6 +228,15 @@ class CapabilitySubject:
     value: str
 
     @classmethod
+    def deployment(cls, deployment_id: str) -> Self:
+        """Address the control surface of a deployment.
+
+        Args:
+            deployment_id: Identifier of the deployment to control.
+        """
+        return cls(CapabilitySubjectKind.DEPLOYMENT, _require_value("deployment_id", deployment_id))
+
+    @classmethod
     def distribution(cls, distribution_id: str) -> Self:
         """Create a subject for a distribution.
 
@@ -343,6 +353,8 @@ class CapabilitySubject:
             A ``CapabilitySubjectGQLInput`` selecting exactly one subject.
         """
         CapabilitySubjectGQLInput = _capability_subject_gql_input_type()
+        if self.kind == CapabilitySubjectKind.DEPLOYMENT:
+            return CapabilitySubjectGQLInput(deployment_id=self.value)
         if self.kind == CapabilitySubjectKind.DISTRIBUTION:
             return CapabilitySubjectGQLInput(distribution_id=self.value)
         if self.kind == CapabilitySubjectKind.ENVIRONMENT:
@@ -450,6 +462,29 @@ class CapabilityReference:
     kind: CapabilityKind
     subject: CapabilitySubject | None = None
     key: CapabilityKey = CapabilityKey.primary()
+    nearest: bool = False
+
+    def __post_init__(self):
+        if self.nearest and (self.subject is not None or self.kind != CapabilityKind.MCP_SERVER
+                             or not self.key.is_concrete or not isinstance(self.key.value, str)
+                             or not self.key.value.strip()):
+            raise ValueError("Nearest MCP references require a concrete key and no subject.")
+
+    @classmethod
+    def nearest_mcp(cls, *, key: CapabilityKey | str) -> Self:
+        """Request the closest authorized MCP binding for the current execution.
+
+        Args:
+            key: Concrete, case-sensitive capability key. Primary selection requires an exact address.
+
+        Returns:
+            A lookup reference for authenticated loaders or resolution.
+        """
+        if isinstance(key, CapabilityKey):
+            key = key.require_concrete()
+        if not isinstance(key, str):
+            raise ValueError("A concrete capability key is required.")
+        return cls(CapabilityKind.MCP_SERVER, key=CapabilityKey.concrete(key), nearest=True)
 
     @classmethod
     def mcp(

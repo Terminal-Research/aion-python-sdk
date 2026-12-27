@@ -83,3 +83,11 @@ code, `aion_runtime_context_mcp_endpoints` takes opaque callback attribution fro
 `AionRuntimeContext`; pass `CapabilityReference.global_mcp()` in
 `capability_references` when the global metatools MCP server should be
 connected.
+
+### Portable addresses
+
+Pass `CapabilityReference.nearest_mcp(key="mcp.example")` to the authenticated
+helpers. They resolve distinct keys in order, up to 50 per request, before
+connecting. A tie or an unavailable key raises `AionCapabilityResolutionError`
+and stops the entire load. Choose an explicit subject to disambiguate.
+Subjectless `mcp(key=...)` and `global_mcp()` still go directly to the control plane.

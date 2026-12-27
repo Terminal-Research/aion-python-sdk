@@ -16,6 +16,14 @@ from .models import (
     RuntimeCapabilityReference,
 )
 from .paths import AionControlPlanePaths
+from .resolution import (
+    CapabilityResolution,
+    CapabilityResolutionBatch,
+    ResolutionStatus,
+    ResolutionScope,
+    resolve_capabilities,
+    resolve_capabilities_sync,
+)
 
 __all__ = [
     "AION_METATOOLS_MCP_CAPABILITY_KEY",
@@ -26,6 +34,12 @@ __all__ = [
     "CapabilityKeySelector",
     "CapabilityKind",
     "CapabilityReference",
+    "CapabilityResolution",
+    "CapabilityResolutionBatch",
+    "ResolutionStatus",
+    "ResolutionScope",
+    "resolve_capabilities",
+    "resolve_capabilities_sync",
     "CapabilitySubject",
     "CapabilitySubjectKind",
     "CapabilitySubjectSource",

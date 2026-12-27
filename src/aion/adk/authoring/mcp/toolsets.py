@@ -273,7 +273,7 @@ async def _endpoints(
 ) -> list[AionMcpEndpoint]:
     references = tuple(capability_references)
     runtime_references = tuple(runtime_capability_references)
-    if context is not None:
+    if context is not None or any(ref.nearest for ref in references):
         return await aion_runtime_context_mcp_endpoints(
             context,
             capability_references=references,
@@ -304,7 +304,7 @@ def _endpoints_sync(
 ) -> list[AionMcpEndpoint]:
     references = tuple(capability_references)
     runtime_references = tuple(runtime_capability_references)
-    if context is not None:
+    if context is not None or any(ref.nearest for ref in references):
         return aion_runtime_context_mcp_endpoints_sync(
             context,
             capability_references=references,

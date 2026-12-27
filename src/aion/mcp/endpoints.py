@@ -20,6 +20,8 @@ from aion.api.control_plane import (
     CapabilityReference,
     RuntimeCapabilityReference,
 )
+from aion.api.control_plane.resolution import _check, _check_sync, _chunks, _headers, _resolve, _resolve_sync
+from aion.core.exceptions import AionCapabilityResolutionError
 from aion.api.exceptions import AionAuthenticationError
 from aion.api.callback_attribution import apply_callback_headers, callback_headers, valid_trace_context
 from aion.api.callback_errors import async_callback_response_hook
@@ -432,14 +434,8 @@ async def aion_mcp_endpoint(
     normalized = _mcp_reference(reference)
     manager = jwt_manager or aion_jwt_manager
     token = await manager.get_token()
-    return _reference_endpoint(
-        normalized,
-        token=token,
-        manager=manager,
-        usage_attribution=usage_attribution,
-        base_url=base_url,
-        name=name,
-    )
+    endpoints, _ = await _batch((normalized,), token, manager, base_url, None, usage_attribution)
+    return replace(endpoints[0], name=name) if name else endpoints[0]
 
 
 def aion_mcp_endpoint_sync(
@@ -471,18 +467,12 @@ def aion_mcp_endpoint_sync(
     normalized = _mcp_reference(reference)
     manager = jwt_manager or aion_jwt_manager
     token = manager.get_token_sync()
-    return _reference_endpoint(
-        normalized,
-        token=token,
-        manager=manager,
-        usage_attribution=usage_attribution,
-        base_url=base_url,
-        name=name,
-    )
+    endpoints, _ = _batch_sync((normalized,), token, manager, base_url, None, usage_attribution)
+    return replace(endpoints[0], name=name) if name else endpoints[0]
 
 
 async def aion_runtime_context_mcp_endpoints(
-    context: AionRuntimeContext,
+    context: AionRuntimeContext | None,
     *,
     capability_references: Iterable[CapabilityReference] = (),
     runtime_capability_references: Iterable[RuntimeCapabilityReference] = (),
@@ -509,18 +499,13 @@ async def aion_runtime_context_mcp_endpoints(
     """
     manager = jwt_manager or aion_jwt_manager
     token = await manager.get_token()
-    return _runtime_context_endpoints(
-        context,
-        capability_references=capability_references,
-        runtime_capability_references=runtime_capability_references,
-        token=token,
-        manager=manager,
-        base_url=base_url,
-    )
+    references = _effective(context, capability_references, runtime_capability_references)
+    endpoints, _ = await _batch(references, token, manager, base_url, context)
+    return endpoints
 
 
 def aion_runtime_context_mcp_endpoints_sync(
-    context: AionRuntimeContext,
+    context: AionRuntimeContext | None,
     *,
     capability_references: Iterable[CapabilityReference] = (),
     runtime_capability_references: Iterable[RuntimeCapabilityReference] = (),
@@ -547,63 +532,77 @@ def aion_runtime_context_mcp_endpoints_sync(
     """
     manager = jwt_manager or aion_jwt_manager
     token = manager.get_token_sync()
-    return _runtime_context_endpoints(
-        context,
-        capability_references=capability_references,
-        runtime_capability_references=runtime_capability_references,
-        token=token,
-        manager=manager,
-        base_url=base_url,
-    )
-
-
-def _runtime_context_endpoints(
-    context: AionRuntimeContext,
-    *,
-    capability_references: Iterable[CapabilityReference],
-    runtime_capability_references: Iterable[RuntimeCapabilityReference],
-    token: str | None,
-    manager: AsyncTokenManager | SyncTokenManager,
-    base_url: str | None,
-) -> list[AionMcpEndpoint]:
-    headers = _snapshot(token, manager, context=context)
-    paths = AionControlPlanePaths(base_url)
-    endpoints: list[AionMcpEndpoint] = []
-
-    references = [_mcp_reference(item) for item in capability_references]
-    runtime_references: list[CapabilityReference] = []
-    for template in runtime_capability_references:
-        resolved = template.resolve(context)
-        if resolved is not None:
-            runtime_references.append(resolved)
-    references.extend(_mcp_reference(item) for item in runtime_references)
-
-    for reference in references:
-        endpoints.append(
-            AionMcpEndpoint(
-                name=_capability_endpoint_name(reference),
-                url=paths.capability_url(reference),
-                headers=headers,
-            )
-        )
+    references = _effective(context, capability_references, runtime_capability_references)
+    endpoints, _ = _batch_sync(references, token, manager, base_url, context)
     return endpoints
 
 
-def _reference_endpoint(
-    reference: CapabilityReference,
-    *,
-    token: str | None,
-    manager: AsyncTokenManager | SyncTokenManager,
-    usage_attribution: str | None,
-    base_url: str | None,
-    name: str | None,
-) -> AionMcpEndpoint:
+def _effective(context, references, templates) -> tuple[CapabilityReference, ...]:
+    """Expand before comparing selections, including distribution-specific inputs."""
+    effective = [_mcp_reference(item) for item in references]
+    for template in templates:
+        if context is None:
+            raise ValueError("runtime context is required for runtime MCP references")
+        if (resolved := template.resolve(context)) is not None:
+            effective.append(_mcp_reference(resolved))
+    return tuple(effective)
+
+
+def _prepare(references, token, manager, context, usage):
+    chunks = _chunks(ref.key.require_concrete() for ref in references if ref.nearest)
+    if not chunks:
+        return chunks, _snapshot(token, manager, context=context, usage=usage)
+    headers = _GeneratedHeaders(_headers(token, context, usage))
+    headers.source = _CallbackSource(manager, _explicit_fallback(context))
+    return chunks, headers
+
+
+async def _batch(references, token, manager, base_url, context, usage=None):
+    chunks, headers = _prepare(references, token, manager, context, usage)
+    batch = None
+    if chunks:
+        await _check(manager, token, headers)
+        batch = await _resolve(chunks, headers, base_url)
+        await _check(manager, token, headers)
+    return _destinations(references, headers, base_url, batch)
+
+
+def _batch_sync(references, token, manager, base_url, context, usage=None):
+    chunks, headers = _prepare(references, token, manager, context, usage)
+    batch = None
+    if chunks:
+        _check_sync(manager, token, headers)
+        batch = _resolve_sync(chunks, headers, base_url)
+        _check_sync(manager, token, headers)
+    return _destinations(references, headers, base_url, batch)
+
+
+def _destinations(references, headers, base_url, batch):
+    direct = {}
+    if batch:
+        failed = [f"{r.key} ({r.status})" for r in batch.results if r.reference is None]
+        if failed:
+            raise AionCapabilityResolutionError(
+                "Cannot load " + ", ".join(failed) + ". Choose an explicit target for ambiguous keys."
+            )
+        direct = {r.key: r.reference for r in batch.results}
     paths = AionControlPlanePaths(base_url)
-    return AionMcpEndpoint(
-        name=name or _capability_endpoint_name(reference),
-        url=paths.capability_url(reference),
-        headers=_snapshot(token, manager, usage=usage_attribution),
-    )
+    endpoints = []
+    names, urls = set(), set()
+    for ref in references:
+        if ref.nearest:
+            ref = direct[ref.key.require_concrete()]
+        url = paths.capability_url(ref)
+        name = _capability_endpoint_name(ref)
+        if batch:
+            if url in urls:
+                continue
+            if name in names:
+                raise AionCapabilityResolutionError("Distinct MCP destinations generate the same server name.")
+            names.add(name)
+            urls.add(url)
+        endpoints.append(AionMcpEndpoint(name=name, url=url, headers=headers))
+    return endpoints, batch.max_age_seconds if batch else 0
 
 
 def _mcp_reference(

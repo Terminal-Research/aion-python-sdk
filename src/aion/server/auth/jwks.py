@@ -111,6 +111,10 @@ class JwksKeySource:
             await self._fetch_shared()
         return self._keys.get(kid)
 
+    def _loaded_key(self, kid: str) -> Optional[jwt.PyJWK]:
+        """Read a known key without I/O when a sync call occupies the invocation loop."""
+        return self._keys.get(kid)
+
     async def refresh(self) -> bool:
         """Fetch the key set in a fetch that starts no earlier than this call; whether that fetch succeeded.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import datetime
 
 import jwt
@@ -11,7 +12,7 @@ from aion.core.exceptions import AionAuthenticationError
 from aion.core.principal import canonical_uuid
 from aion.core.runtime.context._execution import _Evidence, _Execution, _invocation
 from .verifier import (
-    ALGORITHM, USAGE_TYPE, InvalidTokenError, TokenVerifier, _DuplicateMemberError, _no_duplicates,
+    ALGORITHM, USAGE_TYPE, InvalidTokenError, TokenVerifier, _DuplicateMemberError, _no_duplicates, _check_claim_types,
 )
 
 _AUDIENCE = "aion-usage-attribution"
@@ -58,17 +59,33 @@ def _execution(claims: dict, version: str, deployment: str | None, ion: str | No
 def usage_scope(verifier: TokenVerifier | None, version: str | None, *,
                 deployment: str | None = None, ion: str | None = None):
     """Bind a lazy check to trusted runtime and invocation coordinates for this turn."""
-    async def verify(token: str, expected: str) -> _Evidence:
+    @contextmanager
+    def checked(token):
         try:
             header, claims = verifier._parts(token)
             if header.get("typ") != USAGE_TYPE:
                 raise ValueError
-            key = await verifier._verification_key(header, claims, _AUDIENCE)
-            signed = jwt.decode(token, key=key.key, algorithms=[ALGORITHM], issuer=verifier.issuer,
-                                audience=_AUDIENCE, options={"require": _REQUIRED, "strict_aud": True})
-            return _Evidence(_execution(signed, expected, deployment, ion), signed["exp"])
+            yield header, claims
         except (InvalidTokenError, jwt.PyJWTError, ValueError, TypeError, KeyError, _DuplicateMemberError,
                 RecursionError, OverflowError):
             raise AionAuthenticationError("Invalid signed usage attribution for this invocation.") from None
 
-    return _invocation(verify if verifier else None, version)
+    def decode(token, expected, key):
+        signed = jwt.decode(token, key=key.key, algorithms=[ALGORITHM], issuer=verifier.issuer,
+                            audience=_AUDIENCE, options={"require": _REQUIRED, "strict_aud": True})
+        return _Evidence(_execution(signed, expected, deployment, ion), signed["exp"])
+
+    async def verify(token: str, expected: str) -> _Evidence:
+        with checked(token) as (header, claims):
+            key = await verifier._verification_key(header, claims, _AUDIENCE)
+            return decode(token, expected, key)
+
+    def cached(token: str, expected: str) -> _Evidence:
+        with checked(token) as (header, claims):
+            _check_claim_types(claims)
+            key = verifier.keys._loaded_key(header["kid"])
+            if not key:
+                raise AionAuthenticationError("Use the async loader to refresh the verification keys.")
+            return decode(token, expected, key)
+
+    return _invocation(verify if verifier else None, version, cached)

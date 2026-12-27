@@ -67,6 +67,8 @@ class AionControlPlanePaths:
             ValueError: If the capability kind is not HTTP-addressable or the
                 reference does not contain the subject required by that kind.
         """
+        if reference.nearest:
+            raise ValueError("Resolve a nearest capability before building a direct path.")
         if reference.kind == CapabilityKind.MCP_SERVER:
             return self._mcp_path(reference)
         if reference.kind == CapabilityKind.A2A_ENDPOINT:
@@ -178,6 +180,8 @@ class AionControlPlanePaths:
         Returns:
             The relative path prefix for the subject.
         """
+        if subject.kind == CapabilitySubjectKind.DEPLOYMENT:
+            return f"/deployments/{_path_part(subject.value)}"
         if subject.kind == CapabilitySubjectKind.DISTRIBUTION:
             return f"/distributions/{_path_part(subject.value)}"
         if subject.kind == CapabilitySubjectKind.ENVIRONMENT:
