@@ -84,6 +84,7 @@ async def test_filters_and_confirmation_are_reapplied():
                 tool, = await toolset.get_tools_with_prefix(request)
                 approvals = {}
                 tc = SimpleNamespace(runtime_context=context, function_call_id="id", tool_confirmation=None,
+                                     session=SimpleNamespace(app_name="agent", id="first", user_id="user"),
                                      actions=SimpleNamespace(requested_tool_confirmations=approvals),
                                      request_confirmation=lambda **kw: approvals.update(id=kw))
                 result = await tool.run_async(args={}, tool_context=tc)
@@ -99,6 +100,13 @@ async def test_filters_and_confirmation_are_reapplied():
             with turn("A-2") as context:
                 request.runtime_context = tc.runtime_context = context
                 original, = await toolset.get_tools_with_prefix(request)
+                for call_id, session_id, user in [(None, "first", "user"), ("id", "second", "user"),
+                                                  ("id", "first", "other")]:
+                    tc.function_call_id, tc.session.id, tc.session.user_id = call_id, session_id, user
+                    with pytest.raises(AionCapabilityResolutionError):
+                        await original.run_async(args={}, tool_context=tc)
+                assert not api.calls
+                tc.function_call_id, tc.session.id, tc.session.user_id = "id", "first", "user"
                 await original.run_async(args={}, tool_context=tc)
                 assert api.calls == ["A-2"]
                 with pytest.raises(AionCapabilityResolutionError):

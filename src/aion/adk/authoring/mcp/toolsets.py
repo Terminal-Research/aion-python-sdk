@@ -220,17 +220,24 @@ def _selected_tool(tool, binding, provider, pending):
     async def run_async(*, args, tool_context):
         call_id = getattr(tool_context, "function_call_id", None)
         confirmation = getattr(tool_context, "tool_confirmation", None)
+
+        def approval_key():
+            # ADK call IDs can repeat in other conversations on this executor.
+            session = getattr(tool_context, "session", None)
+            if not call_id or session is None:
+                raise AionCapabilityResolutionError(_STALE)
+            return session.app_name, session.user_id, session.id, call_id, tool.name
+
         async with binding.calling(provider(tool_context)):
-            # An approval can arrive after a resume. Only the same still-live
-            # inventory can honor a confirmation it originally requested.
-            if confirmation and call_id:
-                if (call_id, tool.name) not in pending:
+            if confirmation is not None:
+                approval = approval_key()
+                if approval not in pending:
                     raise AionCapabilityResolutionError(_STALE)
-                pending.remove((call_id, tool.name))
+                pending.remove(approval)
             result = await run(args=args, tool_context=tool_context)
             actions = getattr(tool_context, "actions", None)
-            if not confirmation and call_id and call_id in getattr(actions, "requested_tool_confirmations", {}):
-                pending.add((call_id, tool.name))
+            if confirmation is None and call_id in (getattr(actions, "requested_tool_confirmations", None) or {}):
+                pending.add(approval_key())
             return result
 
     bound.run_async = run_async

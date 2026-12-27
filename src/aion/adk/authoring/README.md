@@ -79,8 +79,9 @@ context. Register a toolset with
 `capability_references=[CapabilityReference.nearest_mcp(key="mcp.analytics")]`
 once on the agent. ADK receives the tools selected for each execution,
 including calls without a readonly context. Filters, prefixes and confirmation
-apply to each collection or call. If a confirmation no longer matches the
-selected tools, ask the model for a new decision. Synchronous toolsets are
+apply to each collection or call. A confirmation requires the original ADK
+session, user, function call ID and selected tools. If any of these change,
+ask the model for a new decision. Synchronous toolsets are
 fixed snapshots. Build them again when the execution changes.
 
 ```python

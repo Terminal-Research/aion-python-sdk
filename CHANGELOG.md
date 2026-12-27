@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **adk:** match nearest tool approvals to the original session and function call
+
 * **langgraph:** keep nearest tools from a custom client factory within the current invocation
 
 * **proxy:** preserve separate `Set-Cookie` headers on custom routes behind the multi-agent proxy
