@@ -950,3 +950,12 @@ preview, interactive proxy and direct addresses. Available bases expire after
 one minute. A missing address is retried on the next request for that
 address. Local servers can start without credentials.
 Shutdown clears the binding and cancels pending discovery.
+
+### Signed usage during tool selection
+
+The first nearest lookup in a turn verifies the forwarded usage JWT against
+the invocation key source and the presenting Version. A verified HTTP callback
+also has to match the admitted deployment. Only the signed execution principal
+selects Behavior tools. The receiving environment can separate locations.
+Usage cannot authenticate an incoming request. Each callback still sends
+the original attribution and Aion rechecks permissions.

@@ -16,6 +16,7 @@ from aion.core.principal import InvalidPrincipalError, Principal, canonical_uuid
 
 from .caller import Assurance
 from .mode import deployment_id
+from .usage import usage_scope
 from .verifier import (
     CONTRACT_VERSION, InvalidTokenError, KeysUnavailableError, TokenClaim, TokenVerifier, claimed_kind,
 )
@@ -133,7 +134,10 @@ async def application_invocation(request: Request, verifier: TokenVerifier, agen
         invocation, carrier = HttpInvocation("invalid"), None
     request.scope[_SCOPE_KEY] = invocation
     try:
-        with http_callback_scope(carrier, rejected=invocation.status in ("invalid", "unavailable")):
+        with (
+            http_callback_scope(carrier, rejected=invocation.status in ("invalid", "unavailable")),
+            usage_scope(verifier, invocation.version_id or version_id, deployment=invocation.deployment_id),
+        ):
             yield
     finally:
         request.scope.pop(_SCOPE_KEY, None)

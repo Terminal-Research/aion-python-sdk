@@ -270,6 +270,8 @@ class AppFactory:
             conversations=conversations,
             outcomes=self.store_manager.get_task_outcomes(),
             turns=turns,
+            verifier=self.token_verifier,
+            version_id=str(self.runtime_identity.version_id) if self.runtime_identity else None,
         )
 
         return AionRequestHandler(

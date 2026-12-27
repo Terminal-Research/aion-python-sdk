@@ -192,3 +192,9 @@ Use `mode="direct"` to bypass Aion sign-in and forwarding. All modes follow Stab
 default. Set `target="version"` to pin the running Version. Supply only the
 application path, query and optional fragment. An unbound runtime or
 missing selection raises `aion.core.exceptions.PublicUrlUnavailableError`.
+
+The server keeps verified tool selection evidence in a private invocation scope.
+It expires with the signed attribution and is cleared at turn exit, including
+cancellation. Runtime context fields, checkpoints and caller identity never
+supply a verified executor. Without verification, callbacks still carry their
+original attribution for Aion to check.

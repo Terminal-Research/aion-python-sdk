@@ -36,6 +36,7 @@ ALGORITHM = "ES256"
 
 INVOCATION_TYPE = "aion-invocation+jwt"
 SESSION_TYPE = "aion-session+jwt"
+USAGE_TYPE = "aion-usage-attribution+jwt"
 HTTP_TYPE = "aion-http+jwt"
 
 ANONYMOUS_SESSION_AUDIENCE = "urn:aion:a2a:anonymous-session"
@@ -112,7 +113,7 @@ def claimed_kind(token: str) -> TokenClaim:
         claims = None if oversized else _parse_segment(segments[1])
     except _DuplicateMemberError:
         return TokenClaim.DAMAGED_AION
-    if header is not None and header.get("typ") in (INVOCATION_TYPE, SESSION_TYPE, HTTP_TYPE):
+    if header is not None and header.get("typ") in (INVOCATION_TYPE, SESSION_TYPE, HTTP_TYPE, USAGE_TYPE):
         return TokenClaim.AION
     token_use = claims.get("token_use") if claims is not None else None
     if isinstance(token_use, str) and token_use in {"http_invocation", *(kind.value for kind in CredentialKind)}:
@@ -234,6 +235,10 @@ class TokenVerifier:
 
     async def _verified(self, token: str, header: dict[str, Any],
                         unverified_claims: dict[str, Any], audience: str) -> dict[str, Any]:
+        key = await self._verification_key(header, unverified_claims, audience)
+        return _decode(token, unverified_claims, key=key.key, audience=audience, issuer=self.issuer)
+
+    async def _verification_key(self, header: dict[str, Any], unverified_claims: dict[str, Any], audience: str):
         kid = header.get("kid")
         if not isinstance(kid, str) or not kid:
             raise InvalidTokenError("the bearer token has no 'kid' header")
@@ -241,8 +246,7 @@ class TokenVerifier:
         key = await self.keys.key_for(kid)
         if key is None:
             key = await self._refreshed_key(kid, unverified_claims, audience=audience)
-
-        return _decode(token, unverified_claims, key=key.key, audience=audience, issuer=self.issuer)
+        return key
 
     async def _refreshed_key(self, kid: str, unverified_claims: dict[str, Any], *, audience: str) -> Any:
         """The key ``kid`` names after the key set is fetched again, for a token that key could make valid."""

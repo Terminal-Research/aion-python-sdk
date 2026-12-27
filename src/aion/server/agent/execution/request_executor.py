@@ -39,6 +39,9 @@ from aion.server.a2a.utils import routed_extension_of
 from aion.server.agent.adapters import AgentFrameworkExecutor, ExecutionConfig, StateScope, TaskExecutor
 from aion.server.agent.aion_agent import AionAgent
 from aion.server.agent.execution.scope import set_task_id
+from aion.server.auth.caller import verified_caller
+from aion.server.auth.usage import usage_scope
+from aion.server.auth.verifier import TokenVerifier
 from aion.server.files.a2a import A2AFileTransformer
 from aion.server.files.turn import TurnFiles, turn_files
 from aion.server.opentelemetry import traced
@@ -280,6 +283,8 @@ class AionAgentRequestExecutor(AgentExecutor):
             conversations: Optional[StoredConversations] = None,
             outcomes: Optional[TaskOutcomes] = None,
             turns: Optional[ConversationTurns] = None,
+            verifier: Optional[TokenVerifier] = None,
+            version_id: Optional[str] = None,
     ):
         """Build the executor over the agent's framework executor and the extensions' executors.
 
@@ -298,7 +303,11 @@ class AionAgentRequestExecutor(AgentExecutor):
             turns: Which turn holds each context - the one the request
                 context builder takes contexts on; without it no turn holds
                 its context.
+            verifier: Shared invocation keys for lazy usage verification.
+            version_id: Version established by the managed runtime, if known.
         """
+        self._verifier = verifier
+        self._version_id = version_id
         self.agent = aion_agent
         self.pool = TaskExecutorPool(default=aion_agent.get_executor(), extensions=dict(extensions or {}))
         self._file_transformer = file_transformer
@@ -410,10 +419,12 @@ class AionAgentRequestExecutor(AgentExecutor):
         while it answers, and it sits inside the span of the A2A method that
         started the turn.
         """
+        caller = verified_caller(getattr(context, "call_context", None))
+        ion = caller.gateway.terminal_agent_environment_id if caller and caller.gateway else None
         with traced(
                 TURN_SPAN_NAME,
                 attributes={"a2a.task.id": context.task_id, "gen_ai.conversation.id": context.context_id},
-        ):
+        ), usage_scope(self._verifier, self._version_id, ion=ion):
             previous = await AionRuntimeContextRegistry.aget_current_context()
             try:
                 await self._execute(context, event_queue)

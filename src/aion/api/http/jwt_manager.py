@@ -19,6 +19,8 @@ from aion.api.exceptions import (
     AionAuthenticationError, AionCredentialsNotConfiguredError,
     AionCredentialsRejectedError, AionTokenUnavailableError,
 )
+from aion.core.principal import canonical_uuid
+from aion.core.runtime.context._execution import _Owner
 from aion.core.settings import api_settings
 
 from .client import AionHttpClient, auth_tokens_url
@@ -99,6 +101,7 @@ class Token:
             whatever principal this token belongs to
         subject_type (Optional[str]): The ``sub_type`` claim as issued - what
             kind of principal ``subject`` identifies
+        organization_id: Workspace when the credential is workspace-scoped.
     """
 
     value: str
@@ -106,6 +109,7 @@ class Token:
     version_id: Optional[str] = None
     subject: Optional[str] = None
     subject_type: Optional[str] = None
+    organization_id: Optional[str] = None
 
     @classmethod
     def from_jwt(cls, token: str) -> "Token":
@@ -139,6 +143,7 @@ class Token:
             version_id=subject if subject_type == VERSION_SUBJECT_TYPE else None,
             subject=subject,
             subject_type=subject_type,
+            organization_id=payload.get("org_id"),
         )
 
     @property
@@ -294,6 +299,15 @@ class AionJWTManager(ABC):
                 if self.should_refresh_token():
                     await self._refresh_token()
                 return self._usable_token().value
+
+    def _owner_for(self, bearer: str) -> _Owner | None:
+        """Read ownership only for the active token issued to this manager."""
+        token = self._token
+        if token is None or token.value != bearer or token.expired or not canonical_uuid(token.version_id):
+            return None
+        if token.organization_id is not None and not canonical_uuid(token.organization_id):
+            return None
+        return _Owner(token.version_id, token.organization_id)
 
     async def get_version_id(self) -> Optional[str]:
         """Return the version ID if available during optional version discovery.

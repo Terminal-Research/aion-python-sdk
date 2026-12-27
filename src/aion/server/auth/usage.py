@@ -1,0 +1,74 @@
+"""Verify usage solely to partition local selections. This never authenticates a caller."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+
+import jwt
+
+from aion.core.exceptions import AionAuthenticationError
+from aion.core.principal import canonical_uuid
+from aion.core.runtime.context._execution import _Evidence, _Execution, _invocation
+from .verifier import (
+    ALGORITHM, USAGE_TYPE, InvalidTokenError, TokenVerifier, _DuplicateMemberError, _no_duplicates,
+)
+
+_AUDIENCE = "aion-usage-attribution"
+_REQUIRED = ["iss", "aud", "sub", "presenter", "version", "iat", "nbf", "exp", "metered_usage_context"]
+
+
+def _object(value: str) -> dict:
+    obj = json.loads(value, object_pairs_hook=_no_duplicates)
+    if not isinstance(obj, dict):
+        raise ValueError
+    return obj
+
+
+def _execution(claims: dict, version: str, deployment: str | None, ion: str | None) -> _Execution:
+    expected = {"principalId": version, "principalType": {"AionVersion": {}}}
+    if (not canonical_uuid(version) or type(claims["version"]) is not int or claims["version"] != 1
+            or not claims["iat"] <= claims["nbf"] < claims["exp"]
+            or any(_object(claims[field]) != expected for field in ("sub", "presenter"))):
+        raise ValueError
+    context = _object(claims["metered_usage_context"])
+    payer = canonical_uuid(context["payerOrganizationId"])
+    attribution = context["attribution"]
+    if not payer or not isinstance(attribution, dict):
+        raise ValueError
+    executor = attribution.get("executionPrincipal")
+    if deployment is not None:
+        root = context["admission"]
+        if (not canonical_uuid(deployment) or claims["http_deployment_id"] != deployment
+                or not isinstance(root, dict) or not canonical_uuid(root["rootId"])
+                or root["organizationId"] != payer or not datetime.fromisoformat(root["admittedAt"]).tzinfo
+                or executor is not None or attribution.get("agentPrincipal") is not None
+                or root.get("agentPrincipal") is not None
+                or root.get("originatorPrincipal") != attribution.get("originatorPrincipal")):
+            raise ValueError
+        return _Execution("http", deployment)
+    if "http_deployment_id" in claims or not isinstance(executor, dict):
+        raise ValueError
+    for kind in ("AionAgentIdentity", "AionAgentEnvironment"):
+        if executor["principalType"] == {kind: {}} and canonical_uuid(executor["principalId"]):
+            return _Execution(kind, executor["principalId"], ion)
+    raise ValueError
+
+
+def usage_scope(verifier: TokenVerifier | None, version: str | None, *,
+                deployment: str | None = None, ion: str | None = None):
+    """Bind a lazy check to trusted runtime and invocation coordinates for this turn."""
+    async def verify(token: str, expected: str) -> _Evidence:
+        try:
+            header, claims = verifier._parts(token)
+            if header.get("typ") != USAGE_TYPE:
+                raise ValueError
+            key = await verifier._verification_key(header, claims, _AUDIENCE)
+            signed = jwt.decode(token, key=key.key, algorithms=[ALGORITHM], issuer=verifier.issuer,
+                                audience=_AUDIENCE, options={"require": _REQUIRED, "strict_aud": True})
+            return _Evidence(_execution(signed, expected, deployment, ion), signed["exp"])
+        except (InvalidTokenError, jwt.PyJWTError, ValueError, TypeError, KeyError, _DuplicateMemberError,
+                RecursionError, OverflowError):
+            raise AionAuthenticationError("Invalid signed usage attribution for this invocation.") from None
+
+    return _invocation(verify if verifier else None, version)

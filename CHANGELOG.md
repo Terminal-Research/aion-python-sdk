@@ -8,6 +8,8 @@
 
 ### Features
 
+* **server:** verify signed execution attribution for request-local tool selection
+
 * **server:** skip migrations for current SDK and LangGraph schemas on startup and during `aion db migrate`
 
 * **core:** build preview, signed-in interactive proxy and direct agent links with `public_url` and `AionRuntimeContext.public_url`
