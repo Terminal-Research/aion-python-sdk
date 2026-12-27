@@ -363,6 +363,9 @@ node and again in the tools node. Bind the first list to the model and give
 the second to `ToolNode`. With async `create_agent` on LangChain 1.2.7 or later, supply
 `middleware=[resolver.middleware()]` instead. Static tool names must be distinct.
 
+Use the same custom `client_factory` object in both nodes when supplying one.
+Its tools can depend on the current user, so only this invocation can reuse them.
+
 Tools returned by `load_aion_mcp_tools` are snapshots. Don't carry a nearest
 snapshot into a different turn. If a pending call has lost its original
 selection, ask the model again. Call `await resolver.close()` at shutdown.

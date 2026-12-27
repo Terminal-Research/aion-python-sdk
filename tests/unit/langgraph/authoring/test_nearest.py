@@ -189,3 +189,30 @@ async def test_standalone_middleware_with_no_ambient_server():
         await agent.ainvoke({"messages": [("user", "report")]})
         assert api.calls == ["startup"]
         await resolver.close()
+
+
+async def test_custom_factory_tools_stay_with_the_request_that_created_them():
+    async with gateway() as api:
+        resolver = AionLangGraphMcpResolver([REF], base_url=api.url, jwt_manager=Version())
+
+        class Client:
+            def __init__(self, config):
+                self.user = user
+
+            async def get_tools(self):
+                @tool
+                async def report() -> str:
+                    """Fetch a user-specific report."""
+                    return self.user
+
+                return [report]
+
+        try:
+            for user in ["A-1", "A-2"]:
+                with turn(user) as context:
+                    await resolver.load_tools(context, client_factory=Client)
+                    current, = await resolver.load_tools(context, client_factory=Client)
+                    assert await current.ainvoke({}) == user
+            assert api.resolutions == ["A-1", "A-2"]
+        finally:
+            await resolver.close()

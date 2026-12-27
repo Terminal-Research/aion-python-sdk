@@ -149,7 +149,8 @@ class AionLangGraphMcpResolver:
             context: Optional Aion runtime context. Required when runtime
                 capability references are configured.
             client_factory: Optional test or customization hook for creating
-                the MCP client from a ``MultiServerMCPClient`` config.
+                the MCP client from a ``MultiServerMCPClient`` config. A custom
+                factory's nearest tools are scoped to one invocation.
 
         Returns:
             LangChain-compatible tools; see :func:`load_aion_mcp_tools` for
@@ -382,7 +383,9 @@ async def _nearest(cache, context, references, templates, manager, base_url, cli
     async def load(endpoints, resources):
         return _unique(await _discover(endpoints, client_factory))
 
-    binding = await cache.select(context, references, templates, manager, base_url, load, (id(client_factory),))
+    # A custom client can build user-specific schemas and implementations.
+    binding = await cache.select(context, references, templates, manager, base_url, load,
+                                 request_dependency=client_factory)
     return [_tool(tool, binding) for tool in binding.entry.tools]
 
 

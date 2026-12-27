@@ -117,7 +117,8 @@ class _SelectionCache:
         self._live = set()
         self.closed = False
 
-    async def select(self, context, references, templates, manager, base_url, load, settings=()):
+    async def select(self, context, references, templates, manager, base_url, load, settings=(), *,
+                     request_dependency=None):
         manager = manager or aion_jwt_manager
         origin = AionControlPlanePaths(base_url).api_base_url()
         effective = _effective(context, references, templates)
@@ -125,9 +126,13 @@ class _SelectionCache:
         stamp = await _stamp(manager, token, context)
         key = _Key(origin, stamp.owner, stamp.execution, effective, settings, id(manager))
         invocation = _current.get()
-        local_key = (self, key, stamp.unknown_credential)
+        reusable = stamp.reusable and request_dependency is None
+        if invocation and request_dependency is not None:
+            # Keep an unhashable factory's identity stable only within this invocation.
+            invocation.local[self, id(request_dependency)] = request_dependency
+        local_key = (self, key, stamp.unknown_credential, id(request_dependency))
         # Each waiter owns its own cancellation and can retry a failed leader.
-        lock_key = key if stamp.reusable else (key, stamp.invocation or object())
+        lock_key = key if reusable else (key, stamp.invocation or object())
         lock = self._locks.setdefault(lock_key, asyncio.Lock())
         async with lock:
             if self.closed:
@@ -136,7 +141,7 @@ class _SelectionCache:
                 raise AionCapabilityResolutionError(_STALE)
             entry = invocation.local.get(local_key) if invocation else None
             if entry is None or entry.invalid:
-                entry = self.entries.get(key) if stamp.reusable else None
+                entry = self.entries.get(key) if reusable else None
                 if entry is not None and monotonic() >= entry.deadline:
                     self._retire(entry)
                     entry = None
@@ -144,7 +149,7 @@ class _SelectionCache:
                     entry = _Entry(self, key)
                     binding = _Binding(entry, stamp, manager, _explicit_fallback(context), references, templates)
                     await self._load(binding, token, context, load)
-                    if stamp.reusable and entry.deadline > monotonic():
+                    if reusable and entry.deadline > monotonic():
                         self._publish(key, entry)
                     elif invocation is None:
                         # An unscoped snapshot owns resources but must never be looked up again.
