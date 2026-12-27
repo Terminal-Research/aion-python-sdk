@@ -1,15 +1,22 @@
 """Real ADK collection against the loopback Aion gateway."""
 
+import asyncio
+import gc
+import weakref
+from contextvars import ContextVar
 from types import SimpleNamespace
 
 import pytest
 from google.adk.agents import LlmAgent
 from google.adk.agents.readonly_context import ReadonlyContext
+from mcp.client.session import ClientSession
+from opentelemetry.sdk.trace import TracerProvider
+from starlette.responses import Response
 
 from aion.adk.authoring import aion_adk_mcp_toolset
 from aion.api import AionCapabilityResolutionError, CapabilityReference
 from tests.unit.mcp.test_selection import Version, turn
-from tests.unit.support.nearest import KEY, gateway
+from tests.unit.support.nearest import Gateway, KEY, gateway
 
 
 def build(api, **options):
@@ -45,6 +52,109 @@ async def test_adk_collection_and_dispatch_with_reused_or_absent_ids():
         finally:
             await toolset.close()
         assert not toolset._selections._live
+
+
+async def test_reusable_session_releases_opening_turn_and_last_sender_while_idle(monkeypatch):
+    ambient = ContextVar("current_request")
+
+    async def use_session(carrier):
+        with turn(carrier) as context:
+            # A server turn supplies both an ambient context and the explicit
+            # context used for discovery. Neither may outlive this task.
+            ambient.set(context)
+            tool, = await toolset.get_tools(readonly(context, carrier))
+            if carrier == "A-2":
+                await tool.run_async(args={}, tool_context=SimpleNamespace(runtime_context=context))
+            return weakref.ref(context)
+
+    async with gateway() as api:
+        toolset = build(api)
+        try:
+            loop = asyncio.get_running_loop()
+            clock = loop.time
+            for carrier, elapsed in [("A-1", 3600), ("A-2", 7200)]:
+                runtime = await asyncio.create_task(use_session(carrier))
+                # Cancelled asyncio deadlines also hold context copies.
+                # Drain them without advancing the SDK's selection clock
+                # or closing the session. No later turn can mask a leak.
+                monkeypatch.setattr(loop, "time", lambda offset=elapsed: clock() + offset)
+                drained = asyncio.Event()
+                loop.call_soon(drained.set)
+                await drained.wait()
+                gc.collect()
+                assert runtime() is None
+            assert api.initializations == api.listings == api.resolutions == ["A-1"]
+            assert api.calls == ["A-2"]
+        finally:
+            await toolset.close()
+
+
+async def test_cancelling_an_overlapping_call_keeps_the_session_and_next_sender(monkeypatch):
+    waiting, release = asyncio.Event(), asyncio.Event()
+    calls, cancellations = [], []
+    traces, expected = {}, {}
+    handle = Gateway.handle
+    tracer = TracerProvider().get_tracer(__name__)
+    send = ClientSession.send_request
+
+    async def instrumented_send(self, *args, **kwargs):
+        # Exercise a recording transport without changing the global tracer.
+        # In an isolated MCP 2 task its span starts a different trace.
+        with tracer.start_as_current_span("transport"):
+            return await send(self, *args, **kwargs)
+
+    async def pause_first_call(self, request):
+        message = await request.json()
+        carrier = request.headers.get("aion-usage-attribution")
+        if message.get("method") == "tools/call":
+            query = message["params"]["arguments"]["query"]
+            calls.append((query, carrier))
+            meta = message["params"].get("_meta", {})
+            traces[query] = request.headers.get("traceparent"), meta.get("traceparent")
+            if query == "A-1":
+                waiting.set()
+                await release.wait()
+        if message.get("method") == "notifications/cancelled":
+            cancellations.append((request.headers.get("authorization"), carrier))
+            return Response(status_code=202)
+        return await handle(self, request)
+
+    async def call(carrier):
+        with turn(carrier) as context, tracer.start_as_current_span(carrier) as span:
+            expected[carrier] = f"{span.get_span_context().trace_id:032x}"
+            tool, = await toolset.get_tools(readonly(context, carrier))
+            result = await tool.run_async(
+                args={"query": carrier}, tool_context=SimpleNamespace(runtime_context=context)
+            )
+            assert "result-A" in str(result)
+
+    monkeypatch.setattr(Gateway, "handle", pause_first_call)
+    monkeypatch.setattr(ClientSession, "send_request", instrumented_send)
+    async with gateway() as api:
+        toolset = build(api)
+        first = asyncio.create_task(call("A-1"))
+        try:
+            async with asyncio.timeout(10):
+                await waiting.wait()
+                await call("A-2")
+                first.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await first
+                release.set()
+                await call("A-3")
+            assert calls == [("A-1", "A-1"), ("A-2", "A-2"), ("A-3", "A-3")]
+            for query, (header, meta) in traces.items():
+                assert header and header == meta
+                assert header.split("-")[1] == expected[query]
+            # MCP 2 can deliver a courtesy cancellation before or after
+            # the caller exits. It must never pick up another turn.
+            assert all(auth == "Bearer token" and who in ("A-1", None) for auth, who in cancellations)
+            assert api.initializations == api.listings == api.resolutions == ["A-1"]
+        finally:
+            release.set()
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            await toolset.close()
 
 
 async def test_without_readonly_context_and_inventory_denial(monkeypatch):

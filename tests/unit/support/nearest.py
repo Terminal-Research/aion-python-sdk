@@ -19,6 +19,7 @@ TARGETS = {"startup": ID, "A": "41e74396-2ade-4de5-bf75-d4dc06b6ad77", "B": "0c2
 class Gateway:
     def __init__(self):
         self.resolutions = []
+        self.initializations = []
         self.listings = []
         self.calls = []
         self.accounts = {}
@@ -46,6 +47,7 @@ class Gateway:
         if method == "server/discover":
             return JSONResponse({**reply, "error": {"code": -32601, "message": "unsupported"}})
         if method == "initialize":
+            self.initializations.append(carrier)
             result = {"protocolVersion": payload["params"]["protocolVersion"], "capabilities": {"tools": {}},
                       "serverInfo": {"name": "demo", "version": "1.0"}}
         elif method == "tools/list":

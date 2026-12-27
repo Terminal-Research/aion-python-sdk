@@ -23,7 +23,9 @@ from aion.api.control_plane import (
 from aion.api.control_plane.resolution import _check, _check_sync, _chunks, _headers, _resolve, _resolve_sync
 from aion.core.exceptions import AionCapabilityResolutionError
 from aion.api.exceptions import AionAuthenticationError
-from aion.api.callback_attribution import apply_callback_headers, callback_headers, valid_trace_context
+from aion.api.callback_attribution import (
+    apply_callback_headers, callback_headers, inject_trace_context, valid_trace_context,
+)
 from aion.api.callback_errors import async_callback_response_hook
 from aion.api.http import aion_jwt_manager
 from aion.core.constants import AION_USAGE_ATTRIBUTION_HEADER, TRACEABILITY_EXTENSION_URI_V1
@@ -75,9 +77,17 @@ class _CallbackSource:
             raise AionAuthenticationError("Unable to obtain an Aion API token.")
         return {"Authorization": f"Bearer {token}"}
 
+    def current_context(self) -> AionRuntimeContext | None:
+        return get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback)
+
+    def trace(self) -> dict[str, str]:
+        headers = {}
+        inject_trace_context(headers, self.current_context())
+        return headers
+
     async def headers(self) -> dict[str, str]:
         auth = await self.token_headers()
-        context = get_aion_runtime_context() or (self.invocation.get() if self.invocation else self.fallback)
+        context = self.current_context()
         if self.guard is not None:
             await self.guard(auth["Authorization"][7:], context)
         return callback_headers(auth, context=context, include_trace=True)
@@ -263,7 +273,7 @@ class AionMcpEndpoint:
         return {self.name: self.as_langchain_config()}
 
 
-def _message_builder(client, session: SessionRequests | None):
+def _message_builder(client, session: SessionRequests | None, source: _CallbackSource | None):
     """Resolve MCP metadata before HTTP serialization and keep secrets out of the payload."""
     build = client.build_request
 
@@ -279,6 +289,10 @@ def _message_builder(client, session: SessionRequests | None):
             meta = {}
         selected = valid_trace_context(meta)
         if rpc == "tools/call" or meta:
+            # An isolated MCP 2 worker may start a fresh trace for the same
+            # request. Use the parent from before isolation for both carriers.
+            if session and source and mcp_major() == 2:
+                selected = session.sender_trace(source.trace) or selected
             # ADK and MCP may inject the global propagator's baggage into _meta.
             # Preserve application metadata and select one parent for both carriers.
             if not selected:
@@ -337,6 +351,12 @@ def aion_mcp_http_client(
     def maintenance(request):
         if request.method == "DELETE":
             return True
+        if request.method == "POST" and session and session.detached():
+            # MCP 2 queues a courtesy cancellation before the caller exits.
+            # It may reach HTTP after the turn is gone. Only that cleanup
+            # notice can use Version auth here. A late tool call must still
+            # pass the selection guard and must never borrow the next turn.
+            return request.extensions.get("aion.mcp.rpc") == ("notifications/cancelled", None)
         if request.method != "GET":
             return False
         if "last-event-id" not in request.headers:
@@ -368,6 +388,8 @@ def aion_mcp_http_client(
             resolved = await source.token_headers()
             for name in _INVOCATION_HEADERS:
                 request.headers.pop(name, None)
+        elif session:
+            resolved = await session.headers()
         else:
             resolved = await source.headers()
         apply_callback_headers(
@@ -377,7 +399,7 @@ def aion_mcp_http_client(
         request.extensions["aion.mcp.prepared"] = True
 
     client = create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
-    client.build_request = _message_builder(client, session)
+    client.build_request = _message_builder(client, session, source)
     client.event_hooks["request"].append(prepare)
     if source and source.invalidate:
         client.event_hooks["response"].append(_observe(_url, source.invalidate))

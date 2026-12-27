@@ -32,10 +32,18 @@ selected parent's trace state. The SDK omits OpenTelemetry baggage.
 A third-party client built from a config alone should open a session
 per invocation, as LangChain's `get_tools()` tools do.
 
-MCP 2 carries the sender's context into its HTTP transport. With MCP 1, if
-the client library cannot associate the writer with its session, the SDK
-logs a warning and opens a fresh session for each operation. Stateful
-operations such as subscriptions need a compatible persistent transport.
+MCP 2 carries the sender's context into its HTTP transport. Its idle streams
+keep the last copy. For a pooled ADK session the SDK gives each request a
+separate reference to its caller and clears that reference on return or
+cancellation. The HTTP header and tool metadata keep the caller's trace
+parent even if the worker starts a new trace. A cancellation notice that
+arrives after its caller exits uses only Version credentials. Nearest tool
+calls still require a valid selection.
+
+With MCP 1, if the client library cannot associate the writer with its
+session, the SDK logs a warning and opens a fresh session for each operation.
+Stateful operations such as subscriptions need a compatible persistent
+transport.
 
 ```python
 from langchain_mcp_adapters.client import MultiServerMCPClient

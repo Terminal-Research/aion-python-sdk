@@ -1,23 +1,29 @@
-"""Carry invocation headers across MCP 1's background POST writer.
+"""Keep pooled session workers independent of the invocation that opens them.
 
 MCP 1 queues JSON-RPC messages to a task started when the session opens.
-HTTP hooks in that task see the opener's context. Pair the two ends of
+HTTP hooks in that task cannot infer the sender. Pair the two ends of
 each SDK-owned session during setup, then hand off headers by request ID.
 Only W3C trace fields belong in the message. Credentials stay in memory.
+
+MCP 2 forwards each sender's context but also keeps its last copy while
+idle. Release the caller from that copy when the operation finishes.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import replace
-from functools import cache
+from contextvars import Context, ContextVar, copy_context
+from dataclasses import dataclass, replace
+from functools import cache, wraps
 from importlib.metadata import version
 from typing import Any
 from uuid import uuid4
+
+from aion.api.callback_attribution import valid_trace_context
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +55,21 @@ class InvocationSession:
 HeaderProvider = Callable[[], Awaitable[dict[str, str]]]
 
 
+@dataclass(repr=False)
+class _Sender:
+    """A transport may keep this reference after the request releases its context."""
+
+    context: Context | None
+    parent: dict[str, str]
+
+
 class SessionRequests:
     """One session's pending requests, never shared across connections."""
 
     def __init__(self, factory: Any) -> None:
         self.factory = factory
         self.provider: HeaderProvider | None = None
+        self._sender: ContextVar[_Sender | None] = ContextVar("aion_mcp_sender", default=None)
         self.bound = False
         self.pending: dict[int | str, dict[str, str]] = {}
         self.resumptions: dict[str, tuple[str, dict[str, str]]] = {}
@@ -68,6 +83,73 @@ class SessionRequests:
             return None
         requests.provider = provider
         return requests
+
+    async def open(self, create, *args, **kwargs):
+        """Start pooled ADK workers and scope the transport's outgoing requests."""
+        async def connect():
+            session = await create(*args, **kwargs)
+            # Bind before leaving the task that published the session. A
+            # cancelled waiter must not leave an unbound session in the pool.
+            if mcp_major() == 2:
+                if self.provider is not None:
+                    self._bind_sender(session)
+                return session
+            return session if self.bind(session) else None
+
+        # ADK starts tasks inside create_session, including on reconnect.
+        # Inheriting the caller's context would retain the user's runtime,
+        # signed attribution and trace for the entire life of the pool.
+        return await self._isolated(connect(), opening=True)
+
+    def _bind_sender(self, session):
+        # Unlike MCP 1's single writer, MCP 2 propagates the sender's
+        # context. Wrap only the new session that claimed our HTTP factory.
+        # Pool hits keep the same wrapper and session identity.
+        send = session.send_request
+
+        @wraps(send)
+        async def send_request(request, *args, **kwargs):
+            # MCP 2 can overwrite ADK's explicit parent with a new root
+            # span inside the isolated task. Preserve only the W3C fields.
+            meta = getattr(getattr(request, "params", None), "meta", None)
+            parent = valid_trace_context(meta) if isinstance(meta, dict) else {}
+            return await self._isolated(send(request, *args, **kwargs), parent=parent)
+
+        session.send_request = send_request
+
+    async def _isolated(self, operation, *, opening=False, parent=None):
+        # One revocable reference per operation keeps overlapping sends
+        # independent. A task or stream can copy it, but once the operation
+        # ends even a cancelled send leaves no caller in those copies.
+        sender = _Sender(copy_context(), parent or {})
+        isolated = Context()
+        isolated.run(self._sender.set, sender)
+        if opening:
+            isolated.run(opening_session.set, self)
+        try:
+            return await asyncio.create_task(operation, context=isolated)
+        finally:
+            sender.context = None
+            sender.parent.clear()
+
+    def sender_trace(self, current: Callable[[], dict[str, str]]) -> dict[str, str]:
+        """Read the caller's parent before serializing the RPC in an isolated worker."""
+        sender = self._sender.get()
+        if sender is None or sender.context is None:
+            return {}
+        return sender.parent or sender.context.run(current)
+
+    async def headers(self) -> dict[str, str]:
+        """Resolve the handshake or RPC headers in a short-lived copy of the sender's context."""
+        sender = self._sender.get()
+        if sender is not None and sender.context is not None:
+            return await asyncio.create_task(self.provider(), context=sender.context.copy())
+        return await self.provider()
+
+    def detached(self) -> bool:
+        """Return whether this worker has already outlived its sender."""
+        sender = self._sender.get()
+        return sender is not None and sender.context is None
 
     def bind(self, session: Any) -> bool:
         # Pooled ADK sessions are returned more than once. Only the first

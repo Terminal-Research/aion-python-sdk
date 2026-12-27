@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **adk:** release each turn's runtime context while reusing MCP sessions
+
 * **core:** keep synchronous model credentials paired with their request when threads share a client
 
 * **langgraph:** reject pending nearest tool calls when another turn invalidates their selection

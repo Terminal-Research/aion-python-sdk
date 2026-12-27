@@ -26,7 +26,7 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints_sync,
 )
 from aion.mcp._selection import _SelectionCache, _STALE
-from aion.mcp._session import InvocationSession, mcp_major, session_setup
+from aion.mcp._session import InvocationSession, session_setup
 from aion.mcp.endpoints import _explicit_fallback
 
 if TYPE_CHECKING:
@@ -54,8 +54,9 @@ def aion_adk_mcp_toolset(
     await its close method at shutdown.
 
     A pooled session resolves credentials and the turn's attribution and
-    trace for each request. If MCP 1 session hooks are unavailable, the
-    toolset opens a fresh session for each operation and logs a warning.
+    trace for each request. Idle session workers retain no turn context.
+    If MCP 1 session hooks are unavailable, the toolset opens a fresh
+    session for each operation and logs a warning.
 
     Args:
         capability_references: Explicit MCP references to load. Use these when
@@ -447,8 +448,6 @@ def _adk_mcp_toolset_from_endpoint(
         )
 
     toolset = build()
-    if mcp_major() == 2:
-        return toolset
     manager = getattr(toolset, "_mcp_session_manager", None)
     create = getattr(manager, "create_session", None)
     if not callable(create):
@@ -456,8 +455,8 @@ def _adk_mcp_toolset_from_endpoint(
 
     async def create_session(*args, **kwargs):
         with session_setup(factory) as requests:
-            session = await create(*args, **kwargs)
-            if requests.bind(session):
+            session = await requests.open(create, *args, **kwargs)
+            if session is not None:
                 return session
 
         @asynccontextmanager
