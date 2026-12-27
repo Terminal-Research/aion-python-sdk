@@ -20,6 +20,7 @@ import asyncio
 from collections.abc import Iterable
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Callable
 
 from aion.api.control_plane import (
@@ -39,6 +40,8 @@ from aion.mcp import (
     aion_runtime_context_mcp_endpoints,
     aion_runtime_context_mcp_endpoints_sync,
 )
+from aion.mcp._selection import _SelectionCache
+from ._binding import _middleware, _tool, _unique
 from aion.mcp._session import InvocationSession, session_setup
 
 if TYPE_CHECKING:
@@ -53,7 +56,11 @@ _EXTRA = "langgraph-authoring"
 
 @dataclass(frozen=True)
 class AionLangGraphMcpResolver:
-    """Resolve Aion MCP tools for LangGraph after runtime context is known."""
+    """Resolve MCP tools for each model decision and its corresponding tool calls.
+
+    Construct once per graph. Repeated nearest loads within a server invocation
+    share the selected definitions. Keep returned tools within that invocation.
+    """
 
     capability_references: tuple[CapabilityReference, ...] = field(
         default_factory=tuple
@@ -71,6 +78,22 @@ class AionLangGraphMcpResolver:
     """Optional async JWT manager used by async tool loading."""
     sync_jwt_manager: Any | None = None
     """Optional synchronous JWT manager used by sync client construction."""
+
+    @cached_property
+    def _cache(self):
+        return _SelectionCache()
+
+    def middleware(self):
+        """Add tools to async create_agent on LangChain 1.2.7 or later and dispatch its calls.
+
+        Returns:
+            Agent middleware that preserves static tools and requires a fresh decision on resume.
+        """
+        return _middleware(self)
+
+    async def close(self) -> None:
+        """Release reusable MCP selections after the graph stops accepting turns."""
+        await self._cache.close()
 
     async def server_config(
         self,
@@ -132,6 +155,10 @@ class AionLangGraphMcpResolver:
             LangChain-compatible tools; see :func:`load_aion_mcp_tools` for
             the MCP library that loads them.
         """
+        references = tuple(self.capability_references)
+        if any(ref.nearest for ref in references):
+            return await _nearest(self._cache, context, references, tuple(self.runtime_capability_references),
+                                  self.jwt_manager, self.base_url, client_factory)
         return await load_aion_mcp_tools(
             context,
             capability_references=self.capability_references,
@@ -304,6 +331,9 @@ async def load_aion_mcp_tools(
 ) -> list[Any]:
     """Load LangChain tools from Aion MCP endpoints.
 
+    Nearest references return a guarded snapshot. Use a reusable
+    ``AionLangGraphMcpResolver`` to switch and reuse definitions across turns.
+
     The tools come from ``langchain-mcp-adapters``' ``MultiServerMCPClient``
     when it imports (mcp below 2), and otherwise from ``langchain.mcp``'s
     ``MCPAdapter`` (langchain 1.4 or later with mcp 2). Both connect through
@@ -334,13 +364,29 @@ async def load_aion_mcp_tools(
         MissingOptionalDependency: Neither MCP library imports. The message
             names each import failure and what to install.
     """
+    references = tuple(capability_references)
+    if any(ref.nearest for ref in references):
+        return await _nearest(_SelectionCache(), context, references, tuple(runtime_capability_references),
+                              jwt_manager, base_url, client_factory)
     endpoints = await _endpoints(
         context,
-        capability_references=capability_references,
+        capability_references=references,
         runtime_capability_references=runtime_capability_references,
         jwt_manager=jwt_manager,
         base_url=base_url,
     )
+    return await _discover(endpoints, client_factory)
+
+
+async def _nearest(cache, context, references, templates, manager, base_url, client_factory):
+    async def load(endpoints, resources):
+        return _unique(await _discover(endpoints, client_factory))
+
+    binding = await cache.select(context, references, templates, manager, base_url, load, (id(client_factory),))
+    return [_tool(tool, binding) for tool in binding.entry.tools]
+
+
+async def _discover(endpoints, client_factory):
     if client_factory is not None:
         return await _get_tools(client_factory(_multi_server_config(endpoints)))
     try:

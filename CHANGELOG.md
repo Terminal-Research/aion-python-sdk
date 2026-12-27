@@ -8,6 +8,8 @@
 
 ### Features
 
+* **langgraph:** switch nearest MCP tools per execution in custom graphs and async `create_agent` middleware
+
 * **core:** resolve nearest MCP keys in batches and address deployment controls directly
 
 * **server:** verify signed execution attribution for request-local tool selection

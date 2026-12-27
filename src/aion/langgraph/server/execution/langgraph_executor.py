@@ -34,7 +34,8 @@ from .event_preprocessor import LangGraphEventPreprocessor
 from .result_handler import ExecutionResultHandler
 from .stream_executor import StreamExecutor, StreamResult
 from .transformer import LangGraphTransformer
-from .unfinished_calls import appends_messages, closing_results
+from aion.langgraph.authoring.mcp._binding import _reject_pending
+from .unfinished_calls import appends_messages, closing_results, unanswered_tool_calls
 
 if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
@@ -239,6 +240,9 @@ class LangGraphExecutor(AgentFrameworkExecutor):
                 graph_input = Command(resume={answered.id: resume_value(context.message)})
             lg_config = LangGraphTransformer.generate_langgraph_config(config)
 
+            if isinstance(snapshot.values, dict):
+                calls = unanswered_tool_calls(snapshot.values.get("messages") or ())
+                _reject_pending(call["id"] for call in calls)
             logger.debug(f"Resuming task")
 
             runtime_context = await AionRuntimeContextRegistry.aget_current_context()

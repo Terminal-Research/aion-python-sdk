@@ -353,3 +353,16 @@ a test an `InMemoryConversation` to read. See "Conversation history" in the
 | `thread.reply` / `thread.post` with an `Artifact` | `TaskArtifactUpdateEvent` |
 
 For the complete mapping reference, see [Message Mapping](https://docs.aion.to/sdk/python/frameworks/langgraph/message-mapping).
+
+### Select MCP tools for each execution
+
+Construct an `AionLangGraphMcpResolver` once with
+`capability_references=[CapabilityReference.nearest_mcp(key="mcp.analytics")]`.
+In a custom graph, await `resolver.load_tools(runtime.context)` in the model
+node and again in the tools node. Bind the first list to the model and give
+the second to `ToolNode`. With async `create_agent` on LangChain 1.2.7 or later, supply
+`middleware=[resolver.middleware()]` instead. Static tool names must be distinct.
+
+Tools returned by `load_aion_mcp_tools` are snapshots. Don't carry a nearest
+snapshot into a different turn. If a pending call has lost its original
+selection, ask the model again. Call `await resolver.close()` at shutdown.
