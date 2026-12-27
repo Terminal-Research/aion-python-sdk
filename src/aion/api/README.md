@@ -113,11 +113,6 @@ A custom HTTPX client passed via `http_client=…` supplies its own attribution
 and response hooks. One bearer hook on the shared pool routes requests to
 their live OpenAI configurations. Closing OpenAI closes the supplied client.
 
-Concurrent first responses in OpenAI 2.54.0 with Pydantic 2.13.5 can fail
-while building response schemas. If affected, set
-`DEFER_PYDANTIC_BUILD=false` before importing `openai` to build them at
-import time. Aion leaves that process-wide startup choice to the application.
-
 Import the helpers and their request and answer types from `aion.api.decisions`:
 
 ```python

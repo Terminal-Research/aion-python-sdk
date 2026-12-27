@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **core:** require Pydantic 2.14.0 or later to parse concurrent first OpenAI responses safely
+
 * **adk:** release each turn's runtime context while reusing MCP sessions
 
 * **core:** keep synchronous model credentials paired with their request when threads share a client

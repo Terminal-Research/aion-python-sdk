@@ -2,6 +2,8 @@ import asyncio
 import gc
 import json
 import logging
+import subprocess
+import sys
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
@@ -156,15 +158,55 @@ def test_shared_sync_client_pairs_each_model_with_its_own_bearer_and_attribution
 
         def send(caller):
             current.set(AionRuntimeContext(callback_attribution=ForwardedAttribution(caller)))
-            # Inspect the outgoing requests without racing the OpenAI
-            # client's separate first-use Pydantic response schema build.
-            client.chat.completions.with_raw_response.create(model=caller, messages=[])
+            return client.chat.completions.create(model=caller, messages=[]).model
 
         with ThreadPoolExecutor(max_workers=2) as workers:
-            list(workers.map(send, ["first", "second"]))
+            assert list(workers.map(send, ["first", "second"])) == ["first", "second"]
 
     assert seen == {name: ("Bearer deployment" if deployment else f"Bearer token-{name}", name)
                     for name in ("first", "second")}
+
+
+def test_concurrent_first_chat_completions(monkeypatch):
+    # Other tests may already have built OpenAI's response schemas. Start
+    # cold so a previous parse or a local startup override cannot hide a race.
+    monkeypatch.delenv("DEFER_PYDANTIC_BUILD", raising=False)
+    subprocess.run(
+        [sys.executable, "-c", f"from {__name__} import _first_completions; _first_completions()"],
+        check=True, timeout=30,
+    )
+
+
+def _first_completions():
+    from openai import OpenAI
+
+    models = ["first", "second", "third", "fourth"]
+    ready = Barrier(len(models), timeout=10)
+
+    def reply(request):
+        model = json.loads(request.content)["model"]
+        message = {"role": "assistant", "content": model}
+        response = httpx.Response(200, json={
+            "id": model, "model": model, "object": "chat.completion", "created": 1,
+            "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+        })
+        # Release successful responses together. Each thread must be able
+        # to parse the nested choice and message on their first use.
+        ready.wait()
+        return response
+
+    config = model_service_client.AionModelClientConfig("https://model.test/v1", "test")
+    http = httpx.Client(transport=httpx.MockTransport(reply))
+    with OpenAI(**config.openai_kwargs(http_client=http), max_retries=0) as client:
+        completions = client.chat.completions
+
+        def send(model):
+            return completions.create(model=model, messages=[]).choices[0].message.content
+
+        # Encourage switches during schema construction in this child only.
+        sys.setswitchinterval(0.000005)
+        with ThreadPoolExecutor(len(models)) as workers:
+            assert list(workers.map(send, models)) == models
 
 
 @pytest.mark.parametrize("custom", [False, True])

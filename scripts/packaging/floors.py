@@ -67,7 +67,6 @@ NOT_FOR_THE_UNIT_SUITE = frozenset({"ariadne-codegen", "twine", "import-linter",
 # Checked both ways by --check: a lifted floor missing here fails the job,
 # and so does an entry whose floor is installed exactly.
 RAISED_BY_SIBLING: dict[str, str] = {
-    "pydantic": "google-adk 1.27.1 requires pydantic>=2.12.0",
     "pydantic-settings": "mcp 1.23.0, under google-adk, requires pydantic-settings>=2.5.2",
     "pyjwt": "mcp 1.23.0, under google-adk, requires pyjwt>=2.10.1",
     "uvicorn": "google-adk 1.27.1 requires uvicorn>=0.34.0",

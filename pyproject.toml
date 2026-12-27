@@ -20,7 +20,11 @@ requires-python = ">=3.12"
 # has to work in a base install: without a console entry point there is nothing
 # left to print the hint about which extra to install.
 dependencies = [
-    "pydantic>=2.11.3",
+    # Two threads parsing their first OpenAI responses can rebuild the
+    # same deferred schema concurrently. 2.14.0 serializes that rebuild
+    # (pydantic/pydantic#13438). Keep this floor while clients can defer
+    # schemas that multiple threads use.
+    "pydantic>=2.14.0",
     "pydantic-settings>=2.3.4",
     # 1.2.0 is the first release whose load_dotenv() honours
     # PYTHON_DOTENV_DISABLED, the switch the `aion` CLI documents for skipping a
