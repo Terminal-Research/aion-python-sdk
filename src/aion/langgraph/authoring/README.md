@@ -362,8 +362,10 @@ In a custom graph under `aion serve`, bind the tools from
 `await resolver.load_tools(runtime.context, new_decision=True)` before each
 model decision. Pass `await resolver.load_tools(runtime.context)` to
 `ToolNode`. If another turn invalidates the selection, the second load
-raises `AionCapabilityResolutionError`. Ask the model again with fresh tools
-before dispatching. A tool with the same name may reach a different account.
+raises `AionCapabilityResolutionError`. The same check applies if a runtime
+reference changes or the SDK cannot verify that a refreshed bearer belongs
+to the same owner. Ask the model again with fresh tools before dispatching.
+A tool with the same name may reach a different account.
 
 Outside a server invocation or for parallel decisions within one turn,
 keep each decision's list in the node that both binds and runs those tools.

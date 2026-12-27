@@ -30,7 +30,7 @@
 
 * **core:** keep synchronous model credentials paired with their request when threads share a client
 
-* **langgraph:** reject pending nearest tool calls when another turn invalidates their selection
+* **langgraph:** reject pending nearest tool calls when the selection is invalidated or its inputs change
 
 * **core:** discard a nearest MCP selection when a stream reports a missing or denied target
 

@@ -255,6 +255,14 @@ async def test_runtime_distribution_changes_on_same_executor_and_workspace(posts
             ctx = ctx.replace(distribution_extension_payload=SimpleNamespace(distribution=SimpleNamespace(id=distribution)))
             binding = await h.cache.select(ctx, h.refs, (runtime,), h.manager, BASE, h.load)
             assert binding.entry.key.references[-1].subject.value == distribution
+            # The other distribution can already be warm. Dispatch still
+            # needs the references the model saw during this turn.
+            other = "two" if distribution == "one" else "one"
+            changed = ctx.replace(
+                distribution_extension_payload=SimpleNamespace(distribution=SimpleNamespace(id=other))
+            )
+            with pytest.raises(AionCapabilityResolutionError, match="new model decision"):
+                await h.cache.select(changed, h.refs, (runtime,), h.manager, BASE, h.load, new_decision=False)
     assert len(posts.calls) == 2
     h.manager._token.organization_id = ID
     with turn() as ctx:

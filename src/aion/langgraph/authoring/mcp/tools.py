@@ -153,16 +153,16 @@ class AionLangGraphMcpResolver:
                 the MCP client from a ``MultiServerMCPClient`` config. A custom
                 factory's nearest tools are scoped to one invocation.
             new_decision: Set only before asking the model to choose tools.
-                Allows replacing an invalidated nearest selection. Leave
-                unset when dispatching an existing decision.
+                Allows replacing an invalidated or incompatible nearest
+                selection. Leave unset when dispatching an existing decision.
 
         Returns:
             LangChain-compatible tools; see :func:`load_aion_mcp_tools` for
             the MCP library that loads them.
 
         Raises:
-            AionCapabilityResolutionError: A previous selection was invalidated
-                and dispatch would require a new model decision.
+            AionCapabilityResolutionError: The previous selection is invalid
+                or its inputs changed and dispatch needs a new model decision.
         """
         references = tuple(self.capability_references)
         if any(ref.nearest for ref in references):

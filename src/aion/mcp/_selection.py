@@ -139,6 +139,13 @@ class _SelectionCache:
                 raise AionCapabilityResolutionError(_STALE)
             if invocation and invocation.closed:
                 raise AionCapabilityResolutionError(_STALE)
+            # An unverified credential change or a different runtime
+            # reference looks like a cache miss, even without invalidation.
+            # Pin this resolver's last successful choice to the turn so a
+            # tools node cannot discover another account for an old call.
+            # A refreshed bearer for the same verified owner keeps its key.
+            if invocation and not new_decision and invocation.local.get(self, local_key) != local_key:
+                raise AionCapabilityResolutionError(_STALE)
             entry = invocation.local.get(local_key) if invocation else None
             # A different turn can invalidate this entry while our model
             # is deciding. Even a warm replacement may point at a different
@@ -168,6 +175,8 @@ class _SelectionCache:
                     invocation.on_exit.append(entry.release)
             binding = _Binding(entry, stamp, manager, _explicit_fallback(context), references, templates)
             await binding.check(await manager.get_token(), context)
+            if invocation:
+                invocation.local[self] = local_key
             return binding
 
     async def _load(self, binding, token, context, load):

@@ -150,6 +150,39 @@ async def test_tool_node_cannot_replace_a_selection_invalidated_during_the_model
             await resolver.close()
 
 
+@pytest.mark.parametrize("known_owner", [False, True])
+async def test_tool_node_accepts_a_refreshed_bearer_only_for_the_same_verified_owner(known_owner):
+    class OpaqueManager:
+        token = "first"
+
+        async def get_token(self):
+            return self.token
+
+    async with gateway() as api:
+        manager = Version() if known_owner else OpaqueManager()
+        resolver = AionLangGraphMcpResolver([REF], base_url=api.url, jwt_manager=manager)
+        try:
+            with turn("A-1") as context:
+                chosen, = await resolver.load_tools(context, new_decision=True)
+                assert chosen.description == "Read A"
+                if known_owner:
+                    manager.rotate("second")
+                    same, = await resolver.load_tools(context)
+                    assert "result-A" in str(await same.ainvoke({}))
+                    assert api.calls == api.resolutions == ["A-1"]
+                else:
+                    manager.token = "second"
+                    api.accounts["A-1"] = "B"
+                    with pytest.raises(AionCapabilityResolutionError, match="new model decision"):
+                        await resolver.load_tools(context)
+                    assert api.resolutions == ["A-1"] and not api.calls
+                    fresh, = await resolver.load_tools(context, new_decision=True)
+                    assert fresh.description == "Read B"
+                    assert "result-B" in str(await fresh.ainvoke({}))
+        finally:
+            await resolver.close()
+
+
 async def test_parallel_snapshot_resume_and_denial(discoveries):
     async with gateway() as api:
         resolver = AionLangGraphMcpResolver([REF], base_url=api.url, jwt_manager=Version())
