@@ -405,8 +405,7 @@ async def test_each_schema_upgrades_independently(command, cleanup, configured, 
 
     await migrate()
     # Checkpoint migration 0 creates only the version table. Rewind the
-    # tables along with the history or langgraph-checkpoint-postgres 2.x
-    # will add task_path to checkpoint_writes twice. Keep the existing store.
+    # tables along with the history and keep the existing store.
     checkpoint_tables = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
     with psycopg.connect(_admin_url()) as connection:
         connection.execute(f"DELETE FROM {graph} WHERE v > 0")
@@ -415,6 +414,22 @@ async def test_each_schema_upgrades_independently(command, cleanup, configured, 
     await migrate()
     for table in checkpoint_tables:
         assert _table(names.langgraph, table)
+
+    # The setup lock serializes servers, but adding task_path and recording
+    # migration 9 commit separately. A server can stop between them. Leave
+    # the column in place so the next server must retry without losing writes.
+    writes = qualified(names.langgraph, "checkpoint_writes")
+    with psycopg.connect(_admin_url()) as connection:
+        connection.execute(
+            f"INSERT INTO {writes} (thread_id, checkpoint_id, task_id, idx, channel, blob, task_path) "
+            "VALUES ('thread', 'checkpoint', 'task', 0, 'events', %s, 'node')",
+            (b"pending",),
+        )
+        connection.execute(f"DELETE FROM {graph} WHERE v >= 9")
+    await migrate()
+    with psycopg.connect(_admin_url()) as connection:
+        assert connection.execute(f"SELECT v FROM {graph} WHERE v = 9").fetchone() == (9,)
+        assert connection.execute(f"SELECT task_path, blob FROM {writes}").fetchall() == [("node", b"pending")]
 
     # LangGraph is current. The SDK is one revision behind. ADK still
     # reports current because it checks sessions and events only.

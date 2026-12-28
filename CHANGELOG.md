@@ -26,7 +26,7 @@
 
 ### Bug Fixes
 
-* **langgraph:** require langgraph-checkpoint-postgres 2.0.22 or later to delete checkpoints and reopen an existing store during setup
+* **langgraph:** require langgraph-checkpoint-postgres 3.0.1 or later to delete checkpoints, reopen existing stores and retry interrupted checkpoint migrations
 
 * **server:** require sse-starlette 3.0.0 or later to serve streams on separate event loops in one process
 

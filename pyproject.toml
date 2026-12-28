@@ -171,10 +171,12 @@ langgraph-server = [
     "cryptography>=43.0.0",
     "jsonschema>=4.0.0,<5.0.0",
     # DeleteContext needs adelete_thread (2.0.20). Two servers can both
-    # see a pending migration before taking the setup lock. The second
-    # must read the stored version by name on a tuple-returning pool.
-    # Keep 2.0.22 while using LangGraph's store setup on that pool.
-    "langgraph-checkpoint-postgres>=2.0.22,<4.0.0",
+    # see pending migrations before taking the setup lock. The second
+    # needs 2.0.22 to read the store version by name on the SDK pool.
+    # A server can also stop after adding task_path but before recording
+    # migration 9. Keep 3.0.1 while setup can retry that migration so a
+    # restart with the column already present succeeds.
+    "langgraph-checkpoint-postgres>=3.0.1,<4.0.0",
 ]
 # No external dependencies of its own beyond the union: an alias, so the four
 # framework extras read the same way at the install line.

@@ -353,6 +353,10 @@ chat-pack-check: $(CHAT_UI)/node_modules/.package-lock.json ## Pack the aio CLI 
 # direction. FLOORS_EXCLUDE_NEWER is moved on purpose, in the same commit as
 # whatever RAISED_BY_SIBLING change the new resolution needs. The jobs that
 # install the newest releases keep covering everything published since.
+#
+# Ask for langgraph-checkpoint directly in this test install only. The
+# PostgreSQL backend allows both 2.x and 3.x. If uv picks 3.x first,
+# it lifts langgraph and langgraph-prebuilt past their 1.0.0 floors.
 FLOORS_PYTHON ?= 3.12
 FLOORS_EXCLUDE_NEWER ?= 2026-12-09
 FLOORS_VENV := .venv-floors
@@ -369,7 +373,7 @@ tests-floors: ## Install the oldest allowed dependencies in .venv-floors and run
 	$(FLOORS_UV_PIP) packaging
 	$(FLOORS_PY) ./scripts/packaging/floors.py --test-requirements > $(FLOORS_VENV)/test-requirements.txt
 	$(FLOORS_UV_PIP) -r $(FLOORS_VENV)/test-requirements.txt
-	$(FLOORS_UV_PIP) --resolution lowest-direct --upgrade -e ".[langgraph-server,adk-server]"
+	$(FLOORS_UV_PIP) --resolution lowest-direct --upgrade -e ".[langgraph-server,adk-server]" langgraph-checkpoint
 	$(FLOORS_PY) ./scripts/packaging/envcheck.py
 	$(FLOORS_PY) ./scripts/packaging/floors.py --check
 	$(FLOORS_PY) -m pytest -n $(UNIT_WORKERS) tests/unit $(ARGS)

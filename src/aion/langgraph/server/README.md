@@ -213,9 +213,9 @@ The plugin configures the graph checkpointer automatically:
 
 No configuration is required. Schema setup and migrations run on first startup. If `POSTGRES_URL` is set but the checkpointer cannot be initialized, startup fails.
 
-The `langgraph-server` extra requires `langgraph-checkpoint-postgres>=2.0.22,<4.0.0`.
-This lets startup and `aion db migrate` read the existing store version
-when another server has already set up the store.
+The `langgraph-server` extra requires `langgraph-checkpoint-postgres>=3.0.1,<4.0.0`.
+Startup and `aion db migrate` can reopen an existing store and retry an
+upgrade interrupted after adding `task_path` to the checkpoint writes table.
 The PostgreSQL saver implements `adelete_thread`, so `DeleteContext` can remove
 the thread for the agent, state owner and context. A custom checkpointer
 without that method causes the server to refuse deletion with `ContextNotDeletable`.
