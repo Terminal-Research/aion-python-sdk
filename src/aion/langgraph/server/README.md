@@ -220,6 +220,13 @@ The PostgreSQL saver implements `adelete_thread`, so `DeleteContext` can remove
 the thread for the agent, state owner and context. A custom checkpointer
 without that method causes the server to refuse deletion with `ContextNotDeletable`.
 
+The setup lock serializes migrations. It cannot make an older reader
+understand a new checkpoint. With `langgraph-checkpoint-postgres` through
+2.0.22, the reader loads only blobs and misses primitive values saved
+in the checkpoint itself. Finish active turns and stop those instances
+before upgraded servers write to the same conversations. Keep the
+upgraded checkpoint package when rolling back the SDK.
+
 ### Files in checkpoints
 
 With a file storage backend configured, a checkpoint never holds a file's bytes. A message in the state can carry a file inline - a node or a model returns an `AIMessage` with a `base64` block, a tool answers with a `ToolMessage` holding an image - and the checkpointer would save it in every version of the state and every pending write. The message may be anywhere LangGraph saves it: in a list, a tuple or a dict, subclasses and named tuples included, in a Pydantic model or a dataclass the state holds, in the argument of a `Send` or in the value of an `interrupt()`. The server's checkpointers store such a file first and save the block with the stored file's address in its place: the block keeps its kind, media type and name, holds the address in `url` - it works only with authorization, so the checkpoint holds no credential - and names the stored file under `aion:file` in `extras`, by which the SDK's models read it later through a link issued for the turn's sender (`inline_files`). A block in the older form (`source_type: "base64"`) or in OpenAI's chat format (a `data:` URL in `image_url`) is saved in the standard form. The files of an `A2AOutbox` kept in an ordinary state field are stored the same way. What is saved is a copy, of the same type as what it copies. A graph compiled with a checkpointer of its own is served with a copy of that checkpointer whose class adds the same linking, over the same storage (`checkpoint.files.linking_files`); the graph and the checkpointer it was given are not changed. A checkpointer that cannot be copied so is kept as it is, with a warning at startup, and its checkpoints keep the bytes.
