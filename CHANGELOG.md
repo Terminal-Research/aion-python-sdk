@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **server:** require sse-starlette 3.0.0 or later to serve streams on separate event loops in one process
+
 * **core:** require Pydantic 2.14.0 or later to parse concurrent first OpenAI responses safely
 
 * **adk:** release each turn's runtime context while reusing MCP sessions

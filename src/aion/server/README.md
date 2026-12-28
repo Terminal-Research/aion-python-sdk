@@ -9,6 +9,10 @@ depending on the framework the agents are written with. The subpackage itself
 ships in every installation; the extra is what brings the `a2a-sdk` server
 stack, Starlette and FastAPI it is built on.
 
+The server extras require `sse-starlette>=3.0.0`. A process can serve
+streams on successive event loops without reusing a shutdown event bound
+to a closed loop. Tests should exercise this without resetting library state.
+
 This subpackage exposes an `AppFactory` that assembles the agent application on
 top of the Google `a2a-sdk` and Starlette.
 

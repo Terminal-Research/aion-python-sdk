@@ -73,16 +73,13 @@ server = [
     # that appears plain in [project.dependencies] and bracketed in more than
     # one extra, and a2a-sdk is exactly that - base, because aion.core builds on
     # its types, and extras-carrying, because aion.server needs its server side.
-    # These five are what those three extras of a2a-sdk 1.4 pull in; they are
-    # pinned to a2a-sdk's own constraints and held in place by the pin on
-    # a2a-sdk itself.
+    # These five come from the three a2a-sdk extras. The server also
+    # needs the sse-starlette minimum below.
     "starlette",
-    # 1.6.5 is the oldest release where the separator the JSON-RPC
-    # dispatcher and the A2A 0.3 adapter set on a response after building it
-    # is honored; below it
-    # events go out CRLF-delimited, which HTTP tunnels mangle. Found by the
-    # `floors` CI job (tests/unit/server/core/test_jsonrpc_dispatcher.py).
-    "sse-starlette>=1.6.5",
+    # 3.0.0 isolates shutdown events across event loops. A shared event
+    # binds to the first loop and fails on the next (sysid/sse-starlette#140).
+    # Match a2a-sdk's minimum once its server extra requires the fix.
+    "sse-starlette>=3.0.0",
     "opentelemetry-api>=1.33.0",
     "opentelemetry-sdk>=1.33.0",
     "cryptography>=43.0.0",
@@ -168,7 +165,7 @@ langgraph-server = [
     "fastapi>=0.115.2",
     "python-logstash-async>=4.0.1,<5.0.0",
     "starlette",
-    "sse-starlette>=1.6.5",
+    "sse-starlette>=3.0.0",
     "opentelemetry-api>=1.33.0",
     "opentelemetry-sdk>=1.33.0",
     "cryptography>=43.0.0",
@@ -197,7 +194,7 @@ adk-server = [
     "fastapi>=0.115.2",
     "python-logstash-async>=4.0.1,<5.0.0",
     "starlette",
-    "sse-starlette>=1.6.5",
+    "sse-starlette>=3.0.0",
     "opentelemetry-api>=1.33.0",
     "opentelemetry-sdk>=1.33.0",
     "cryptography>=43.0.0",

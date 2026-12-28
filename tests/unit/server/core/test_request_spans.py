@@ -134,12 +134,7 @@ async def test_a_message_runs_in_the_request_the_method_and_the_turn_spans(spans
 
 
 @pytest.mark.asyncio
-async def test_a_streamed_turn_runs_inside_the_streaming_method_span(spans, monkeypatch) -> None:
-    # sse-starlette before 2 keeps one exit event for the process, bound to
-    # the event loop of the first stream; each test here has a loop of its own.
-    from sse_starlette.sse import AppStatus
-
-    monkeypatch.setattr(AppStatus, "should_exit_event", None, raising=False)
+async def test_a_streamed_turn_runs_inside_the_streaming_method_span(spans) -> None:
     async with agent_app() as served:
         spans.clear()
         events = await served.rpc("SendStreamingMessage", traced_message("hello"))

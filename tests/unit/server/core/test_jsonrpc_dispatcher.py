@@ -34,9 +34,8 @@ from aion.server.core.app.handlers.jsonrpc_dispatcher import (
 )
 
 
-@pytest.mark.asyncio
-async def test_streaming_response_uses_lf_event_delimiters() -> None:
-    """Keep consecutive JSON-RPC events distinct through HTTP tunnels."""
+async def _streaming_response_body() -> bytes:
+    """Send two events through the dispatcher's ASGI response."""
 
     async def results() -> AsyncGenerator[dict[str, Any], None]:
         yield {'jsonrpc': '2.0', 'id': 1, 'result': {'sequence': 1}}
@@ -59,14 +58,29 @@ async def test_streaming_response_uses_lf_event_delimiters() -> None:
     # sse-starlette, whose name is not stable across its releases.
     await response({'type': 'http', 'method': 'POST', 'headers': []}, receive, send)
 
-    body = b''.join(
+    return b''.join(
         message.get('body', b'')
         for message in messages
         if message['type'] == 'http.response.body'
     )
+
+
+@pytest.mark.asyncio
+async def test_streaming_response_uses_lf_event_delimiters() -> None:
+    """Keep consecutive JSON-RPC events distinct through HTTP tunnels."""
+    body = await _streaming_response_body()
     assert b'\r' not in body
     assert body.count(b'\n\ndata: ') == 1
     assert body.endswith(b'\n\n')
+
+
+def test_streaming_responses_on_successive_event_loops() -> None:
+    # Keep both streams in one process. A shared shutdown event binds to the
+    # first loop and fails when the next stream waits on it after that loop closes.
+    first = asyncio.run(_streaming_response_body())
+    second = asyncio.run(_streaming_response_body())
+    assert first.count(b'data: ') == 2
+    assert second == first
 
 
 def _request(body: dict) -> Mock:
