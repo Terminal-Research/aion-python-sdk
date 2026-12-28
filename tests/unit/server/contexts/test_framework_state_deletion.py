@@ -1,13 +1,14 @@
 """DeleteContext's framework half: each executor deletes exactly the state its executions wrote.
 
-Real in-memory checkpointers and session services, keyed by the same
-``StateScope`` an execution uses, so a deletion that missed the key - or
-reached another owner's - shows up as state left behind.
+The in-memory tests use the same ``StateScope`` keys as a real execution.
+The PostgreSQL check verifies that the installed saver supports deletion
+before the server tries to delete any state.
 """
 
 from __future__ import annotations
 
 from typing import TypedDict
+from unittest.mock import Mock
 
 import pytest
 from a2a.utils.errors import UnsupportedOperationError
@@ -24,6 +25,7 @@ from langgraph.store.memory import InMemoryStore
 from aion.adk.server.artifacts.backends.a2a import A2AArtifactService
 from aion.adk.server.execution.adk_executor import ADKExecutor
 from aion.core.config.models import AgentConfig
+from aion.langgraph.server.checkpoint.backends.postgres import PostgresBackend
 from aion.langgraph.server.execution.langgraph_executor import LangGraphExecutor
 from aion.server.agent.adapters import ExecutionConfig, AgentFrameworkExecutor, StateScope
 
@@ -93,6 +95,15 @@ class TestLangGraph:
 
         assert executor.supports_state_deletion
         await executor.delete_state(ExecutionConfig(context_id="ctx", state_scope=ALICE))
+
+    async def test_the_server_postgres_checkpointer_supports_context_deletion(self):
+        # The minimum-dependency suite runs without a database. Keep the real
+        # saver here because the base class exposes adelete_thread but raises
+        # NotImplementedError when a backend has no implementation.
+        saver = await PostgresBackend(Mock()).create()
+        executor = LangGraphExecutor(_graph(saver), AgentConfig(path="m:graph"))
+
+        assert executor.supports_state_deletion
 
     def test_a_checkpointer_that_cannot_delete_threads_is_reported(self):
         class _NoDelete(InMemorySaver):

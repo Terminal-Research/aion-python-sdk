@@ -59,19 +59,21 @@ async def test_langgraph_checkpoints_of_the_context_are_deleted(db):
     executor = LangGraphExecutor(compiled, AgentConfig(path="m:graph"))
     deleted, kept = _scopes()
 
-    async def has_state(scope: StateScope) -> bool:
-        snapshot = await compiled.aget_state({"configurable": {"thread_id": scope.key_for("ctx")}})
+    async def has_state(scope: StateScope, context_id: str) -> bool:
+        snapshot = await compiled.aget_state({"configurable": {"thread_id": scope.key_for(context_id)}})
         return bool(snapshot.values)
 
-    for scope in (deleted, kept):
-        await compiled.ainvoke({"turns": 0}, {"configurable": {"thread_id": scope.key_for("ctx")}})
+    for scope, context_id in ((deleted, "ctx"), (kept, "ctx"), (deleted, "other")):
+        await compiled.ainvoke({"turns": 0}, {"configurable": {"thread_id": scope.key_for(context_id)}})
 
+    assert await has_state(deleted, "ctx")
     assert executor.supports_state_deletion
     await executor.delete_state(ExecutionConfig(context_id="ctx", state_scope=deleted))
     await executor.delete_state(ExecutionConfig(context_id="ctx", state_scope=deleted))
 
-    assert not await has_state(deleted)
-    assert await has_state(kept)
+    assert not await has_state(deleted, "ctx")
+    assert await has_state(kept, "ctx")
+    assert await has_state(deleted, "other")
 
 
 async def test_adk_sessions_of_the_context_are_deleted(db):

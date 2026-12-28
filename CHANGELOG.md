@@ -26,6 +26,8 @@
 
 ### Bug Fixes
 
+* **langgraph:** require langgraph-checkpoint-postgres 2.0.20 or later so DeleteContext can remove PostgreSQL checkpoints
+
 * **server:** require sse-starlette 3.0.0 or later to serve streams on separate event loops in one process
 
 * **core:** require Pydantic 2.14.0 or later to parse concurrent first OpenAI responses safely
