@@ -170,10 +170,11 @@ langgraph-server = [
     "opentelemetry-sdk>=1.33.0",
     "cryptography>=43.0.0",
     "jsonschema>=4.0.0,<5.0.0",
-    # DeleteContext needs AsyncPostgresSaver.adelete_thread, implemented
-    # in 2.0.20. Keep this minimum while the server delegates checkpoint
-    # deletion to LangGraph. This backend also requires psycopg>=3.2.0.
-    "langgraph-checkpoint-postgres>=2.0.20,<4.0.0",
+    # DeleteContext needs adelete_thread (2.0.20). Two servers can both
+    # see a pending migration before taking the setup lock. The second
+    # must read the stored version by name on a tuple-returning pool.
+    # Keep 2.0.22 while using LangGraph's store setup on that pool.
+    "langgraph-checkpoint-postgres>=2.0.22,<4.0.0",
 ]
 # No external dependencies of its own beyond the union: an alias, so the four
 # framework extras read the same way at the install line.

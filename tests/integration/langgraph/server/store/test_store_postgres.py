@@ -19,7 +19,7 @@ from psycopg import sql
 from aion.db.postgres.constants import AION_SCHEMA, LANGGRAPH_SCHEMA
 from aion.db.postgres.migrations import SchemaState
 from aion.langgraph.server.store import StoreFactory
-from aion.langgraph.server.store.postgres import AionAsyncPostgresStore, check_store_tables
+from aion.langgraph.server.store.postgres import AionAsyncPostgresStore, check_store_tables, migrate_store_tables
 from aion.server.agent.adapters import StateScope
 from tests.integration.server.tasks.postgres_support import POSTGRES_TEST_URL, prepared_database
 
@@ -101,6 +101,22 @@ async def test_the_store_tables_are_migrated_with_the_database(db) -> None:
     check = await check_store_tables(db)
 
     assert check.state is SchemaState.CURRENT
+
+
+async def test_repeating_store_setup_preserves_existing_memory(db) -> None:
+    run = uuid.uuid4().hex[:8]
+    store = await StoreFactory.create(db_manager=db)
+    try:
+        await _turn(_graph(_remember, store), run, ALICE)
+
+        # Two servers can both see pending migrations before either takes
+        # the setup lock. The second must read the version the first wrote
+        # on a pooled connection. Repeat setup here without a timing race.
+        await migrate_store_tables(db)
+
+        assert await _turn(_graph(_recall, store), run, ALICE, context="ctx-2") == {"value": "Russian"}
+    finally:
+        await _forget_run(db, run)
 
 
 async def test_each_users_memory_lies_apart_in_the_langgraph_schema(db) -> None:

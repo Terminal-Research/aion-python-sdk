@@ -404,12 +404,17 @@ async def test_each_schema_upgrades_independently(command, cleanup, configured, 
             assert code == 0, output
 
     await migrate()
-    # The SDK is current. Only the first checkpoint migration has run.
+    # Checkpoint migration 0 creates only the version table. Rewind the
+    # tables along with the history or langgraph-checkpoint-postgres 2.x
+    # will add task_path to checkpoint_writes twice. Keep the existing store.
+    checkpoint_tables = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
     with psycopg.connect(_admin_url()) as connection:
         connection.execute(f"DELETE FROM {graph} WHERE v > 0")
-        connection.execute(f"DROP TABLE {qualified(names.langgraph, 'checkpoints')}")
+        for table in checkpoint_tables:
+            connection.execute(f"DROP TABLE {qualified(names.langgraph, table)}")
     await migrate()
-    assert _table(names.langgraph, "checkpoints")
+    for table in checkpoint_tables:
+        assert _table(names.langgraph, table)
 
     # LangGraph is current. The SDK is one revision behind. ADK still
     # reports current because it checks sessions and events only.
